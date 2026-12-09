@@ -61,6 +61,16 @@ the callback. Mouse capture preserves drag/release events outside the window.
 AltGr text remains separate from command shortcuts. This is not a full IME
 composition implementation.
 
+## Pointer buttons
+
+The Windows surface forwards left, middle and right button down/up events as
+`mouse` and `mouseup`. The normalized `key`/button value is 1 for left, 2 for
+middle and 3 for right; movement uses 0. Coordinates stay client-relative and
+Ctrl/Shift/Alt modifier state is preserved. Button down focuses the window.
+Left-button capture preserves dragging/release outside the client area; right
+and middle buttons do not capture. Hosts can use right-button events for a
+context menu without losing their existing left-button gesture behavior.
+
 ## Unicode text clipboard
 
 `getClipboardText(window)` and `setClipboardText(window,text)` are intended for

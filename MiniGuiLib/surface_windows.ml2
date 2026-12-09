@@ -296,7 +296,7 @@ dynamic pollOnce(dynamic window)
         updateSize(window);
         return types.event("resize", "", 0, 0, 0, window.width, window.height);
     }
-    if (kind == 0x0201 || kind == 0x0202 || kind == 0x0200)
+    if (kind == 0x0201 || kind == 0x0202 || kind == 0x0204 || kind == 0x0205 || kind == 0x0207 || kind == 0x0208 || kind == 0x0200)
     {
         bool ctrl = (wparam & 8) != 0;
         bool shift = (wparam & 4) != 0;
@@ -305,6 +305,10 @@ dynamic pollOnce(dynamic window)
         int button = 0;
         if (kind == 0x0201) { SetFocus(window.handle); SetCapture(window.handle); eventKind = "mouse"; button = 1; }
         if (kind == 0x0202) { ReleaseCapture(); eventKind = "mouseup"; button = 1; }
+        if (kind == 0x0204) { SetFocus(window.handle); eventKind = "mouse"; button = 3; }
+        if (kind == 0x0205) { eventKind = "mouseup"; button = 3; }
+        if (kind == 0x0207) { SetFocus(window.handle); eventKind = "mouse"; button = 2; }
+        if (kind == 0x0208) { eventKind = "mouseup"; button = 2; }
         return types.event(eventKind, "", button, signed16(lparam), signed16(lparam >> 16), 0, 0, ctrl, shift, alt);
     }
     if (kind == 0x020A)
