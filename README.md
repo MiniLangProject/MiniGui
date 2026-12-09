@@ -25,6 +25,11 @@ pixel/Auto/Star track allocation, ribbon groups and overflow, document tabs,
 dock headers, and a buffered Windows drawing surface. Its interfaces follow a
 selected set of WPF concepts; they do not implement a WPF or XAML runtime.
 
+The surface also exposes Unicode text clipboard read/write operations. Text
+conversion is bounded and shared with a deterministic recording clipboard for
+controller tests. Native clipboard support is Windows-only; see the native
+surface guide for ownership, newline and failure contracts.
+
 The new code requires MiniLang **1.3.21** for the verified build. Windows is the
 primary desktop target for this extension; Linux can run its layout/input tests
 and record the same drawing commands as SVG. The existing MSON/GTK runtime and
@@ -35,6 +40,7 @@ published **0.1.1** release remain separate.
 - [Working presentation-surface example](examples/presentation-surface/main.ml2)
 - [Standalone presentation tests](tests/presentation/)
 - [Source and validation provenance](docs/presentation-provenance.json)
+- [Clipboard extension and 1.3.22 validation](docs/clipboard-provenance.json)
 
 Build the Windows example with `examples/presentation-surface/build.ps1`, or
 cross-build with `examples/presentation-surface/build.sh windows-x64`. These

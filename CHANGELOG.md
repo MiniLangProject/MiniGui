@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Add Unicode text clipboard access to the Windows presentation surface, with
+  explicit ownership, bounded UTF-16 conversion and native error reporting.
+- Add isolated recording clipboard state and 73 headless contract checks.
+- Validate the shared presentation suites and clipboard Windows cross-build
+  with MiniLang 1.3.22; native Windows clipboard execution remains unverified.
+
 ## 0.1.1 - 2026-11-15
 
 - Add the native MinUX desktop bridge and `minux-x64` generator/deployment path.

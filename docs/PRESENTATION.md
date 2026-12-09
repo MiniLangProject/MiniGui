@@ -25,7 +25,9 @@ the added interfaces.
 | `MiniGuiLib/surface.ml2` | Public drawing/input interface and explicit recording selection. |
 | `MiniGuiLib/surface_windows.ml2` | Actual MiniGui window/application/dialog lifecycle, buffered GDI drawing, native input and startup diagnostics. |
 | `MiniGuiLib/surface_types.ml2` | Normalized input records, Unicode composition helpers and key/wheel normalization. |
-| `MiniGuiLib/recording.ml2` | SVG output for the same application drawing calls. |
+| `MiniGuiLib/clipboard_text.ml2` | Bounded UTF-8/UTF-16 conversion and the shared clipboard text contract. |
+| `MiniGuiLib/clipboard_windows.ml2` | Native Unicode clipboard access and Win32 memory ownership. |
+| `MiniGuiLib/recording.ml2` | SVG output and isolated clipboard state for deterministic controller tests. |
 
 Colors are `0xRRGGBB` integers. Surface coordinates and text sizes are pixels.
 There is no complete WPF device-independent-unit or per-monitor DPI model yet.
@@ -170,7 +172,7 @@ that limitation in its metadata. Font rendering, window chrome, focus and actual
 input delivery require separate Windows checks.
 
 See [Native Windows surface](NATIVE_SURFACE.md) for all primitives, diagnostics,
-file-dialog behavior, Unicode input, and native validation boundaries.
+file-dialog behavior, Unicode input/clipboard access, and native validation boundaries.
 
 ## Working example and reproduction
 
@@ -204,3 +206,6 @@ The Linux executable is a recording/checking helper; launching its native
 desktop mode returns an explicit unsupported-target error. Cross-compiling the
 Windows executable is not a Windows runtime test. Test counts, source hashes and
 compiler provenance are recorded in [presentation-provenance.json](presentation-provenance.json).
+That file records the initial presentation milestone; the subsequent clipboard
+extension and its 1.3.22 validation are recorded separately in
+[clipboard-provenance.json](clipboard-provenance.json).

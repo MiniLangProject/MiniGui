@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "date": "2026-12-09",
+  "status": "unreleased",
+  "base_commit": "03868bd2dfc588016d0cc1c3b76b5a27f0275ea2",
+  "toolchain": {
+    "compiler": "MiniLang self-hosted native compiler",
+    "version": "1.3.22",
+    "source_repository": "https://github.com/MiniLangProject/MiniLangCompilerML",
+    "source_commit": "a63277cab20bd353b0c7635984721ff3a25a9228",
+    "linux_x64_compiler_sha256": "aaab512a712b9d8896d6e9ac1d22236b43d9cfe3575a033892e7408fef54456e"
+  },
+  "api": [
+    "surface.getClipboardText(window)",
+    "surface.setClipboardText(window,text)"
+  ],
+  "source_manifest": [
+    {
+      "path": "MiniGuiLib/clipboard_text.ml2",
+      "bytes": 5242,
+      "sha256": "7253a43c615c64eaf05818e0aea158165c2da850e9f75f6d9e6cb07e1204eea1"
+    },
+    {
+      "path": "MiniGuiLib/clipboard_windows.ml2",
+      "bytes": 4625,
+      "sha256": "239839ef416defc02f7f8f96418de48e28eb5beabda2ad0362d284a8d4d0439b"
+    },
+    {
+      "path": "MiniGuiLib/recording.ml2",
+      "bytes": 5692,
+      "sha256": "7bd115c60435e3e7f1e79c1d377e6deb6e02587599677f209baa022bb73cab02"
+    },
+    {
+      "path": "MiniGuiLib/surface.ml2",
+      "bytes": 6065,
+      "sha256": "666c9df60ae0a2ed77d1bf460bc753f6e6d4d2d3f1567f945002b4cdbae4af06"
+    },
+    {
+      "path": "MiniGuiLib/surface_windows.ml2",
+      "bytes": 29066,
+      "sha256": "8f12eed1a95da6a13310f8ee4f0ab9d24068c7605e5c577150e28a2fb65fbfab"
+    },
+    {
+      "path": "MiniGuiLib/surface_types.ml2",
+      "bytes": 4393,
+      "sha256": "1f3fe6ec9a719d9738b8921ca06b888ccb8cb0b48b17734c4ed69a155d62e7c8"
+    },
+    {
+      "path": "tests/presentation/clipboard_contract.ml2",
+      "bytes": 6199,
+      "sha256": "7013c6c3d4506e4b14d0475c91d009738a1b7a30e45ddf38a4f8d86e9713c5fe"
+    },
+    {
+      "path": "tests/presentation/run.sh",
+      "bytes": 1009,
+      "sha256": "8898be304e81685f33d3e6072aded3c229cf93f2028046b1d431ccbfd2a1e0d0"
+    },
+    {
+      "path": "tests/presentation/run.ps1",
+      "bytes": 1819,
+      "sha256": "50c3aa13919e2068b8c9a1cf0807ea97e3b2001847d5d069b1b9bd8386851e47"
+    },
+    {
+      "path": "README.md",
+      "bytes": 41375,
+      "sha256": "a8be371ccb67e6b94d27f8c4e3727918dbf0b89606896df7834423f90ed13ce0"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "bytes": 1688,
+      "sha256": "ec3dc8d6636fb075bd5927470999733f4529e480e175b7362625bd462bd7ee5a"
+    },
+    {
+      "path": "docs/NATIVE_SURFACE.md",
+      "bytes": 9113,
+      "sha256": "bdd6e0102b2755e2bf86f847b4b24f0230c22555bcd726ec8db3961899373a49"
+    },
+    {
+      "path": "docs/PRESENTATION.md",
+      "bytes": 10430,
+      "sha256": "6a2b2978c5101edaeba35c39f66c4e9c45625ceeee41bae83fd78e0a7f5d42b6"
+    }
+  ],
+  "validation": {
+    "host": "Linux x64",
+    "native_windows_execution": false,
+    "linux_suites": [
+      {
+        "name": "input_unicode",
+        "checks": 26,
+        "result": "passed"
+      },
+      {
+        "name": "layout_commands",
+        "checks": 54,
+        "result": "passed"
+      },
+      {
+        "name": "recording_contract",
+        "checks": 16,
+        "result": "passed"
+      },
+      {
+        "name": "clipboard_contract",
+        "checks": 73,
+        "result": "passed"
+      }
+    ],
+    "total_checks": 169,
+    "clipboard_checks": 73,
+    "windows_cross_build": {
+      "path": "tests/tmp/presentation/clipboard_contract.exe",
+      "bytes": 5056000,
+      "sha256": "6785999a399542298f40c64d770338c340784568b07b8c3266f0e4eb7e785e15",
+      "target": "windows-x64",
+      "built": true,
+      "executed": false,
+      "imports": [
+        "kernel32.dll",
+        "msvcrt.dll",
+        "shell32.dll",
+        "comctl32.dll",
+        "comdlg32.dll",
+        "gdi32.dll",
+        "ole32.dll",
+        "user32.dll"
+      ],
+      "clipboard_symbols_verified": [
+        "OpenClipboard",
+        "CloseClipboard",
+        "EmptyClipboard",
+        "IsClipboardFormatAvailable",
+        "GetClipboardData",
+        "SetClipboardData",
+        "GlobalAlloc",
+        "GlobalFree",
+        "GlobalLock",
+        "GlobalUnlock",
+        "GlobalSize",
+        "RtlMoveMemory"
+      ]
+    },
+    "commands": [
+      "MLC=/path/to/native/mlc MINILANG_STD=/path/to/MiniLangCompilerML ./tests/presentation/run.sh",
+      "$MLC tests/presentation/clipboard_contract.ml2 tests/tmp/presentation/clipboard_contract.exe --target windows-x64 -DMINIGUI_SYSTEM_ONLY=1 -I \"$MINILANG_STD\" -I .",
+      "objdump -p tests/tmp/presentation/clipboard_contract.exe"
+    ],
+    "scope_limits": [
+      "Headless tests validate Unicode conversion, buffer bounds, normalization and isolated recording state.",
+      "Native clipboard contention, memory ownership and interoperability were source-reviewed and cross-compiled but not executed on Windows.",
+      "The host decides text selection and Ctrl+C/X/V routing; internal object/graph clipboards are unchanged."
+    ]
+  },
+  "manifest_note": "This manifest describes the clipboard extension; presentation-provenance.json retains the initial presentation milestone. Build outputs live in ignored tests/tmp directories."
+}

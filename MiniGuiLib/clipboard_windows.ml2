@@ -1,0 +1,104 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Win32 clipboard ownership is kept separate from drawing and text editing.
+package MiniGuiLib.clipboard_windows;
+import "clipboard_text.ml2" as textCodec;
+
+extern bool IsWindow(ptr window) from "user32.dll";
+extern bool OpenClipboard(ptr owner) from "user32.dll";
+extern bool CloseClipboard() from "user32.dll";
+extern bool EmptyClipboard() from "user32.dll";
+extern bool IsClipboardFormatAvailable(u32 format) from "user32.dll";
+extern ptr GetClipboardData(u32 format) from "user32.dll";
+extern ptr SetClipboardData(u32 format, ptr memory) from "user32.dll";
+extern ptr GlobalAlloc(u32 flags, u64 size) from "kernel32.dll";
+extern ptr GlobalFree(ptr memory) from "kernel32.dll";
+extern ptr GlobalLock(ptr memory) from "kernel32.dll";
+extern bool GlobalUnlock(ptr memory) from "kernel32.dll";
+extern u64 GlobalSize(ptr memory) from "kernel32.dll";
+extern u32 GetLastError() from "kernel32.dll";
+extern void SetLastError(u32 code) from "kernel32.dll";
+extern void RtlMoveMemory(ptr destination, ptr source, u64 count) from "kernel32.dll";
+
+dynamic nativeError(string operation, int code)
+{
+    return error(7116, "Clipboard " + operation + " failed (Win32 " + str(code) + ")");
+}
+
+// Caller always closes the clipboard, including when allocation or decoding
+// raises a MiniLang error. The OS owns the returned HGLOBAL; never free it.
+dynamic readOpenedText()
+{
+    if (!IsClipboardFormatAvailable(13)) { return ""; }
+    dynamic memory = GetClipboardData(13);
+    if (memory == 0) { return nativeError("read", GetLastError()); }
+    int count = GlobalSize(memory);
+    if (count < 2) { return error(7117, "Clipboard Unicode text has an invalid allocation size"); }
+    if (count > textCodec.maximumBytes()) { return error(7118, "Clipboard text exceeds the 16777216-byte buffer limit"); }
+    dynamic copy = bytes(count, 0);
+    dynamic address = GlobalLock(memory);
+    if (address == 0) { return nativeError("lock for reading", GetLastError()); }
+    RtlMoveMemory(nativeBytesPtr(copy), address, count);
+    SetLastError(0);
+    bool remainingLock = GlobalUnlock(memory);
+    int unlockError = GetLastError();
+    if (!remainingLock && unlockError != 0) { return nativeError("unlock after reading", unlockError); }
+    return textCodec.decodeUtf16(copy);
+}
+
+dynamic getText(dynamic owner)
+{
+    if (owner == 0 || !IsWindow(owner)) { return error(7116, "Clipboard access requires a live owner window"); }
+    if (!OpenClipboard(owner)) { return nativeError("open for reading", GetLastError()); }
+    dynamic result = try(readOpenedText());
+    bool closed = CloseClipboard();
+    int closeError = GetLastError();
+    if (typeof(result) == "error") { return result; }
+    if (!closed) { return nativeError("close after reading", closeError); }
+    return result;
+}
+
+// A successful return is the sole ownership-transfer point. The caller frees
+// the allocation on failure, but never after SetClipboardData succeeds.
+dynamic publishOpenedText(dynamic memory)
+{
+    if (!EmptyClipboard()) { return nativeError("empty before writing", GetLastError()); }
+    if (SetClipboardData(13, memory) == 0) { return nativeError("write", GetLastError()); }
+    return true;
+}
+
+dynamic setText(dynamic owner, string text)
+{
+    if (owner == 0 || !IsWindow(owner)) { return error(7116, "Clipboard access requires a live owner window"); }
+    // Validate and allocate before opening or emptying the shared clipboard.
+    dynamic encoded = textCodec.encode(text);
+    dynamic memory = GlobalAlloc(2, len(encoded)); // GMEM_MOVEABLE
+    if (memory == 0) { return nativeError("allocate", GetLastError()); }
+    dynamic address = GlobalLock(memory);
+    if (address == 0)
+    {
+        int code = GetLastError();
+        GlobalFree(memory);
+        return nativeError("lock for writing", code);
+    }
+    RtlMoveMemory(address, nativeBytesPtr(encoded), len(encoded));
+    SetLastError(0);
+    bool remainingLock = GlobalUnlock(memory);
+    int unlockError = GetLastError();
+    if (!remainingLock && unlockError != 0)
+    {
+        GlobalFree(memory);
+        return nativeError("unlock after writing", unlockError);
+    }
+    if (!OpenClipboard(owner))
+    {
+        int code = GetLastError();
+        GlobalFree(memory);
+        return nativeError("open for writing", code);
+    }
+    dynamic result = try(publishOpenedText(memory));
+    bool closed = CloseClipboard();
+    int closeError = GetLastError();
+    if (typeof(result) == "error") { GlobalFree(memory); return result; }
+    if (!closed) { return nativeError("close after writing", closeError); }
+    return true;
+}

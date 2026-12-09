@@ -1,0 +1,82 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Headless contract tests. These never open or alter the operating-system clipboard.
+import "../../MiniGuiLib/clipboard_text.ml2" as clipboard;
+import "../../MiniGuiLib/surface_types.ml2" as characters;
+import "../../MiniGuiLib/surface.ml2" as surface;
+import "../../MiniGuiLib/recording.ml2" as recording;
+import std.bytes as bin;
+
+int checks = 0;
+dynamic expect(bool condition, string message)
+{
+    global checks;
+    if (!condition) { return error(7903, "Clipboard regression: " + message); }
+    checks += 1;
+    return true;
+}
+
+int main(dynamic args)
+{
+    expect(hex(clipboard.encode("")) == "0000", "empty text has a UTF-16 terminator");
+    expect(hex(clipboard.encode("Aä€😀")) == "4100e400ac203dd800de0000", "ASCII, BMP and surrogate-pair byte order");
+    expect(clipboard.decodeUtf16(clipboard.encode("Aä€😀")) == "Aä€😀", "mixed Unicode round trip");
+    expect(hex(clipboard.encode("a\nb\r\nc\rd")) == "61000d000a0062000d000a0063000d000a0064000000", "all line endings become CRLF");
+    expect(clipboard.decodeUtf16(clipboard.encode("a\nb\r\nc\rd")) == "a\nb\nc\nd", "public text uses LF");
+    expect(clipboard.decodeUtf16(clipboard.encode("\r\n\n\r")) == "\n\n\n", "adjacent newlines retained");
+    expect(clipboard.decodeUtf16(clipboard.encode("\t one \t")) == "\t one \t", "tabs and whitespace retained");
+    foreach (point in [1, 127, 128, 2047, 2048, 55295, 57344, 65535, 65536, 1114111])
+    {
+        string text = characters.codepointText(point);
+        expect(clipboard.decodeUtf16(clipboard.encode(text)) == text, "Unicode boundary " + str(point));
+    }
+    foreach (invalid in ["80", "bf", "c0af", "c1bf", "c2", "c241", "e08080", "e282", "e228a1", "eda080", "edbfbf", "f0808080", "f09080", "f4908080", "f5808080", "ff"])
+    {
+        expect(typeof(try(clipboard.encodeUtf8(bin.fromHexOrError(invalid)))) == "error", "reject malformed UTF-8 " + invalid);
+    }
+    expect(typeof(try(clipboard.encode(42))) == "error", "reject non-string input");
+    expect(typeof(try(clipboard.encodeUtf8("text"))) == "error", "reject non-byte UTF-8 input");
+    expect(typeof(try(clipboard.decodeUtf16("text"))) == "error", "reject non-byte UTF-16 input");
+    expect(typeof(try(clipboard.encodeUtf8(bin.fromHexOrError("410042")))) == "error", "reject embedded NUL without truncation");
+    expect(typeof(try(clipboard.encode(characters.codepointText(0)))) == "error", "reject string NUL");
+    expect(hex(clipboard.encode("", 2)) == "0000", "empty text fits minimum buffer");
+    expect(hex(clipboard.encode("A", 4)) == "41000000", "exact ASCII buffer bound");
+    expect(hex(clipboard.encode("€", 4)) == "ac200000", "UTF-8 length is not UTF-16 capacity");
+    expect(hex(clipboard.encode("😀", 6)) == "3dd800de0000", "exact supplementary buffer bound");
+    expect(hex(clipboard.encode("\n", 6)) == "0d000a000000", "CRLF expansion fits exact bound");
+    expect(typeof(try(clipboard.encode("AA", 4))) == "error", "overflow includes terminator");
+    expect(typeof(try(clipboard.encode("😀", 4))) == "error", "surrogate pair needs two units");
+    expect(typeof(try(clipboard.encode("\n", 4))) == "error", "newline expansion observes bound");
+    expect(typeof(try(clipboard.encode("", 1))) == "error", "reject undersized limit");
+    expect(typeof(try(clipboard.encode("", clipboard.maximumBytes() + 1))) == "error", "reject enlarged maximum limit");
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("0000"), 2) == "", "empty UTF-16 read");
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("41000000"), 4) == "A", "exact read limit");
+    expect(typeof(try(clipboard.decodeUtf16(bin.fromHexOrError("41000000"), 2))) == "error", "read allocation exceeds limit");
+    foreach (invalid in ["", "00", "4100", "410000", "00d8"])
+    {
+        expect(typeof(try(clipboard.decodeUtf16(bin.fromHexOrError(invalid)))) == "error", "reject missing complete terminator " + invalid);
+    }
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("41000000ff")) == "A", "odd padding after terminator ignored");
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("410000004200")) == "A", "data after terminator ignored");
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("00dc0000")) == "�", "isolated low surrogate replaced");
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("00d80000")) == "�", "high surrogate at terminator replaced");
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("3dd841000000")) == "�A", "high surrogate before BMP text replaced");
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("3dd83dd800de0000")) == "�😀", "repeated high surrogate preserves following pair");
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("3dd80d000a000000")) == "�\n", "dangling surrogate flushed before CRLF");
+    expect(clipboard.decodeUtf16(bin.fromHexOrError("0a000d0041000000")) == "\n\nA", "external LF and lone CR normalized");
+
+    dynamic first = surface.beginRecording(100, 100);
+    dynamic second = recording.open(100, 100);
+    expect(surface.getClipboardText(first) == "", "recording starts with empty clipboard");
+    expect(surface.setClipboardText(first, "ä😀\r\nsecond"), "recording setter reports success");
+    expect(surface.getClipboardText(first) == "ä😀\nsecond", "recording uses native Unicode contract");
+    expect(recording.getClipboardText(second) == "", "recording windows do not leak clipboard state");
+    recording.setClipboardText(second, "independent");
+    expect(surface.getClipboardText(first) == "ä😀\nsecond", "second recording does not overwrite first");
+    expect(first.document.toString() == "", "clipboard content is not serialized into the SVG");
+    expect(typeof(try(surface.setClipboardText(first, "bad" + characters.codepointText(0)))) == "error", "recording write validates before mutation");
+    expect(surface.getClipboardText(first) == "ä😀\nsecond", "failed write preserves previous clipboard text");
+    surface.setClipboardText(first, "");
+    expect(surface.getClipboardText(first) == "", "empty text replaces recording clipboard");
+    print("MiniGui clipboard checks: " + str(checks));
+    return 0;
+}

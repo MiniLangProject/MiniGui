@@ -5,6 +5,7 @@ package MiniGuiLib.surface_windows;
 import std.bytes as bin;
 import "surface_types.ml2" as types;
 import "minigui.ml" as gui;
+import "clipboard_windows.ml2" as nativeClipboard;
 import std.fs as surfaceFiles;
 import std.process as surfaceProcess;
 import std.path as surfacePaths;
@@ -591,6 +592,18 @@ dynamic pickFile(dynamic window, bool saveMode, string initialPath)
     string filter = "MiniCrypTool workspace (*.mct2)|*.mct2|All files (*.*)|*.*";
     if (saveMode) { title = "Save workspace as"; }
     return gui.Dialog.fileWithPath(window.application, title, filter, saveMode, initialPath, "mct2");
+}
+
+dynamic getClipboardText(dynamic window)
+{
+    if (window.closed) { return error(7116, "Cannot read clipboard text for a closed window"); }
+    return nativeClipboard.getText(window.handle);
+}
+
+dynamic setClipboardText(dynamic window, string text)
+{
+    if (window.closed) { return error(7116, "Cannot write clipboard text for a closed window"); }
+    return nativeClipboard.setText(window.handle, text);
 }
 
 dynamic showError(string title, string message)

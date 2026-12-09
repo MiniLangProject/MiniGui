@@ -1,0 +1,123 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Bounded, platform-independent conversion for CF_UNICODETEXT. Public text
+// uses UTF-8/LF; the native payload is NUL-terminated UTF-16LE with CRLF lines.
+package MiniGuiLib.clipboard_text;
+import "surface_types.ml2" as characters;
+import std.string_builder as builders;
+
+int maximumBytes() { return 16777216; }
+
+dynamic checkLimit(int limit)
+{
+    if (limit < 2 || limit > maximumBytes())
+    { return error(7118, "Clipboard buffer limit must be between 2 and 16777216 bytes"); }
+    return true;
+}
+
+// Accept bytes here so malformed UTF-8 can be checked without relying on a
+// platform string decoder. Two passes allocate exactly the required buffer.
+dynamic encodeUtf8(dynamic source, int limit = 16777216)
+{
+    checkLimit(limit);
+    if (typeof(source) != "bytes") { return error(7117, "Clipboard UTF-8 input must be bytes"); }
+    // UTF-8 needs at most three bytes per UTF-16 unit. Bound the scan too.
+    if (len(source) > ((limit - 2) div 2) * 3)
+    { return error(7118, "Clipboard text exceeds the buffer limit"); }
+    dynamic output = bytes(0, 0);
+    for (int pass = 0; pass < 2; pass++)
+    {
+        int index = 0;
+        int written = 0;
+        while (index < len(source))
+        {
+            int first = source[index];
+            int count = 1;
+            int point = first;
+            if (first >= 194 && first <= 223) { count = 2; point = first & 31; }
+            else if (first >= 224 && first <= 239) { count = 3; point = first & 15; }
+            else if (first >= 240 && first <= 244) { count = 4; point = first & 7; }
+            else if (first >= 128) { return error(7117, "Clipboard text contains invalid UTF-8"); }
+            if (index + count > len(source)) { return error(7117, "Clipboard text ends inside a UTF-8 character"); }
+            for (int part = 1; part < count; part++)
+            {
+                int next = source[index + part];
+                if (next < 128 || next > 191) { return error(7117, "Clipboard text contains invalid UTF-8 continuation bytes"); }
+                point = (point << 6) | (next & 63);
+            }
+            if ((count == 2 && point < 128) || (count == 3 && point < 2048) ||
+                (count == 4 && point < 65536) || point > 1114111 ||
+                (point >= 55296 && point <= 57343))
+            { return error(7117, "Clipboard text contains an invalid Unicode scalar"); }
+            if (point == 0) { return error(7117, "Clipboard text cannot contain embedded NUL characters"); }
+            index += count;
+            int low = point;
+            int high = -1;
+            if (point == 13 || point == 10)
+            {
+                if (point == 13 && index < len(source) && source[index] == 10) { index += 1; }
+                low = 13;
+                high = 10;
+            }
+            else if (point > 65535)
+            {
+                low = 55296 + ((point - 65536) >> 10);
+                high = 56320 + ((point - 65536) & 1023);
+            }
+            int added = 2;
+            if (high >= 0) { added = 4; }
+            if (written + added + 2 > limit) { return error(7118, "Clipboard text exceeds the buffer limit"); }
+            if (pass == 1)
+            {
+                output[written] = low & 255;
+                output[written + 1] = (low >> 8) & 255;
+                if (high >= 0)
+                {
+                    output[written + 2] = high & 255;
+                    output[written + 3] = (high >> 8) & 255;
+                }
+            }
+            written += added;
+        }
+        if (pass == 0) { output = bytes(written + 2, 0); }
+    }
+    return output;
+}
+
+dynamic encode(dynamic text, int limit = 16777216)
+{
+    if (typeof(text) != "string") { return error(7117, "Clipboard text must be a string"); }
+    return encodeUtf8(bytes(text), limit);
+}
+
+// The native allocation size can include padding. Stop at a complete UTF-16
+// NUL within the bounded allocation; never scan beyond the supplied bytes.
+// Isolated surrogates use the same U+FFFD policy as WM_CHAR input.
+dynamic decodeUtf16(dynamic source, int limit = 16777216)
+{
+    checkLimit(limit);
+    if (typeof(source) != "bytes") { return error(7117, "Clipboard UTF-16 input must be bytes"); }
+    if (len(source) > limit) { return error(7118, "Clipboard text exceeds the buffer limit"); }
+    if (len(source) < 2) { return error(7117, "Clipboard UTF-16 text has no terminator"); }
+    dynamic result = builders.StringBuilder.@new();
+    int pendingHigh = 0;
+    int index = 0;
+    while (index + 1 < len(source))
+    {
+        int unit = source[index] | (source[index + 1] << 8);
+        index += 2;
+        if (unit == 0)
+        {
+            if (pendingHigh != 0) { result.appendString(characters.codepointText(65533)); }
+            return result.toString();
+        }
+        if (unit == 13)
+        {
+            if (index + 1 < len(source) && source[index] == 10 && source[index + 1] == 0) { index += 2; }
+            unit = 10;
+        }
+        dynamic decoded = characters.utf16Input(pendingHigh, unit);
+        pendingHigh = decoded[0];
+        result.appendString(decoded[1]);
+    }
+    return error(7117, "Clipboard UTF-16 text is not NUL-terminated");
+}

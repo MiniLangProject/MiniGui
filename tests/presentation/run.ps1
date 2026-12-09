@@ -18,7 +18,7 @@ $OutputDirectory = Join-Path $Root "tests/tmp/presentation"
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Push-Location $Root
 try {
-    foreach ($Suite in @("input_unicode", "layout_commands", "recording_contract")) {
+    foreach ($Suite in @("input_unicode", "layout_commands", "recording_contract", "clipboard_contract")) {
         $Output = Join-Path $OutputDirectory "$Suite.exe"
         & $Compiler "tests/presentation/$Suite.ml2" $Output --target windows-x64 -DMINIGUI_SYSTEM_ONLY=1 -I $StandardLibrary -I $Root *> (Join-Path $OutputDirectory "$Suite.windows.build.log")
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed for $Suite. See tests/tmp/presentation/." }

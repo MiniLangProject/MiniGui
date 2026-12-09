@@ -6,6 +6,7 @@ import std.string as strings;
 import std.string_builder as builders;
 import std.encoding.base64 as base64;
 import std.fs as fs;
+import "clipboard_text.ml2" as clipboardText;
 
 struct RecordingWindow
 {
@@ -14,6 +15,7 @@ struct RecordingWindow
     dynamic document;
     int clipDepth;
     int clipId;
+    string clipboard;
 }
 
 string escaped(string value)
@@ -38,8 +40,20 @@ dynamic open(int width, int height)
 {
     if (width < 1 || height < 1 || width > 16384 || height > 16384)
     { return error(7160, "Invalid recording surface size"); }
-    dynamic window = RecordingWindow(width, height, builders.StringBuilder.@new(), 0, 0);
+    dynamic window = RecordingWindow(width, height, builders.StringBuilder.@new(), 0, 0, "");
     return window;
+}
+
+// Recording clipboard state is isolated per window and never reads the OS.
+// Apply the same Unicode validation and newline policy as the native backend.
+dynamic getClipboardText(dynamic window) { return window.clipboard; }
+
+dynamic setClipboardText(dynamic window, string text)
+{
+    dynamic encoded = clipboardText.encode(text);
+    string normalized = clipboardText.decodeUtf16(encoded);
+    window.clipboard = normalized;
+    return true;
 }
 
 dynamic add(dynamic window, string element)

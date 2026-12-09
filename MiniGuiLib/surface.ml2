@@ -51,6 +51,26 @@ dynamic poll(dynamic window)
 #endif
 }
 
+dynamic getClipboardText(dynamic window)
+{
+    if (recordingActive) { return recording.getClipboardText(window); }
+#if TARGET_OS == "windows"
+    return backend.getClipboardText(window);
+#else
+    return error(7101, "Native clipboard access requires the Windows MiniGui backend");
+#endif
+}
+
+dynamic setClipboardText(dynamic window, string text)
+{
+    if (recordingActive) { return recording.setClipboardText(window, text); }
+#if TARGET_OS == "windows"
+    return backend.setClipboardText(window, text);
+#else
+    return error(7101, "Native clipboard access requires the Windows MiniGui backend");
+#endif
+}
+
 dynamic clear(dynamic window, int color)
 {
     if (recordingActive) { return recording.clear(window, color); }

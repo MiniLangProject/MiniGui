@@ -46,6 +46,8 @@ or `surface_windows.ml2` for the native Windows backend directly.
 | `bitmap(window,x,y,width,height,path)` | Cached BMP loading and native scaling; asset paths also resolve relative to the executable and its parents. |
 | `present(window)` | Copy the backbuffer to the native window. |
 | `pickFile(window,saveMode,initialPath)` | Owned native workspace open/save dialog. |
+| `getClipboardText(window)` | Read Unicode OS clipboard text as UTF-8 with LF newlines; return an empty string when no text is available. |
+| `setClipboardText(window,text)` | Publish Unicode text; return true on success or an explicit error. |
 | `setTitle(window,title)` | Update the native top-level title. |
 | `openExternal(window,url)` | Invoke the Windows shell for a user-selected link/resource. |
 | `showError(title,message)` | Display a MiniGui native error dialog, including before a window exists. |
@@ -58,6 +60,48 @@ the callback. Mouse capture preserves drag/release events outside the window.
 `WM_CHAR` UTF-16 surrogate pairs are combined into valid UTF-8 input; printable
 AltGr text remains separate from command shortcuts. This is not a full IME
 composition implementation.
+
+## Unicode text clipboard
+
+`getClipboardText(window)` and `setClipboardText(window,text)` are intended for
+focused text editors, search fields and application forms. The host chooses
+which text or selection to copy, cut or replace. MiniGui does not intercept
+Ctrl+C/X/V or replace an application's internal object/graph clipboard. For a
+cut operation, delete the source selection only after the setter succeeds.
+
+The Windows backend uses `CF_UNICODETEXT`. It validates UTF-8 and rejects embedded
+NUL before changing the clipboard, converts line endings to CRLF on write, and
+returns LF on read. Supplementary Unicode characters use UTF-16 surrogate pairs;
+isolated incoming surrogates become U+FFFD using the same conversion policy as
+keyboard input. Allocation bounds and a complete NUL terminator are checked
+before incoming content is accepted. The maximum native allocation is 16 MiB,
+including the terminator. Oversized data is rejected instead of truncated.
+
+Clipboard reads use an OS-owned handle and copy its contents before unlocking
+it. Writes allocate movable global memory and transfer ownership only after
+`SetClipboardData` succeeds. The native clipboard closes on success and handled
+failure. Busy clipboard access fails promptly; the UI is not blocked by a retry
+loop. Errors use 7116 for native access/ownership operations, 7117 for malformed
+text, and 7118 for size limits. If publication fails after Windows has accepted
+`EmptyClipboard`, the previous OS clipboard contents cannot be restored by this
+API. A reported close failure after publication likewise does not undo the copy.
+
+Explicit recording mode provides one isolated clipboard per recording window.
+It uses the same conversion and validation contract, retains the previous value
+after a failed write, and never reads the OS clipboard or embeds clipboard text
+in the SVG. This is a deterministic controller-test facility, not evidence of
+native clipboard execution. The Linux native backend still returns error 7101.
+
+The [clipboard contract suite](../tests/presentation/clipboard_contract.ml2)
+passed 73 checks with the native MiniLang 1.3.22 compiler on Linux. Its Windows
+executable was cross-compiled and its clipboard imports inspected; native
+clipboard contention, external applications and ownership behavior still need
+a Windows run. Reproduction and source identities are recorded in
+[clipboard-provenance.json](clipboard-provenance.json).
+
+References: Microsoft [SetClipboardData](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setclipboarddata),
+[GetClipboardData](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getclipboarddata),
+and [standard clipboard formats](https://learn.microsoft.com/en-us/windows/win32/dataxchg/standard-clipboard-formats).
 
 ## Startup diagnosis and validation limits
 
