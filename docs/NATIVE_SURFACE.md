@@ -1,0 +1,97 @@
+# Native Windows presentation surface
+
+This MiniGui extension provides a custom drawing surface for applications that
+need a richer, consistent desktop presentation than the basic system controls.
+The host uses the real `Application`, `Window` and `Dialog` implementations from
+`MiniGuiLib/minigui.ml`; the drawing surface adds buffered GDI primitives and
+normalizes native input for application controllers. It is not a WPF runtime or
+a XAML implementation.
+
+## Build profile
+
+Compile a Windows application with `-DMINIGUI_SYSTEM_ONLY=1` when it does not use
+MiniGui's optional native extension controls. The profile keeps MiniGui's native
+application/window lifecycle, standard Windows controls and dialogs. Calls to
+extension-only controls explicitly return error 701. The default profile still
+uses `minigui_extra.dll` for those controls.
+
+The system-only profile is necessary with compilers that emit imports for all
+functions in an imported module: an otherwise unused advanced control must not
+prevent a basic application from starting because its optional DLL is absent.
+The profile was checked in a compiled PE import table. It needs only Windows
+system DLLs; there is no CLR/.NET, SDL, Qt or extra application runtime.
+
+`Application.pump(app, wait)` now uses Win32 `GetMessageW`/`PeekMessageW`, rather
+than an optional native-extension pump. `Window.installProc` now reports a
+failed native procedure installation. `Dialog.fileWithPath` supplies an initial
+path, default extension, Unicode filters and `OFN_NOCHANGEDIR`, distinguishes
+cancellation from native errors, and accepts Unicode paths up to the supplied
+32768-character buffer limit.
+
+## Surface interface
+
+Import `MiniGuiLib/surface.ml2` for the public cross-target recording dispatcher,
+or `surface_windows.ml2` for the native Windows backend directly.
+
+| Operation | Purpose |
+| --- | --- |
+| `open(title, width, height)` | Create a buffered top-level MiniGui window; dimensions are client pixels. |
+| `close(window)` | Dispose the window and owned GDI bitmaps/fonts/contexts. |
+| `poll(window)` | Return one normalized event without blocking. |
+| `clear`, `rect`, `line` | Basic drawing primitives. |
+| `textFont(window,x,y,text,color,size,bold)` | UTF-16 GDI text using cached Segoe UI fonts; size is pixels. |
+| `roundRect`, `ellipse`, `polygon` | Filled shapes; polygon points are `[[x,y], ...]`. |
+| `clip(window,x,y,width,height)` | Push and intersect a clipping rectangle. |
+| `resetClip(window)` | Pop exactly one clipping state. |
+| `bitmap(window,x,y,width,height,path)` | Cached BMP loading and native scaling; asset paths also resolve relative to the executable and its parents. |
+| `present(window)` | Copy the backbuffer to the native window. |
+| `pickFile(window,saveMode,initialPath)` | Owned native workspace open/save dialog. |
+| `setTitle(window,title)` | Update the native top-level title. |
+| `openExternal(window,url)` | Invoke the Windows shell for a user-selected link/resource. |
+| `showError(title,message)` | Display a MiniGui native error dialog, including before a window exists. |
+| `traceStartup(message)`, `tracePath()` | Record startup stages to `%TEMP%/MiniGui-startup.log`. |
+
+The surface installs a WNDPROC that defers close and paint to the controller and
+chains other messages to `Application.windowProc`. Native application state,
+backbuffer and callback state exist before `Window.show` may synchronously enter
+the callback. Mouse capture preserves drag/release events outside the window.
+`WM_CHAR` UTF-16 surrogate pairs are combined into valid UTF-8 input; printable
+AltGr text remains separate from command shortcuts. This is not a full IME
+composition implementation.
+
+## Startup diagnosis and validation limits
+
+The log records application entry (when the host calls it), native application
+initialization, top-level creation, backbuffer allocation, show completion and
+first-frame presentation. It is truncated once per process on its first trace
+call. Error reporting also appends its message. File-system failures while
+writing this diagnostic do not abort the application.
+
+Compilation and PE import inspection were performed on a Linux build host. The
+build host has no Wine or native Windows session, so actual Windows window,
+font, bitmap and dialog execution remains a separate validation gate. The
+reported symptom was clarified as a visible window that does not respond.
+The earlier application backend used Win32's `STATIC` label class with style
+`0x00CF0000` (no `SS_NOTIFY`) and forwarded `WM_NCHITTEST` to its original static
+procedure. Microsoft's documented behavior for that class returns
+`HTTRANSPARENT` without `SS_NOTIFY`; static controls also lack a keyboard
+interface. This is a source-proven input defect consistent with the symptom.
+The new MiniGui top-level window removes that static-control path. Actual
+Windows execution is still required to establish that no other freeze remains.
+
+The native surface now performs a real synchronous `WM_NCHITTEST` request on a
+client coordinate after creation, records its class name and focus state, and
+requires `HTCLIENT` before continuing. This check is executed on the Windows
+user's system; the cross-build host cannot run it. The message pump records its
+first pointer movement/action and one summary heartbeat per five seconds,
+including mouse/key/wheel counters. Consuming an OS-only message no longer
+pretends the queue is empty: polling drains a bounded batch before yielding.
+
+Reference: [Microsoft — About Static Controls](https://learn.microsoft.com/en-us/windows/win32/controls/about-static-controls),
+particularly “Static Control Default Message Processing”, and
+[Microsoft — WM_NCHITTEST](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-nchittest).
+
+A diagnostic-only Linux ABI bridge exercised nested Win64-style synchronous
+MiniLang callbacks, explicit collection, nested native calls and a concurrent
+collector worker successfully. It did not establish callback/GC reentry as the
+cause of the reported hang. That bridge is not shipped with the application.

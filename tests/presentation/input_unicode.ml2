@@ -1,0 +1,52 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+import "../../MiniGuiLib/surface_types.ml2" as surfaceEvents;
+dynamic check(string title, bool value) {
+ if (!value) { return error(7900, "FAILED: " + title); }
+ return 1;
+}
+dynamic main(dynamic args) {
+ int count=0;
+ count+=check("ASCII", surfaceEvents.codepointText(65)=="A");
+ count+=check("German umlaut", surfaceEvents.codepointText(228)=="ä");
+ count+=check("Euro", surfaceEvents.codepointText(8364)=="€");
+ count+=check("supplementary character", surfaceEvents.codepointText(128512)=="😀");
+ count+=check("negative codepoint replacement",surfaceEvents.codepointText(-1)=="�");
+ count+=check("too-large codepoint replacement",surfaceEvents.codepointText(1114112)=="�");
+ count+=check("direct surrogate replacement",surfaceEvents.codepointText(55296)=="�");
+ dynamic result=surfaceEvents.utf16Input(0, 228);
+ count+=check("BMP WM_CHAR",result[0]==0 && result[1]=="ä");
+ result=surfaceEvents.utf16Input(0,55357);
+ count+=check("high surrogate held",result[0]==55357 && result[1]=="");
+ result=surfaceEvents.utf16Input(result[0],56832);
+ count+=check("low surrogate joined",result[0]==0 && result[1]=="😀");
+ result=surfaceEvents.utf16Input(0,56832);
+ count+=check("isolated low surrogate",result[0]==0 && result[1]=="�");
+ result=surfaceEvents.utf16Input(55357,65);
+ count+=check("high surrogate followed by ASCII",result[0]==0 && result[1]=="�A");
+ result=surfaceEvents.utf16Input(55357,55357);
+ count+=check("repeated high surrogate",result[0]==55357 && result[1]=="�");
+ result=surfaceEvents.utf16Input(0,65536);
+ count+=check("invalid UTF16 unit",result[0]==0 && result[1]=="�");
+ dynamic event=surfaceEvents.keyEvent(8364,"€",true,false,true,true);
+ count+=check("AltGr unicode retained",event.text=="€" && event.alt && event.ctrl);
+ event=surfaceEvents.keyEvent(97,"a",true,false,false,false);
+ count+=check("Ctrl command normalized",event.text=="" && event.key==65);
+ result=surfaceEvents.wheelDelta(60,-180);
+ count+=check("fractional wheel retained",result[0]==-1 && result[1]==0);
+ count+=check("F1 is a function key",surfaceEvents.functionKey(112));
+ count+=check("F24 is a function key",surfaceEvents.functionKey(135));
+ count+=check("VK_DIVIDE is not a function key",!surfaceEvents.functionKey(111));
+ count+=check("unassigned VK is not a function key",!surfaceEvents.functionKey(136));
+ event=surfaceEvents.windowsCommandKey(116,false,false,false);
+ count+=check("F5 remains VK_F5",event.key==116 && event.text=="");
+ event=surfaceEvents.windowsCommandKey(116,true,false,false);
+ count+=check("Ctrl F5 is not Ctrl T",event.key==116 && event.ctrl && event.text=="");
+ event=surfaceEvents.windowsCommandKey(115,false,false,true);
+ count+=check("Alt F4 remains VK_F4",event.key==115 && event.alt && event.text=="");
+ event=surfaceEvents.windowsCommandKey(135,false,true,false);
+ count+=check("Shift F24 retained",event.key==135 && event.shift);
+ event=surfaceEvents.windowsCommandKey(84,true,false,false);
+ count+=check("Ctrl T remains distinct",event.key==84 && event.ctrl);
+ print("SURFACE UNICODE PASS: " + str(count) + " checks");
+ return 0;
+}

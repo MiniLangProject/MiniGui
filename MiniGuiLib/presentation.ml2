@@ -1,0 +1,402 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// WPF-inspired layout and owner-drawn presentation controls for MiniGui.
+// Measure/arrange concepts are retained; this is not a WPF/XAML interpreter.
+package MiniGuiLib.presentation;
+import std.ds.list as lists;
+import std.string as strings;
+import "surface.ml2" as surface;
+
+struct Rect { int x; int y; int width; int height; }
+struct DockChild { string id; string dock; int width; int height; bool visible; }
+struct Region { string id; dynamic bounds; }
+struct Track { string unit; int value; int desired; }
+struct RibbonCommand { string id; string label; string image; string tooltip; int width; bool enabled; bool isChecked; bool horizontal; }
+struct RibbonGroup { string id; string label; dynamic commands; bool right; }
+struct RibbonTab { string id; string label; dynamic groups; }
+struct RibbonState { dynamic tabs; int selected; string hover; bool overflowOpen; int overflowOffset; }
+struct HitRegion { string id; string kind; dynamic bounds; dynamic data; bool enabled; }
+struct DocumentTab { string id; string title; string image; bool dirty; bool closable; }
+
+int clamp(int value, int lower, int upper)
+{
+    if (upper < lower) { upper = lower; }
+    if (value < lower) { return lower; }
+    if (value > upper) { return upper; }
+    return value;
+}
+bool contains(dynamic bounds, int x, int y)
+{ return x >= bounds.x && y >= bounds.y && x < bounds.x + bounds.width && y < bounds.y + bounds.height; }
+
+// DockPanel consumes children in declaration order. The last visible child
+// fills the remaining rectangle when LastChildFill is enabled, as in WPF.
+dynamic arrangeDock(int x, int y, int width, int height, dynamic children, bool lastChildFill = true)
+{
+    width = clamp(width, 0, 1000000); height = clamp(height, 0, 1000000);
+    dynamic result = lists.List.@new();
+    int last = -1;
+    for (int i = 0; i < len(children); i++) { if (children[i].visible) { last = i; } }
+    for (int i = 0; i < len(children); i++)
+    {
+        dynamic child = children[i];
+        if (!child.visible) { continue; }
+        dynamic bounds = Rect(x, y, width, height);
+        bool fill = child.dock == "fill" || (lastChildFill && i == last);
+        if (!fill)
+        {
+            if (child.dock == "left" || child.dock == "right")
+            {
+                bounds.width = clamp(child.width, 0, width);
+                if (child.dock == "right") { bounds.x = x + width - bounds.width; }
+                else { x += bounds.width; }
+                width -= bounds.width;
+            }
+            else if (child.dock == "top" || child.dock == "bottom")
+            {
+                bounds.height = clamp(child.height, 0, height);
+                if (child.dock == "bottom") { bounds.y = y + height - bounds.height; }
+                else { y += bounds.height; }
+                height -= bounds.height;
+            }
+            else { return error(7170, "Unknown DockPanel edge: " + child.dock); }
+        }
+        result.add(Region(child.id, bounds));
+    }
+    return result.toArray();
+}
+
+dynamic region(dynamic regions, string id)
+{
+    foreach (item in regions) { if (item.id == id) { return item.bounds; } }
+    return Rect(0, 0, 0, 0);
+}
+
+// GridLength supports fixed pixels, Auto desired sizes and weighted Star
+// tracks. Integer remainder is distributed deterministically to Star tracks.
+dynamic measureTracks(dynamic tracks, int available)
+{
+    if (available < 0) { available = 0; }
+    dynamic sizes = lists.List.@new();
+    int used = 0;
+    int weights = 0;
+    foreach (track in tracks)
+    {
+        int size = 0;
+        if (track.unit == "pixel") { size = clamp(track.value, 0, available - used); }
+        else if (track.unit == "auto") { size = clamp(track.desired, 0, available - used); }
+        else if (track.unit == "star")
+        {
+            if (track.value < 0) { return error(7171, "A Star track weight cannot be negative"); }
+            weights += clamp(track.value, 0, 1000000);
+        }
+        else { return error(7171, "Unknown GridLength unit: " + track.unit); }
+        sizes.add(size); used += size;
+    }
+    int left = available - used;
+    int remainingWeight = weights;
+    for (int i = 0; i < len(tracks); i++)
+    {
+        if (tracks[i].unit != "star") { continue; }
+        int weight = clamp(tracks[i].value, 0, 1000000);
+        int size = 0;
+        if (remainingWeight > 0) { size = left * weight div remainingWeight; }
+        sizes.set(i, size); left -= size; remainingWeight -= weight;
+    }
+    return sizes.toArray();
+}
+
+int mix(int first, int last, int value, int total)
+{
+    if (total < 1) { return first; }
+    int r = ((first >> 16) & 255) + ((((last >> 16) & 255) - ((first >> 16) & 255)) * value) div total;
+    int g = ((first >> 8) & 255) + ((((last >> 8) & 255) - ((first >> 8) & 255)) * value) div total;
+    int b = (first & 255) + (((last & 255) - (first & 255)) * value) div total;
+    return (r << 16) | (g << 8) | b;
+}
+dynamic gradient(dynamic window, dynamic bounds, int top, int bottom)
+{
+    for (int i = 0; i < bounds.height; i++)
+    { surface.rect(window, bounds.x, bounds.y + i, bounds.width, 1, mix(top, bottom, i, bounds.height - 1)); }
+    return true;
+}
+dynamic border(dynamic window, dynamic bounds, int fill, int stroke)
+{
+    surface.rect(window, bounds.x, bounds.y, bounds.width, bounds.height, stroke);
+    surface.rect(window, bounds.x + 1, bounds.y + 1, bounds.width - 2, bounds.height - 2, fill);
+    return true;
+}
+
+dynamic command(string id, string label, string image, int width = 64, bool horizontal = false)
+{ return RibbonCommand(id, label, image, label, width, true, false, horizontal); }
+dynamic createRibbon(dynamic tabs) { return RibbonState(tabs, 0, "", false, 0); }
+int groupWidth(dynamic group)
+{
+    int width = 12;
+    foreach (item in group.commands) { width += item.width; }
+    return width;
+}
+dynamic ribbonRegions(dynamic state, int width)
+{
+    dynamic output = lists.List.@new();
+    int tabX = 46;
+    foreach (tab in state.tabs)
+    {
+        int tabWidth = 28 + len(tab.label) * 7;
+        if (tabX + tabWidth > width) { break; }
+        output.add(HitRegion("tab:" + tab.id, "tab", Rect(tabX, 2, tabWidth, 24), tab, true));
+        tabX += tabWidth;
+    }
+    if (state.selected < 0 || state.selected >= len(state.tabs)) { state.selected = 0; }
+    if (len(state.tabs) == 0) { state.overflowOpen = false; return output.toArray(); }
+    dynamic tab = state.tabs[state.selected];
+    int totalWidth = 0;
+    foreach (group in tab.groups) { totalWidth += groupWidth(group) + 2; }
+    bool overflow = totalWidth > width - 8;
+    int available = width - 8;
+    if (overflow) { available -= 28; }
+    if (available < 0) { available = 0; }
+    dynamic shown = lists.List.@new();
+    dynamic hidden = lists.List.@new();
+    int used = 0;
+    // Full groups retain their original ordering. Omitted commands stay
+    // reachable from the overflow menu rather than overlapping other groups.
+    foreach (group in tab.groups)
+    {
+        int required = groupWidth(group) + 2;
+        if (required <= available - used)
+        {
+            shown.add(group);
+            used += required;
+        }
+        else { foreach (cmd in group.commands) { hidden.add(cmd); } }
+    }
+    int rightWidth = 0;
+    foreach (group in shown.toArray()) { if (group.right) { rightWidth += groupWidth(group) + 2; } }
+    int left = 4;
+    int right = width - rightWidth - 4;
+    if (len(hidden.toArray()) > 0) { right -= 28; }
+    foreach (group in shown.toArray())
+    {
+        int gx = left;
+        int gw = groupWidth(group);
+        if (group.right) { gx = right; right += gw + 2; }
+        else { left += gw + 2; }
+        output.add(HitRegion("group:" + group.id, "group", Rect(gx, 27, gw, 87), group, false));
+        int cx = gx + 6;
+        foreach (item in group.commands)
+        {
+            output.add(HitRegion(item.id, "command", Rect(cx, 31, item.width, 65), item, item.enabled));
+            cx += item.width;
+        }
+    }
+    if (hidden.len() == 0) { state.overflowOpen = false; state.overflowOffset = 0; return output.toArray(); }
+    int toggleWidth = clamp(width - 4, 0, 24);
+    output.add(HitRegion("ribbon:overflow", "overflow", Rect(width - toggleWidth - 4, 32, toggleWidth, 64), null, true));
+    if (!state.overflowOpen) { return output.toArray(); }
+    int popupWidth = clamp(width - 8, 0, 280);
+    int popupX = width - popupWidth - 4;
+    int count = 8;
+    if (hidden.len() < count) { count = hidden.len(); }
+    state.overflowOffset = clamp(state.overflowOffset, 0, hidden.len() - count);
+    output.add(HitRegion("ribbon:overflow-menu", "overflow-menu", Rect(popupX, 116, popupWidth, 52 + count * 26), null, false));
+    dynamic commands = hidden.toArray();
+    for (int index = 0; index < count; index++)
+    {
+        dynamic cmd = commands[index + state.overflowOffset];
+        output.add(HitRegion(cmd.id, "overflow-command", Rect(popupX + 2, 142 + index * 26, popupWidth - 4, 26), cmd, cmd.enabled));
+    }
+    if (hidden.len() > count)
+    {
+        int half = (popupWidth - 4) div 2;
+        output.add(HitRegion("ribbon:overflow-up", "overflow-scroll", Rect(popupX + 2, 142 + count * 26, half, 24), null, state.overflowOffset > 0));
+        output.add(HitRegion("ribbon:overflow-down", "overflow-scroll", Rect(popupX + half + 2, 142 + count * 26, popupWidth - half - 4, 24), null, state.overflowOffset < hidden.len() - count));
+    }
+    return output.toArray();
+}
+string ribbonHit(dynamic state, int width, int x, int y)
+{
+    dynamic regions = ribbonRegions(state, width);
+    for (int index = len(regions) - 1; index >= 0; index--)
+    {
+        dynamic item = regions[index];
+        if (item.kind == "group" || !contains(item.bounds, x, y)) { continue; }
+        if (item.kind == "overflow-menu") { return "ribbon:overflow"; }
+        if (item.kind == "overflow")
+        {
+            state.overflowOpen = !state.overflowOpen;
+            return "ribbon:overflow";
+        }
+        if (item.kind == "overflow-scroll")
+        {
+            if (item.enabled)
+            {
+                if (item.id == "ribbon:overflow-up") { state.overflowOffset = state.overflowOffset - 1; }
+                else { state.overflowOffset = state.overflowOffset + 1; }
+            }
+            return "ribbon:overflow";
+        }
+        if (item.kind == "tab")
+        {
+            for (int i = 0; i < len(state.tabs); i++) { if (state.tabs[i].id == item.data.id) { state.selected = i; } }
+            state.overflowOpen = false;
+            return item.id;
+        }
+        if (item.enabled) { state.overflowOpen = false; return item.id; }
+        return "disabled:" + item.id;
+    }
+    state.overflowOpen = false;
+    return "";
+}
+dynamic drawRibbon(dynamic window, dynamic state)
+{
+    surface.rect(window, 0, 0, window.width, 27, 0xC0DBFD);
+    gradient(window, Rect(0, 27, window.width, 89), 0xE2ECF7, 0xC7DEF1);
+    surface.line(window, 0, 115, window.width, 115, 0x7EA4CF);
+    foreach (item in ribbonRegions(state, window.width))
+    {
+        dynamic b = item.bounds;
+        if (item.kind == "tab")
+        {
+            if (state.tabs[state.selected].id == item.data.id)
+            {
+                surface.roundRect(window, b.x, b.y, b.width, b.height + 4, 3, 0x7EA4CF);
+                surface.roundRect(window, b.x + 1, b.y + 1, b.width - 2, b.height + 3, 3, 0xE2ECF7);
+            }
+            surface.textFont(window, b.x + 14, b.y + 6, item.data.label, 0x17407B, 12, false);
+        }
+        else if (item.kind == "group")
+        {
+            surface.roundRect(window, b.x, b.y, b.width, b.height, 3, 0x9ABDDD);
+            gradient(window, Rect(b.x + 1, b.y + 1, b.width - 2, b.height - 2), 0xE4EDF7, 0xBED6E9);
+            surface.textFont(window, b.x + (b.width - len(item.data.label) * 6) div 2, b.y + 73, item.data.label, 0x466B9E, 11, false);
+        }
+        else if (item.kind == "overflow")
+        {
+            border(window, b, 0xD4E4F6, 0x9ABDDD);
+            surface.textFont(window, b.x + 5, b.y + 24, ">>", 0x173F73, 12, true);
+        }
+        else if (item.kind == "command")
+        {
+            dynamic cmd = item.data;
+            if (state.hover == cmd.id || cmd.isChecked)
+            {
+                surface.roundRect(window, b.x + 1, b.y, b.width - 2, b.height, 3, 0xD6A53D);
+                gradient(window, Rect(b.x + 2, b.y + 1, b.width - 4, b.height - 2), 0xFFF4D5, 0xFFE18A);
+            }
+            int fg = 0x173F73;
+            if (!cmd.enabled) { fg = 0x8997A7; }
+            if (cmd.horizontal)
+            {
+                if (cmd.image != "") { surface.bitmap(window, b.x + 3, b.y + 17, 32, 32, cmd.image); }
+                surface.textFont(window, b.x + 39, b.y + 28, cmd.label, fg, 12, false);
+            }
+            else
+            {
+                if (cmd.image != "") { surface.bitmap(window, b.x + (b.width - 38) div 2, b.y + 5, 38, 38, cmd.image); }
+                surface.textFont(window, b.x + (b.width - len(cmd.label) * 6) div 2, b.y + 49, cmd.label, fg, 12, false);
+            }
+        }
+    }
+    return true;
+}
+
+// Paint this after page content so the popup appears above docked documents.
+dynamic drawRibbonOverlay(dynamic window, dynamic state)
+{
+    if (!state.overflowOpen) { return false; }
+    foreach (item in ribbonRegions(state, window.width))
+    {
+        dynamic b = item.bounds;
+        if (item.kind == "overflow-menu")
+        {
+            border(window, b, 0xF5F8FC, 0x7C91AA);
+            surface.textFont(window, b.x + 8, b.y + 7, "More commands", 0x173F73, 12, true);
+        }
+        else if (item.kind == "overflow-command")
+        {
+            int color = 0x173F73;
+            if (!item.enabled) { color = 0x8997A7; }
+            if (state.hover == item.id) { surface.rect(window, b.x, b.y, b.width, b.height, 0xFFE6A3); }
+            if (item.data.image != "") { surface.bitmap(window, b.x + 6, b.y + 4, 18, 18, item.data.image); }
+            string label = item.data.label;
+            if (label == "") { label = item.data.tooltip; }
+            if (label == "") { label = item.id; }
+            surface.textFont(window, b.x + 32, b.y + 6, label, color, 12, false);
+        }
+        else if (item.kind == "overflow-scroll")
+        {
+            string label = "More v";
+            if (item.id == "ribbon:overflow-up") { label = "^ Previous"; }
+            button(window, b, label, item.enabled, false);
+        }
+    }
+    return true;
+}
+
+dynamic tabRegions(dynamic tabs, int width, int offset = 0)
+{
+    dynamic result = lists.List.@new();
+    int x = 30;
+    if (offset < 0) { offset = 0; }
+    for (int i = offset; i < len(tabs); i++)
+    {
+        dynamic tab = tabs[i];
+        int w = clamp(58 + len(tab.title) * 7, 130, 230);
+        if (x + w > width - 34) { break; }
+        result.add(HitRegion(tab.id, "document", Rect(x, 125, w, 26), tab, true));
+        x += w + 2;
+    }
+    return result.toArray();
+}
+dynamic drawTabs(dynamic window, dynamic tabs, string selected, int offset = 0)
+{
+    surface.rect(window, 0, 116, window.width, 36, 0xBCD7F4);
+    surface.line(window, 0, 151, window.width, 151, 0x7C91AA);
+    foreach (item in tabRegions(tabs, window.width, offset))
+    {
+        dynamic b = item.bounds;
+        int fill = 0xD4E4F6;
+        if (item.id == selected) { fill = 0xEBEFF6; }
+        surface.roundRect(window, b.x, b.y, b.width, b.height + 5, 5, 0x7C91AA);
+        surface.roundRect(window, b.x + 1, b.y + 1, b.width - 2, b.height + 4, 4, fill);
+        if (item.data.image != "") { surface.bitmap(window, b.x + 7, b.y + 4, 18, 18, item.data.image); }
+        string title = item.data.title;
+        if (item.data.dirty) { title = title + " *"; }
+        surface.textFont(window, b.x + 30, b.y + 7, title, 0x18202B, 12, false);
+        if (item.data.closable)
+        {
+            surface.line(window, b.x + b.width - 17, b.y + 9, b.x + b.width - 10, b.y + 16, 0x536070);
+            surface.line(window, b.x + b.width - 17, b.y + 16, b.x + b.width - 10, b.y + 9, 0x536070);
+        }
+    }
+    return true;
+}
+string tabHit(dynamic tabs, int width, int x, int y, int offset = 0)
+{
+    foreach (item in tabRegions(tabs, width, offset))
+    {
+        if (!contains(item.bounds, x, y)) { continue; }
+        if (item.data.closable && x >= item.bounds.x + item.bounds.width - 23) { return "close:" + item.id; }
+        return "select:" + item.id;
+    }
+    return "";
+}
+dynamic dockHeader(dynamic window, dynamic bounds, string title, bool active = false)
+{
+    int fill = 0xD8E5F5;
+    if (active) { fill = 0xFFE9A7; }
+    border(window, bounds, fill, 0xA0B2C7);
+    surface.textFont(window, bounds.x + 7, bounds.y + 5, title, 0x1B304A, 12, true);
+    surface.line(window, bounds.x + bounds.width - 14, bounds.y + 7, bounds.x + bounds.width - 7, bounds.y + 14, 0x536070);
+    surface.line(window, bounds.x + bounds.width - 14, bounds.y + 14, bounds.x + bounds.width - 7, bounds.y + 7, 0x536070);
+    return true;
+}
+dynamic button(dynamic window, dynamic bounds, string label, bool enabled = true, bool selected = false)
+{
+    int fill = 0xE7EDF5;
+    if (selected) { fill = 0xFFE6A3; }
+    border(window, bounds, fill, 0x8CA6C5);
+    int color = 0x1F3045;
+    if (!enabled) { color = 0x87919D; }
+    surface.textFont(window, bounds.x + 8, bounds.y + (bounds.height - 13) div 2, label, color, 12, false);
+    return true;
+}

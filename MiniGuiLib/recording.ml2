@@ -1,0 +1,128 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Deterministic offscreen drawing target for the same MiniGui surface commands.
+// It records a rendered application frame; it does not emulate OS events.
+package MiniGuiLib.recording;
+import std.string as strings;
+import std.string_builder as builders;
+import std.encoding.base64 as base64;
+import std.fs as fs;
+
+struct RecordingWindow
+{
+    int width;
+    int height;
+    dynamic document;
+    int clipDepth;
+    int clipId;
+}
+
+string escaped(string value)
+{
+    value = strings.replaceAll(value, "&", "&amp;");
+    value = strings.replaceAll(value, "<", "&lt;");
+    value = strings.replaceAll(value, ">", "&gt;");
+    value = strings.replaceAll(value, "\"", "&quot;");
+    return value;
+}
+
+string color(int value)
+{
+    dynamic data = bytes(3, 0);
+    data[0] = (value >> 16) & 255;
+    data[1] = (value >> 8) & 255;
+    data[2] = value & 255;
+    return "#" + hex(data);
+}
+
+dynamic open(int width, int height)
+{
+    if (width < 1 || height < 1 || width > 16384 || height > 16384)
+    { return error(7160, "Invalid recording surface size"); }
+    dynamic window = RecordingWindow(width, height, builders.StringBuilder.@new(), 0, 0);
+    return window;
+}
+
+dynamic add(dynamic window, string element)
+{
+    window.document.append(element + "\n");
+    return true;
+}
+
+dynamic clear(dynamic window, int fill)
+{
+    window.document.clear();
+    window.clipDepth = 0;
+    window.clipId = 0;
+    add(window, "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"" + str(window.width) + "\" height=\"" + str(window.height) + "\" viewBox=\"0 0 " + str(window.width) + " " + str(window.height) + "\">");
+    add(window, "<metadata>MiniGui application surface recording; operating-system window chrome and native event delivery are not recorded.</metadata>");
+    return rect(window, 0, 0, window.width, window.height, fill);
+}
+
+dynamic rect(dynamic window, int x, int y, int width, int height, int fill)
+{
+    if (width <= 0 || height <= 0) { return false; }
+    return add(window, "<rect x=\"" + str(x) + "\" y=\"" + str(y) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\" fill=\"" + color(fill) + "\"/>");
+}
+
+dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int fill)
+{
+    if (width <= 0 || height <= 0) { return false; }
+    return add(window, "<rect x=\"" + str(x) + "\" y=\"" + str(y) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\" rx=\"" + str(radius) + "\" fill=\"" + color(fill) + "\"/>");
+}
+
+dynamic line(dynamic window, int x1, int y1, int x2, int y2, int fill)
+{
+    return add(window, "<line x1=\"" + str(x1) + "\" y1=\"" + str(y1) + "\" x2=\"" + str(x2) + "\" y2=\"" + str(y2) + "\" stroke=\"" + color(fill) + "\"/>");
+}
+
+dynamic ellipse(dynamic window, int x, int y, int width, int height, int fill)
+{
+    if (width <= 0 || height <= 0) { return false; }
+    return add(window, "<ellipse cx=\"" + str(x + width / 2) + "\" cy=\"" + str(y + height / 2) + "\" rx=\"" + str(width / 2) + "\" ry=\"" + str(height / 2) + "\" fill=\"" + color(fill) + "\"/>");
+}
+
+dynamic polygon(dynamic window, dynamic points, int fill)
+{
+    string coords = "";
+    foreach (point in points) { coords = coords + str(point[0]) + "," + str(point[1]) + " "; }
+    return add(window, "<polygon points=\"" + coords + "\" fill=\"" + color(fill) + "\"/>");
+}
+
+dynamic textFont(dynamic window, int x, int y, string label, int fill, int size, bool bold = false)
+{
+    string weight = "normal";
+    if (bold) { weight = "bold"; }
+    return add(window, "<text x=\"" + str(x) + "\" y=\"" + str(y + (size * 4 div 5)) + "\" font-family=\"Segoe UI,Arial,DejaVu Sans,sans-serif\" font-size=\"" + str(size) + "\" font-weight=\"" + weight + "\" fill=\"" + color(fill) + "\" xml:space=\"preserve\">" + escaped(label) + "</text>");
+}
+
+dynamic resetClip(dynamic window)
+{
+    if (window.clipDepth > 0) { add(window, "</g>"); window.clipDepth = window.clipDepth - 1; }
+    return true;
+}
+
+dynamic clip(dynamic window, int x, int y, int width, int height)
+{
+    if (width < 0) { width = 0; }
+    if (height < 0) { height = 0; }
+    window.clipId = window.clipId + 1;
+    string id = "clip" + str(window.clipId);
+    add(window, "<defs><clipPath id=\"" + id + "\"><rect x=\"" + str(x) + "\" y=\"" + str(y) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\"/></clipPath></defs><g clip-path=\"url(#" + id + ")\">");
+    window.clipDepth = window.clipDepth + 1;
+    return true;
+}
+
+dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
+{
+    string imagePath = path;
+    string mime = "image/bmp";
+    dynamic data = fs.readAllBytes(imagePath);
+    string encoded = base64.toBase64(data);
+    return add(window, "<image x=\"" + str(x) + "\" y=\"" + str(y) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\" preserveAspectRatio=\"none\" xlink:href=\"data:" + mime + ";base64," + encoded + "\"/>");
+}
+
+dynamic save(dynamic window, string path)
+{
+    while (window.clipDepth > 0) { resetClip(window); }
+    return fs.writeAllText(path, window.document.toString() + "</svg>\n");
+}

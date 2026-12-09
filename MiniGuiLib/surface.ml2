@@ -1,0 +1,211 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Owner-drawn MiniGui surface with a deterministic offscreen recording target.
+package MiniGuiLib.surface;
+import "recording.ml2" as recording;
+#if TARGET_OS == "windows"
+import "surface_windows.ml2" as backend;
+#endif
+
+bool recordingActive = false;
+bool isRecording() { return recordingActive; }
+dynamic beginRecording(int width, int height)
+{
+    global recordingActive;
+    dynamic window = recording.open(width, height);
+    recordingActive = true;
+    return window;
+}
+dynamic finishRecording(dynamic window, string path)
+{
+    global recordingActive;
+    dynamic saved = try(recording.save(window, path));
+    recordingActive = false;
+    if (typeof(saved) == "error") { return saved; }
+    return true;
+}
+dynamic open(string title, int width, int height)
+{
+#if TARGET_OS == "windows"
+    return backend.open(title, width, height);
+#else
+    return error(7101, "This MiniGui desktop port currently targets Windows. Use --render for an offscreen frame on a build host.");
+#endif
+}
+
+dynamic close(dynamic window)
+{
+    if (recordingActive) { return true; }
+#if TARGET_OS == "windows"
+    return backend.close(window);
+#else
+    return true;
+#endif
+}
+
+dynamic poll(dynamic window)
+{
+#if TARGET_OS == "windows"
+    return backend.poll(window);
+#else
+    return error(7101, "Native desktop events require the Windows MiniGui backend");
+#endif
+}
+
+dynamic clear(dynamic window, int color)
+{
+    if (recordingActive) { return recording.clear(window, color); }
+#if TARGET_OS == "windows"
+    return backend.clear(window, color);
+#else
+    return false;
+#endif
+}
+
+dynamic rect(dynamic window, int x, int y, int width, int height, int color)
+{
+    if (recordingActive) { return recording.rect(window, x, y, width, height, color); }
+#if TARGET_OS == "windows"
+    return backend.rect(window, x, y, width, height, color);
+#else
+    return false;
+#endif
+}
+
+dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
+{
+    if (recordingActive) { return recording.line(window, x1, y1, x2, y2, color); }
+#if TARGET_OS == "windows"
+    return backend.line(window, x1, y1, x2, y2, color);
+#else
+    return false;
+#endif
+}
+
+dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false)
+{
+    if (recordingActive) { return recording.textFont(window, x, y, label, color, size, bold); }
+#if TARGET_OS == "windows"
+    return backend.textFont(window, x, y, label, color, size, bold);
+#else
+    return false;
+#endif
+}
+
+dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)
+{
+    if (recordingActive) { return recording.roundRect(window, x, y, width, height, radius, color); }
+#if TARGET_OS == "windows"
+    return backend.roundRect(window, x, y, width, height, radius, color);
+#else
+    return false;
+#endif
+}
+
+dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
+{
+    if (recordingActive) { return recording.ellipse(window, x, y, width, height, color); }
+#if TARGET_OS == "windows"
+    return backend.ellipse(window, x, y, width, height, color);
+#else
+    return false;
+#endif
+}
+
+dynamic polygon(dynamic window, dynamic points, int color)
+{
+    if (recordingActive) { return recording.polygon(window, points, color); }
+#if TARGET_OS == "windows"
+    return backend.polygon(window, points, color);
+#else
+    return false;
+#endif
+}
+
+dynamic clip(dynamic window, int x, int y, int width, int height)
+{
+    if (recordingActive) { return recording.clip(window, x, y, width, height); }
+#if TARGET_OS == "windows"
+    return backend.clip(window, x, y, width, height);
+#else
+    return false;
+#endif
+}
+
+dynamic resetClip(dynamic window)
+{
+    if (recordingActive) { return recording.resetClip(window); }
+#if TARGET_OS == "windows"
+    return backend.resetClip(window);
+#else
+    return false;
+#endif
+}
+
+dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
+{
+    if (recordingActive) { return recording.bitmap(window, x, y, width, height, path); }
+#if TARGET_OS == "windows"
+    return backend.bitmap(window, x, y, width, height, path);
+#else
+    return false;
+#endif
+}
+
+dynamic present(dynamic window)
+{
+    if (recordingActive) { return true; }
+#if TARGET_OS == "windows"
+    return backend.present(window);
+#else
+    return false;
+#endif
+}
+
+dynamic pickFile(dynamic window, bool saveMode, string initialPath)
+{
+#if TARGET_OS == "windows"
+    return backend.pickFile(window, saveMode, initialPath);
+#else
+    return error(7161, "Native file dialogs are available in the Windows desktop build");
+#endif
+}
+
+dynamic showError(string title, string message)
+{
+#if TARGET_OS == "windows"
+    return backend.showError(title, message);
+#else
+    print(title + ": " + message);
+    return true;
+#endif
+}
+
+dynamic traceStartup(string message)
+{
+#if TARGET_OS == "windows"
+    return backend.traceStartup(message);
+#else
+    return true;
+#endif
+}
+
+dynamic text(dynamic window, int x, int y, string label, int color) { return textFont(window, x, y, label, color, 13, false); }
+
+
+dynamic setTitle(dynamic window, string title)
+{
+    if (recordingActive) { return true; }
+#if TARGET_OS == "windows"
+    return backend.setTitle(window, title);
+#else
+    return true;
+#endif
+}
+dynamic openExternal(dynamic window, string url)
+{
+#if TARGET_OS == "windows"
+    return backend.openExternal(window, url);
+#else
+    return error(7162, "External links require a desktop session");
+#endif
+}

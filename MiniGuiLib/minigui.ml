@@ -303,6 +303,9 @@ extern function PostQuitMessage(exitCode as int) from "user32.dll" returns void
 /// @param msgMax msgMax value consumed by this operation.
 /// @returns Native int result produced by the call.
 extern function GetMessageW(msg as bytes, hwnd as ptr, msgMin as u32, msgMax as u32) from "user32.dll" returns int
+/// Non-blocking message pump used by native custom surfaces.
+extern function PeekMessageW(msg as bytes, hwnd as ptr, msgMin as u32, msgMax as u32, remove as u32) from "user32.dll" returns bool
+extern function CommDlgExtendedError() from "comdlg32.dll" returns u32
 /// Invokes the native TranslateMessage entry point used by the minigui module.
 /// @param msg msg value consumed by this operation.
 /// @returns Native bool result produced by the call.
@@ -1869,9 +1872,19 @@ struct Application
   /// @param app app supplied by the caller.
   /// @param wait wait supplied by the caller.
   static function pump(app, wait)
-    block = 0
-    if wait then block = 1 end if
-    return mx_pump(block) != 0
+    if app is void then return false end if
+    msg = bytes(48, 0)
+    if wait then
+      rc = GetMessageW(msg, void, 0, 0)
+      if rc < 0 then return error(700, "MiniGui GetMessageW failed") end if
+      if rc == 0 then app.running = false; return false end if
+    else
+      if not PeekMessageW(msg, void, 0, 0, 1) then return false end if
+      if _readI32LE(msg, 8) == 0x0012 then app.running = false; return false end if
+    end if
+    TranslateMessage(msg)
+    DispatchMessageW(msg)
+    return true
   end function
 
   /// Destroys application windows and releases runtime resources.
@@ -1948,7 +1961,8 @@ struct Window
     if window is void then return false end if
     if window.handle is void then return false end if
     if callback == 0 then return false end if
-    SetWindowLongPtrW(window.handle, GWLP_WNDPROC, callback)
+    previous = SetWindowLongPtrW(window.handle, GWLP_WNDPROC, callback)
+    if previous == 0 then return false end if
     _oldWindowProcPtr = 0
     return true
   end function
@@ -2058,21 +2072,15 @@ struct Dialog
   static function _filterBytes(filter)
     raw = filter
     if raw == "" then raw = "All files (*.*)|*.*" end if
-    outv = bytes((len(raw) + 2) * 2, 0)
-    pos = 0
-    if len(raw) > 0 then
-      for i = 0 to len(raw) - 1
-        ch = raw[i]
-        if ch == "|" then
-          pos = pos + 2
-        else
-          b = bytes(ch)
-          if len(b) > 0 then outv[pos] = b[0] end if
-          pos = pos + 2
-        end if
-      end for
-    end if
-    return outv
+    // Convert first, then replace UTF-16 separator characters. Converting a
+    // NUL-containing UTF-8 string through a -1 API length would truncate it.
+    output = _utf16Z(raw + "|")
+    for i = 0 to (len(output) / 2) - 1
+      if output[i * 2] == 124 and output[i * 2 + 1] == 0 then
+        output[i * 2] = 0
+      end if
+    end for
+    return output
   end function
 
   /// Performs the _fileDialog operation for the minigui dialog module.
@@ -2081,26 +2089,44 @@ struct Dialog
   /// @param filter filter value consumed by this operation.
   /// @param saveDialog saveDialog value consumed by this operation.
   static function _fileDialog(app, title, filter, saveDialog)
-    fileBytes = bytes(4096, 0)
+    return Dialog.fileWithPath(app, title, filter, saveDialog, "", "")
+  end function
+
+  /// Native file dialog with a suggested path, extension and unchanged CWD.
+  /// Cancellation returns an empty string; native failures return an error.
+  static function fileWithPath(app, title, filter, saveDialog, initialPath, extension)
+    fileBytes = bytes(65536, 0)
+    initial = _utf16Z(initialPath)
+    if len(initial) > len(fileBytes) then return error(700, "Initial file path is too long") end if
+    for k = 0 to len(initial) - 1
+      fileBytes[k] = initial[k]
+    end for
     filterBytes = Dialog._filterBytes(filter)
     titleBytes = _utf16Z(title)
+    extensionBytes = _utf16Z(extension)
     ofn = bytes(152, 0)
     _writeU32LE(ofn, 0, 152)
     _writePtrLE(ofn, 8, Dialog._owner(app))
     _writePtrLE(ofn, 24, nativeBytesPtr(filterBytes))
     _writeU32LE(ofn, 44, 1)
     _writePtrLE(ofn, 48, nativeBytesPtr(fileBytes))
-    _writeU32LE(ofn, 56, 2048)
+    _writeU32LE(ofn, 56, 32768)
     _writePtrLE(ofn, 88, nativeBytesPtr(titleBytes))
-    flags = OFN_EXPLORER | OFN_HIDEREADONLY | OFN_PATHMUSTEXIST
+    _writePtrLE(ofn, 104, nativeBytesPtr(extensionBytes))
+    flags = OFN_EXPLORER | OFN_HIDEREADONLY | OFN_PATHMUSTEXIST | 8
     if saveDialog then
       flags = flags | OFN_OVERWRITEPROMPT
-      _writeU32LE(ofn, 96, flags)
-      if GetSaveFileNameW(ofn) == false then return "" end if
     else
       flags = flags | OFN_FILEMUSTEXIST
-      _writeU32LE(ofn, 96, flags)
-      if GetOpenFileNameW(ofn) == false then return "" end if
+    end if
+    _writeU32LE(ofn, 96, flags)
+    accepted = false
+    if saveDialog then accepted = GetSaveFileNameW(ofn)
+    else accepted = GetOpenFileNameW(ofn) end if
+    if not accepted then
+      code = CommDlgExtendedError()
+      if code != 0 then return error(700, "MiniGui file dialog failed (" + str(code) + ")") end if
+      return ""
     end if
     return decode16Z(fileBytes)
   end function
@@ -5815,6 +5841,23 @@ struct Events
   end function
 end struct
 
+// System-only builds use the real MiniGui Window/Application/Dialog and standard
+// Win32 controls without a mandatory minigui_extra.dll loader dependency.
+// Calling an extension-only control is an explicit capability error.
+#if defined(MINIGUI_SYSTEM_ONLY)
+function mx_create(kind, parent, id, text, x, y, width, height)
+  return error(701, "MiniGui extension control is unavailable in the system-only profile: " + kind)
+end function
+function mx_property(node, key, text, value)
+  return error(701, "MiniGui extension property is unavailable in the system-only profile: " + key)
+end function
+function mx_draw(node, op, x, y, width, height, color, text)
+  return error(701, "MiniGui extension drawing is unavailable in the system-only profile")
+end function
+function mx_format(node, start, endIndex, color, bold, italic)
+  return error(701, "MiniGui extension rich text is unavailable in the system-only profile")
+end function
+#else
 /// @internal
 extern function mx_create(kind as cstr, parent as ptr, id as int, text as cstr, x as int, y as int, width as int, height as int) from "minigui_extra.dll" returns ptr
 /// @internal
@@ -5823,6 +5866,7 @@ extern function mx_property(node as ptr, key as cstr, text as cstr, value as int
 extern function mx_draw(node as ptr, op as int, x as double, y as double, width as double, height as double, color as cstr, text as cstr) from "minigui_extra.dll" returns void
 /// @internal
 extern function mx_format(node as ptr, start as int, endIndex as int, color as cstr, bold as int, italic as int) from "minigui_extra.dll" returns int
+#endif
 /// _advancedCreate for the native backend.
 /// @param app app supplied by the caller.
 /// @param parent parent supplied by the caller.
@@ -5879,8 +5923,6 @@ function _advancedFormat(control, start, endIndex, color, bold, italic)
   return mx_format(control.handle, start, endIndex, color, b, i)
 end function
 
-/// @internal
-extern function mx_pump(wait as int) from "minigui_extra.dll" returns int
 
 #else
 
@@ -8467,3 +8509,4 @@ struct PropertyGrid
   end function
 
 end struct
+

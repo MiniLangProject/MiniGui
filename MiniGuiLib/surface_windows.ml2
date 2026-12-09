@@ -1,0 +1,721 @@
+// MiniGui native presentation surface extension.
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Native MiniGui custom drawing surface. Windows is the primary target.
+package MiniGuiLib.surface_windows;
+import std.bytes as bin;
+import "surface_types.ml2" as types;
+import "minigui.ml" as gui;
+import std.fs as surfaceFiles;
+import std.process as surfaceProcess;
+import std.path as surfacePaths;
+import std.time as surfaceClock;
+
+extern bool IsWindow(ptr window) from "user32.dll";
+extern ptr SetFocus(ptr window) from "user32.dll";
+// GetKeyState returns a SHORT. The pinned compiler has no i16 extern return;
+// read the integer return register and only inspect its defined low 16 bits.
+extern i32 GetKeyState(i32 key) from "user32.dll";
+extern bool ScreenToClient(ptr window, bytes point) from "user32.dll";
+extern bool ClientToScreen(ptr window, bytes point) from "user32.dll";
+extern i32 GetClassNameW(ptr window, bytes output, i32 capacity) from "user32.dll";
+extern i64 SendMessageW(ptr window, u32 message, ptr wparam, ptr lparam) from "user32.dll";
+extern ptr GetFocus() from "user32.dll";
+extern ptr GetDC(ptr window) from "user32.dll";
+extern i32 ReleaseDC(ptr window, ptr dc) from "user32.dll";
+extern bool GetClientRect(ptr window, bytes rectangle) from "user32.dll";
+extern bool AdjustWindowRectEx(bytes rectangle, u32 style, bool hasMenu, u32 extendedStyle) from "user32.dll";
+extern bool PeekMessageW(bytes message, ptr window, u32 minimum, u32 maximum, u32 remove) from "user32.dll";
+extern bool TranslateMessage(bytes message) from "user32.dll";
+extern i64 DispatchMessageW(bytes message) from "user32.dll";
+extern bool ValidateRect(ptr window, ptr rectangle) from "user32.dll";
+extern i32 FillRect(ptr dc, bytes rectangle, ptr brush) from "user32.dll";
+extern ptr CreateCompatibleDC(ptr dc) from "gdi32.dll";
+extern ptr CreateCompatibleBitmap(ptr dc, i32 width, i32 height) from "gdi32.dll";
+extern bool DeleteDC(ptr dc) from "gdi32.dll";
+extern bool BitBlt(ptr destination, i32 x, i32 y, i32 width, i32 height,
+    ptr source, i32 sourceX, i32 sourceY, u32 operation) from "gdi32.dll";
+extern ptr CreateSolidBrush(u32 color) from "gdi32.dll";
+extern ptr CreatePen(i32 style, i32 width, u32 color) from "gdi32.dll";
+extern bool DeleteObject(ptr object) from "gdi32.dll";
+extern ptr SelectObject(ptr dc, ptr object) from "gdi32.dll";
+extern ptr GetStockObject(i32 index) from "gdi32.dll";
+extern bool MoveToEx(ptr dc, i32 x, i32 y, ptr oldPoint) from "gdi32.dll";
+extern bool LineTo(ptr dc, i32 x, i32 y) from "gdi32.dll";
+extern u32 SetTextColor(ptr dc, u32 color) from "gdi32.dll";
+extern i32 SetBkMode(ptr dc, i32 mode) from "gdi32.dll";
+extern bool TextOutW(ptr dc, i32 x, i32 y, wstr label, i32 length) from "gdi32.dll";
+extern bool GdiFlush() from "gdi32.dll";
+extern ptr CreateFontIndirectW(bytes description) from "gdi32.dll";
+extern i32 SaveDC(ptr dc) from "gdi32.dll";
+extern bool RestoreDC(ptr dc, i32 saved) from "gdi32.dll";
+extern i32 IntersectClipRect(ptr dc, i32 left, i32 top, i32 right, i32 bottom) from "gdi32.dll";
+extern bool RoundRect(ptr dc, i32 left, i32 top, i32 right, i32 bottom, i32 cornerWidth, i32 cornerHeight) from "gdi32.dll";
+extern bool Ellipse(ptr dc, i32 left, i32 top, i32 right, i32 bottom) from "gdi32.dll";
+extern bool Polygon(ptr dc, bytes points, i32 count) from "gdi32.dll";
+extern ptr LoadImageW(ptr instance, wstr name, u32 kind, i32 width, i32 height, u32 flags) from "user32.dll";
+extern i32 GetObjectW(ptr object, i32 size, bytes output) from "gdi32.dll";
+extern i32 SetStretchBltMode(ptr dc, i32 mode) from "gdi32.dll";
+extern bool SetBrushOrgEx(ptr dc, i32 x, i32 y, ptr oldOrigin) from "gdi32.dll";
+extern bool StretchBlt(ptr destination, i32 x, i32 y, i32 width, i32 height, ptr source, i32 sourceX, i32 sourceY, i32 sourceWidth, i32 sourceHeight, u32 operation) from "gdi32.dll";
+extern ptr SetCapture(ptr handle) from "user32.dll";
+extern bool ReleaseCapture() from "user32.dll";
+extern bool SetProcessDPIAware() from "user32.dll";
+
+
+// Single GUI thread/window for this first desktop backend. Native callbacks
+// defer close/paint decisions to poll so the host can protect unsaved changes.
+dynamic activeWindow = 0;
+dynamic currentApplication = null;
+string startupLogPath = "";
+bool startupLogStarted = false;
+bool closePending = false;
+bool redrawPending = false;
+int pumpCalls = 0;
+int pumpMessages = 0;
+int pumpMouseMoves = 0;
+int pumpClicks = 0;
+int pumpKeys = 0;
+int pumpWheels = 0;
+int pumpLastMessage = 0;
+int pumpHeartbeatAt = 0;
+bool pumpStarted = false;
+bool firstActionSeen = false;
+bool firstPointerSeen = false;
+
+dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic lparam)
+{
+    global closePending, redrawPending;
+    if (message == 0x0010) { closePending = true; return 0; }
+    if (message == 0x000F)
+    {
+        ValidateRect(handle, null);
+        redrawPending = true;
+        return 0;
+    }
+    if (message == 0x0014) { return 1; }
+    return gui.Application.windowProc(handle, message, wparam, lparam);
+}
+
+struct Window
+{
+    dynamic handle;
+    dynamic dc;
+    dynamic windowDc;
+    dynamic backbuffer;
+    dynamic oldBitmap;
+    dynamic oldFont;
+    int width;
+    int height;
+    bool closed;
+    int wheelRemainder;
+    dynamic application;
+    dynamic nativeWindow;
+    dynamic fonts;
+    dynamic images;
+    int clipDepth;
+    int pendingHighSurrogate;
+    bool firstPresent;
+}
+
+int signed32(dynamic buffer, int offset)
+{
+    int value = bin.readU32LE(buffer, offset);
+    if (value >= 2147483648) { return value - 4294967296; }
+    return value;
+}
+
+int signed16(int value)
+{
+    value = value & 65535;
+    if (value >= 32768) { return value - 65536; }
+    return value;
+}
+
+bool keyDown(int key)
+{
+    return (GetKeyState(key) & 32768) != 0;
+}
+
+int rgb(int color)
+{
+    return ((color & 255) << 16) | (color & 0x00FF00) | ((color >> 16) & 255);
+}
+
+dynamic updateSize(dynamic window)
+{
+    dynamic area = bytes(16, 0);
+    if (GetClientRect(window.handle, area))
+    {
+        int width = signed32(area, 8);
+        int height = signed32(area, 12);
+        if (width > 0 && height > 0 && (width != window.width || height != window.height))
+        {
+            dynamic bitmap = CreateCompatibleBitmap(window.windowDc, width, height);
+            if (bitmap == 0) { return error(7107, "Could not resize Windows drawing buffer"); }
+            SelectObject(window.dc, bitmap);
+            DeleteObject(window.backbuffer);
+            window.backbuffer = bitmap;
+            window.width = width;
+            window.height = height;
+        }
+    }
+    return true;
+}
+
+dynamic open(string title, int width, int height)
+{
+    global activeWindow, currentApplication, closePending, redrawPending;
+    if (activeWindow != 0) { return error(7108, "Desktop backend already has an open window"); }
+    if (width < 100 || height < 100 || width > 16384 || height > 16384)
+    {
+        return error(7100, "Window dimensions must be between 100 and 16384 pixels");
+    }
+    traceStartup("MiniGui: initializing native application");
+    SetProcessDPIAware();
+    dynamic application = gui.Application.create();
+    currentApplication = application;
+    dynamic area = bytes(16, 0);
+    bin.writeU32LE(area, 8, width);
+    bin.writeU32LE(area, 12, height);
+    int style = 0x00CF0000;
+    if (!AdjustWindowRectEx(area, style, false, 0)) { return error(7104, "Could not calculate Windows frame size"); }
+    int outerWidth = signed32(area, 8) - signed32(area, 0);
+    int outerHeight = signed32(area, 12) - signed32(area, 4);
+    traceStartup("MiniGui: creating top-level window");
+    dynamic nativeWindow = gui.Window.create(application, "native-surface", title, outerWidth, outerHeight);
+    dynamic handle = nativeWindow.handle;
+    if (handle == 0) { return error(7104, "MiniGui could not create the desktop window (Win32 " + str(gui.GetLastError()) + ")"); }
+    traceStartup("MiniGui: allocating drawing surface");
+    dynamic dc = GetDC(handle);
+    if (dc == 0)
+    {
+        gui.Application.dispose(application);
+        return error(7105, "Could not create Windows drawing context");
+    }
+    dynamic memoryDc = CreateCompatibleDC(dc);
+    dynamic bitmapHandle = CreateCompatibleBitmap(dc, width, height);
+    if (memoryDc == 0 || bitmapHandle == 0)
+    {
+        if (memoryDc != 0) { DeleteDC(memoryDc); }
+        if (bitmapHandle != 0) { DeleteObject(bitmapHandle); }
+        ReleaseDC(handle, dc);
+        gui.Application.dispose(application);
+        return error(7107, "Could not allocate Windows drawing buffer");
+    }
+    dynamic oldBitmap = SelectObject(memoryDc, bitmapHandle);
+    dynamic oldFont = SelectObject(memoryDc, GetStockObject(17));
+    SetBkMode(memoryDc, 1);
+    dynamic window = Window(handle, memoryDc, dc, bitmapHandle, oldBitmap, oldFont,
+        width, height, false, 0, application, nativeWindow, [], [], 0, 0, true);
+    activeWindow = handle;
+    closePending = false;
+    redrawPending = true;
+    dynamic callback = nativeCallback(windowProcedure, "wndproc");
+    if (!gui.Window.installProc(nativeWindow, callback))
+    {
+        close(window);
+        return error(7109, "Could not install the MiniGui drawing-surface handler");
+    }
+    updateSize(window);
+    // The complete application state and backing surface exist before ShowWindow
+    // can synchronously re-enter a WNDPROC. The first frame remains explicit.
+    traceStartup("MiniGui: showing native window");
+    gui.Window.show(nativeWindow);
+    SetFocus(handle);
+    dynamic inputValidation = try(validateNativeInput(window));
+    if (typeof(inputValidation) == "error") { close(window); return inputValidation; }
+    traceStartup("MiniGui: window ready; awaiting first frame");
+    return window;
+}
+
+dynamic close(dynamic window)
+{
+    global activeWindow, currentApplication, closePending, redrawPending;
+    if (window.closed) { return true; }
+    window.closed = true;
+    while (window.clipDepth > 0) { RestoreDC(window.dc, -1); window.clipDepth = window.clipDepth - 1; }
+    if (window.dc != 0)
+    {
+        if (window.oldFont != 0) { SelectObject(window.dc, window.oldFont); }
+        if (window.oldBitmap != 0) { SelectObject(window.dc, window.oldBitmap); }
+        if (window.backbuffer != 0) { DeleteObject(window.backbuffer); window.backbuffer = 0; }
+        DeleteDC(window.dc);
+        window.dc = 0;
+    }
+    if (window.windowDc != 0)
+    {
+        ReleaseDC(window.handle, window.windowDc);
+        window.windowDc = 0;
+    }
+    foreach (fontEntry in window.fonts) { DeleteObject(fontEntry[2]); }
+    foreach (imageEntry in window.images)
+    {
+        SelectObject(imageEntry[2], imageEntry[3]);
+        DeleteDC(imageEntry[2]);
+        DeleteObject(imageEntry[1]);
+    }
+    window.fonts = [];
+    window.images = [];
+    gui.Application.dispose(window.application);
+    window.handle = 0;
+    activeWindow = 0;
+    currentApplication = null;
+    closePending = false;
+    redrawPending = false;
+    return true;
+}
+
+dynamic pollOnce(dynamic window)
+{
+    global closePending, redrawPending;
+    if (window.closed || !IsWindow(window.handle)) { return types.event("close"); }
+    if (closePending) { closePending = false; return types.event("close"); }
+    if (redrawPending) { redrawPending = false; return types.event("redraw"); }
+    int previousWidth = window.width;
+    int previousHeight = window.height;
+    updateSize(window);
+    if (window.width != previousWidth || window.height != previousHeight)
+    {
+        return types.event("resize", "", 0, 0, 0, window.width, window.height);
+    }
+    dynamic ev = bytes(48, 0);
+    if (!PeekMessageW(ev, null, 0, 0, 1)) { return types.event("none"); }
+    int kind = bin.readU32LE(ev, 8);
+    recordNativeMessage(kind);
+    int wparam = bin.readU32LE(ev, 16);
+    int lparam = bin.readU32LE(ev, 24);
+    if (kind == 0x0010 || kind == 0x0012) { return types.event("close"); }
+    if (kind == 0x000F)
+    {
+        ValidateRect(window.handle, null);
+        return types.event("redraw");
+    }
+    if (kind == 0x0005)
+    {
+        updateSize(window);
+        return types.event("resize", "", 0, 0, 0, window.width, window.height);
+    }
+    if (kind == 0x0201 || kind == 0x0202 || kind == 0x0200)
+    {
+        bool ctrl = (wparam & 8) != 0;
+        bool shift = (wparam & 4) != 0;
+        bool alt = keyDown(18);
+        string eventKind = "move";
+        int button = 0;
+        if (kind == 0x0201) { SetFocus(window.handle); SetCapture(window.handle); eventKind = "mouse"; button = 1; }
+        if (kind == 0x0202) { ReleaseCapture(); eventKind = "mouseup"; button = 1; }
+        return types.event(eventKind, "", button, signed16(lparam), signed16(lparam >> 16), 0, 0, ctrl, shift, alt);
+    }
+    if (kind == 0x020A)
+    {
+        // WM_MOUSEWHEEL is in screen coordinates, unlike mouse-button events.
+        dynamic point = bytes(8, 0);
+        bin.writeU32LE(point, 0, signed16(lparam) & 0xFFFFFFFF);
+        bin.writeU32LE(point, 4, signed16(lparam >> 16) & 0xFFFFFFFF);
+        if (!ScreenToClient(window.handle, point)) { return types.event("dispatched"); }
+        dynamic delta = types.wheelDelta(window.wheelRemainder, signed16(wparam >> 16));
+        window.wheelRemainder = delta[1];
+        if (delta[0] == 0) { return types.event("dispatched"); }
+        return types.event("wheel", "", delta[0], signed32(point, 0), signed32(point, 4), 0, 0,
+            (wparam & 8) != 0, (wparam & 4) != 0, keyDown(18));
+    }
+    if (kind == 0x0102)
+    {
+        bool ctrl = keyDown(17);
+        bool shift = keyDown(16);
+        bool alt = keyDown(18);
+        bool altGr = ctrl && keyDown(165);
+        if (wparam < 32 || wparam == 127 || ((ctrl || alt) && !altGr)) { return types.event("dispatched"); }
+        dynamic decoded = types.utf16Input(window.pendingHighSurrogate, wparam);
+        window.pendingHighSurrogate = decoded[0];
+        if (decoded[1] == "") { return types.event("dispatched"); }
+        return types.keyEvent(wparam, decoded[1], ctrl, shift, alt, altGr);
+    }
+    if (kind == 0x0100 || kind == 0x0104)
+    {
+        bool ctrl = keyDown(17);
+        bool shift = keyDown(16);
+        bool alt = keyDown(18);
+        bool altGr = ctrl && keyDown(165);
+        if (kind == 0x0104 || alt)
+        {
+            // Let DefWindowProc retain Alt+F4, Alt+Space and system-menu
+            // behavior. AltGr characters continue through TranslateMessage.
+            TranslateMessage(ev);
+            DispatchMessageW(ev);
+            if (altGr) { return types.event("dispatched"); }
+            return types.windowsCommandKey(wparam, ctrl, shift, alt);
+        }
+        if (ctrl || types.navigationKey(wparam) || types.functionKey(wparam))
+        {
+            // Skip translation only for keys already delivered as commands;
+            // a Backspace/Enter/Tab must not act once here and again as CHAR.
+            DispatchMessageW(ev);
+            return types.windowsCommandKey(wparam, ctrl, shift, false);
+        }
+    }
+    TranslateMessage(ev);
+    DispatchMessageW(ev);
+    return types.event("dispatched");
+}
+
+dynamic rect(dynamic window, int x, int y, int width, int height, int color)
+{
+    if (window.closed || width <= 0 || height <= 0) { return false; }
+    dynamic area = bytes(16, 0);
+    bin.writeU32LE(area, 0, x & 0xFFFFFFFF);
+    bin.writeU32LE(area, 4, y & 0xFFFFFFFF);
+    bin.writeU32LE(area, 8, (x + width) & 0xFFFFFFFF);
+    bin.writeU32LE(area, 12, (y + height) & 0xFFFFFFFF);
+    dynamic brush = CreateSolidBrush(rgb(color));
+    if (brush == 0) { return false; }
+    dynamic ok = FillRect(window.dc, area, brush);
+    DeleteObject(brush);
+    return ok != 0;
+}
+
+dynamic clear(dynamic window, int color)
+{
+    return rect(window, 0, 0, window.width, window.height, color);
+}
+
+dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
+{
+    if (window.closed) { return false; }
+    dynamic pen = CreatePen(0, 1, rgb(color));
+    if (pen == 0) { return false; }
+    dynamic old = SelectObject(window.dc, pen);
+    MoveToEx(window.dc, x1, y1, null);
+    dynamic ok = LineTo(window.dc, x2, y2);
+    SelectObject(window.dc, old);
+    DeleteObject(pen);
+    return ok;
+}
+
+int utf16Length(string label)
+{
+    dynamic encoded = bytes(label);
+    int count = 0;
+    for (int i = 0; i < len(encoded); i++)
+    {
+        int value = encoded[i];
+        if (value < 128 || value >= 192) { count += 1; }
+        if (value >= 240) { count += 1; }
+    }
+    return count;
+}
+
+dynamic text(dynamic window, int x, int y, string label, int color)
+{
+    return textFont(window, x, y, label, color, 13, false);
+}
+
+dynamic present(dynamic window)
+{
+    if (window.closed) { return false; }
+    dynamic ok = BitBlt(window.windowDc, 0, 0, window.width, window.height,
+        window.dc, 0, 0, 0x00CC0020);
+    GdiFlush();
+    if (window.firstPresent)
+    {
+        window.firstPresent = false;
+        if (ok) { traceStartup("MiniGui: first frame presented successfully"); }
+        else { traceStartup("MiniGui: first frame BitBlt failed"); }
+    }
+    return ok;
+}
+
+// Cached LOGFONTs avoid allocating an HFONT for every label on each repaint.
+dynamic fontFor(dynamic window, int size, bool bold)
+{
+    if (size < 6) { size = 6; }
+    if (size > 96) { size = 96; }
+    foreach (entry in window.fonts)
+    {
+        if (entry[0] == size && entry[1] == bold) { return entry[2]; }
+    }
+    dynamic description = bytes(92, 0);
+    bin.writeU32LE(description, 0, (-size) & 0xFFFFFFFF);
+    int weight = 400;
+    if (bold) { weight = 700; }
+    bin.writeU32LE(description, 16, weight);
+    description[23] = 1;
+    description[26] = 5;
+    dynamic name = bytes("Segoe UI");
+    for (int i = 0; i < len(name); i++) { description[28 + i * 2] = name[i]; }
+    dynamic font = CreateFontIndirectW(description);
+    if (font == 0) { return GetStockObject(17); }
+    window.fonts = window.fonts + [[size, bold, font]];
+    return font;
+}
+
+dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false)
+{
+    if (window.closed || len(label) == 0) { return false; }
+    dynamic old = SelectObject(window.dc, fontFor(window, size, bold));
+    SetTextColor(window.dc, rgb(color));
+    dynamic ok = TextOutW(window.dc, x, y, label, utf16Length(label));
+    SelectObject(window.dc, old);
+    return ok;
+}
+
+dynamic clip(dynamic window, int x, int y, int width, int height)
+{
+    if (window.closed) { return false; }
+    if (width < 0) { width = 0; }
+    if (height < 0) { height = 0; }
+    if (SaveDC(window.dc) == 0) { return error(7110, "Could not save Windows clipping state"); }
+    window.clipDepth = window.clipDepth + 1;
+    IntersectClipRect(window.dc, x, y, x + width, y + height);
+    return true;
+}
+
+dynamic resetClip(dynamic window)
+{
+    if (window.closed || window.clipDepth == 0) { return false; }
+    RestoreDC(window.dc, -1);
+    window.clipDepth = window.clipDepth - 1;
+    return true;
+}
+
+dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)
+{
+    if (window.closed || width <= 0 || height <= 0) { return false; }
+    if (radius < 0) { radius = 0; }
+    if (radius * 2 > width) { radius = width div 2; }
+    if (radius * 2 > height) { radius = height div 2; }
+    dynamic brush = CreateSolidBrush(rgb(color));
+    if (brush == 0) { return false; }
+    dynamic oldBrush = SelectObject(window.dc, brush);
+    dynamic oldPen = SelectObject(window.dc, GetStockObject(8));
+    dynamic ok = RoundRect(window.dc, x, y, x + width, y + height, radius * 2, radius * 2);
+    SelectObject(window.dc, oldPen);
+    SelectObject(window.dc, oldBrush);
+    DeleteObject(brush);
+    return ok;
+}
+
+dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
+{
+    if (window.closed || width <= 0 || height <= 0) { return false; }
+    dynamic brush = CreateSolidBrush(rgb(color));
+    if (brush == 0) { return false; }
+    dynamic oldBrush = SelectObject(window.dc, brush);
+    dynamic oldPen = SelectObject(window.dc, GetStockObject(8));
+    dynamic ok = Ellipse(window.dc, x, y, x + width, y + height);
+    SelectObject(window.dc, oldPen);
+    SelectObject(window.dc, oldBrush);
+    DeleteObject(brush);
+    return ok;
+}
+
+dynamic polygon(dynamic window, dynamic points, int color)
+{
+    if (window.closed || typeof(points) != "array" || len(points) < 3 || len(points) > 4096) { return false; }
+    dynamic nativePoints = bytes(len(points) * 8, 0);
+    for (int i = 0; i < len(points); i++)
+    {
+        if (typeof(points[i]) != "array" || len(points[i]) != 2) { return error(7111, "Polygon points must be [x,y] pairs"); }
+        bin.writeU32LE(nativePoints, i * 8, points[i][0] & 0xFFFFFFFF);
+        bin.writeU32LE(nativePoints, i * 8 + 4, points[i][1] & 0xFFFFFFFF);
+    }
+    dynamic brush = CreateSolidBrush(rgb(color));
+    if (brush == 0) { return false; }
+    dynamic oldBrush = SelectObject(window.dc, brush);
+    dynamic oldPen = SelectObject(window.dc, GetStockObject(8));
+    dynamic ok = Polygon(window.dc, nativePoints, len(points));
+    SelectObject(window.dc, oldPen);
+    SelectObject(window.dc, oldBrush);
+    DeleteObject(brush);
+    return ok;
+}
+
+string resolveAsset(string path)
+{
+    if (surfaceFiles.isFile(path)) { return path; }
+    dynamic executable = try(surfaceProcess.executablePath());
+    if (typeof(executable) != "string") { return path; }
+    string directory = surfacePaths.directoryName(executable);
+    for (int i = 0; i < 4; i++)
+    {
+        string candidate = surfacePaths.join(directory, path);
+        if (surfaceFiles.isFile(candidate)) { return candidate; }
+        directory = surfacePaths.directoryName(directory);
+    }
+    return path;
+}
+
+dynamic loadBitmap(dynamic window, string path)
+{
+    foreach (entry in window.images) { if (entry[0] == path) { return entry; } }
+    if (len(window.images) >= 512) { return error(7112, "MiniGui bitmap cache limit reached"); }
+    string actual = resolveAsset(path);
+    dynamic handle = LoadImageW(null, actual, 0, 0, 0, 0x2010);
+    if (handle == 0) { return error(7112, "Could not load bitmap: " + actual); }
+    dynamic descriptor = bytes(32, 0);
+    if (GetObjectW(handle, 32, descriptor) == 0)
+    {
+        DeleteObject(handle);
+        return error(7112, "Could not read bitmap dimensions: " + actual);
+    }
+    int width = signed32(descriptor, 4);
+    int height = signed32(descriptor, 8);
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
+    {
+        DeleteObject(handle);
+        return error(7112, "Bitmap dimensions are outside the supported range: " + actual);
+    }
+    dynamic dc = CreateCompatibleDC(window.windowDc);
+    if (dc == 0) { DeleteObject(handle); return error(7112, "Could not allocate bitmap context"); }
+    dynamic old = SelectObject(dc, handle);
+    dynamic entry = [path, handle, dc, old, width, height];
+    window.images = window.images + [entry];
+    return entry;
+}
+
+dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
+{
+    if (window.closed || width <= 0 || height <= 0) { return false; }
+    dynamic entry = loadBitmap(window, path);
+    int oldMode = SetStretchBltMode(window.dc, 4);
+    SetBrushOrgEx(window.dc, 0, 0, null);
+    dynamic ok = StretchBlt(window.dc, x, y, width, height, entry[2], 0, 0, entry[4], entry[5], 0x00CC0020);
+    if (oldMode != 0) { SetStretchBltMode(window.dc, oldMode); }
+    return ok;
+}
+
+dynamic pickFile(dynamic window, bool saveMode, string initialPath)
+{
+    if (window.closed) { return error(7113, "Cannot open a file dialog for a closed window"); }
+    string title = "Open workspace";
+    string filter = "MiniCrypTool workspace (*.mct2)|*.mct2|All files (*.*)|*.*";
+    if (saveMode) { title = "Save workspace as"; }
+    return gui.Dialog.fileWithPath(window.application, title, filter, saveMode, initialPath, "mct2");
+}
+
+dynamic showError(string title, string message)
+{
+    global currentApplication;
+    traceStartup("ERROR: " + message);
+    return gui.Dialog.showError(currentApplication, title, message);
+}
+
+string tracePath()
+{
+    global startupLogPath;
+    if (startupLogPath != "") { return startupLogPath; }
+    dynamic root = try(surfaceProcess.environment("TEMP"));
+    if (typeof(root) != "string" || root == "") { root = try(surfaceProcess.currentDirectory()); }
+    if (typeof(root) != "string") { root = "."; }
+    startupLogPath = surfacePaths.join(root, "MiniGui-startup.log");
+    return startupLogPath;
+}
+
+dynamic traceStartup(string message)
+{
+    global startupLogStarted;
+    string path = tracePath();
+    if (!startupLogStarted)
+    {
+        startupLogStarted = true;
+        dynamic ignoredReset = try(surfaceFiles.writeAllText(path, "MiniGui native surface startup\r\n"));
+    }
+    dynamic ignoredAppend = try(surfaceFiles.appendAllText(path, str(surfaceClock.ticks()) + " " + message + "\r\n"));
+    return true;
+}
+
+dynamic setTitle(dynamic window, string title)
+{
+    if (window.closed) { return false; }
+    return gui.Window.setTitle(window.nativeWindow, title);
+}
+
+extern ptr ShellExecuteW(ptr owner, wstr operation, wstr file, ptr parameters, ptr directory, i32 show) from "shell32.dll";
+
+dynamic openExternal(dynamic window, string url)
+{
+    if (window.closed) { return false; }
+    dynamic value = ShellExecuteW(window.handle, "open", url, null, null, 1);
+    if (value <= 32) { return error(7114, "Windows could not open the requested resource"); }
+    return true;
+}
+
+// A STATIC label class without SS_NOTIFY reports HTTRANSPARENT for
+// WM_NCHITTEST. A painted surface must be backed by an actual top-level
+// MiniGuiWindow. Check the real native response, not a local hit-test model.
+dynamic validateNativeInput(dynamic window)
+{
+    dynamic classBytes = bytes(512, 0);
+    int classLength = GetClassNameW(window.handle, classBytes, 256);
+    string className = "unknown";
+    if (classLength > 0) { className = decode16Z(classBytes); }
+    dynamic point = bytes(8, 0);
+    bin.writeU32LE(point, 0, 32);
+    bin.writeU32LE(point, 4, 32);
+    if (!ClientToScreen(window.handle, point)) { return error(7115, "Could not validate native input coordinates"); }
+    int packed = (signed32(point, 0) & 65535) | ((signed32(point, 4) & 65535) << 16);
+    int hit = SendMessageW(window.handle, 0x0084, 0, packed);
+    traceStartup("MiniGui: class=" + className + "; client hit-test=" + str(hit) + "; keyboard focus=" + str(GetFocus() == window.handle));
+    if (className == "Static" || className == "STATIC" || hit != 1)
+    {
+        return error(7115, "Native input validation failed: class " + className + " returned hit-test " + str(hit) + " instead of HTCLIENT");
+    }
+    return true;
+}
+
+dynamic recordNativeMessage(int kind)
+{
+    global pumpMessages, pumpMouseMoves, pumpClicks, pumpKeys, pumpWheels, pumpLastMessage;
+    global firstActionSeen, firstPointerSeen;
+    pumpMessages += 1;
+    pumpLastMessage = kind;
+    if (kind == 0x0200)
+    {
+        pumpMouseMoves += 1;
+        if (!firstPointerSeen) { firstPointerSeen = true; traceStartup("MiniGui: first native pointer movement received"); }
+    }
+    if (kind == 0x0201) { pumpClicks += 1; }
+    if (kind == 0x0100 || kind == 0x0104) { pumpKeys += 1; }
+    if (kind == 0x020A) { pumpWheels += 1; }
+    if (!firstActionSeen && (kind == 0x0201 || kind == 0x0100 || kind == 0x0104 || kind == 0x020A))
+    {
+        firstActionSeen = true;
+        traceStartup("MiniGui: first native action received; message=" + str(kind));
+    }
+    return true;
+}
+
+dynamic recordPumpHeartbeat()
+{
+    global pumpCalls, pumpMessages, pumpMouseMoves, pumpClicks, pumpKeys, pumpWheels, pumpLastMessage;
+    global pumpHeartbeatAt, pumpStarted;
+    pumpCalls += 1;
+    int now = surfaceClock.ticks();
+    if (!pumpStarted)
+    {
+        pumpStarted = true;
+        pumpHeartbeatAt = now;
+        traceStartup("MiniGui: message pump entered");
+    }
+    else if (now - pumpHeartbeatAt >= 5000)
+    {
+        pumpHeartbeatAt = now;
+        traceStartup("MiniGui: pump heartbeat polls=" + str(pumpCalls) + "; native messages=" + str(pumpMessages) +
+            "; moves=" + str(pumpMouseMoves) + "; clicks=" + str(pumpClicks) + "; keys=" + str(pumpKeys) +
+            "; wheels=" + str(pumpWheels) + "; last message=" + str(pumpLastMessage));
+    }
+    return true;
+}
+
+dynamic poll(dynamic window)
+{
+    recordPumpHeartbeat();
+    // Processing a timer, focus or other OS-only message does not mean the
+    // queue is empty. Continue to pending input within a bounded batch.
+    for (int i = 0; i < 64; i++)
+    {
+        dynamic event = pollOnce(window);
+        if (event.kind != "dispatched") { return event; }
+    }
+    return types.event("none");
+}

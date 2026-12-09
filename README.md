@@ -18,6 +18,30 @@ In short:
 - `tools/minigui.ml` is the MiniGui command-line tool.
 - `MiniGuiLib/minigui.ml` selects the Win32 or GTK runtime at compile time.
 
+## Unreleased presentation extensions
+
+The native presentation extension adds shared DockPanel-style layout,
+pixel/Auto/Star track allocation, ribbon groups and overflow, document tabs,
+dock headers, and a buffered Windows drawing surface. Its interfaces follow a
+selected set of WPF concepts; they do not implement a WPF or XAML runtime.
+
+The new code requires MiniLang **1.3.21** for the verified build. Windows is the
+primary desktop target for this extension; Linux can run its layout/input tests
+and record the same drawing commands as SVG. The existing MSON/GTK runtime and
+published **0.1.1** release remain separate.
+
+- [Presentation guide and supported subset](docs/PRESENTATION.md)
+- [Native surface, system-only profile and startup diagnostics](docs/NATIVE_SURFACE.md)
+- [Working presentation-surface example](examples/presentation-surface/main.ml2)
+- [Standalone presentation tests](tests/presentation/)
+- [Source and validation provenance](docs/presentation-provenance.json)
+
+Build the Windows example with `examples/presentation-surface/build.ps1`, or
+cross-build with `examples/presentation-surface/build.sh windows-x64`. These
+scripts set `MINIGUI_SYSTEM_ONLY` so the example does not need the optional
+`minigui_extra.dll`. Generated MiniDoc pages have not yet been refreshed for
+these unreleased APIs; use the manual guide and MiniLang source for them.
+
 ## API documentation
 
 Browse the committed [MiniDoc API reference](docs/api/markdown/README.md) for

@@ -1,0 +1,129 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Layout/command invariants run without an operating-system window.
+import "../../MiniGuiLib/presentation.ml2" as presentation;
+import std.ds.list as lists;
+import std.string as strings;
+
+int checks = 0;
+dynamic expect(bool condition, string message)
+{
+    global checks;
+    if (!condition) { return error(7966, "MiniGui presentation: " + message); }
+    checks += 1;
+    return true;
+}
+
+dynamic find(dynamic regions, string id)
+{
+    foreach (item in regions) { if (item.id == id) { return item; } }
+    return null;
+}
+
+int main(dynamic args)
+{
+    dynamic children = [presentation.DockChild("ribbon", "top", 0, 100, true),
+        presentation.DockChild("status", "bottom", 0, 24, true),
+        presentation.DockChild("left", "left", 195, 0, true),
+        presentation.DockChild("hidden", "right", 900, 0, false),
+        presentation.DockChild("settings", "right", 280, 0, true),
+        presentation.DockChild("document", "left", 10, 0, true)];
+    dynamic regions = presentation.arrangeDock(8, 12, 1200, 800, children);
+    expect(len(regions) == 5, "collapsed child consumes no region");
+    dynamic ribbon = presentation.region(regions, "ribbon");
+    expect(ribbon.x == 8 && ribbon.y == 12 && ribbon.width == 1200 && ribbon.height == 100, "top docks first");
+    dynamic status = presentation.region(regions, "status");
+    expect(status.x == 8 && status.y == 788 && status.height == 24, "bottom consumes remaining height");
+    dynamic left = presentation.region(regions, "left");
+    expect(left.width == 195 && left.y == 112 && left.height == 676, "left follows top and bottom");
+    dynamic right = presentation.region(regions, "settings");
+    expect(right.x == 928 && right.width == 280, "right alignment preserves origin");
+    dynamic document = presentation.region(regions, "document");
+    expect(document.x == 203 && document.y == 112 && document.width == 725 && document.height == 676, "last visible child fills all remainder");
+    regions = presentation.arrangeDock(0, 0, 30, 20, [presentation.DockChild("big", "left", 100, 0, true), presentation.DockChild("rest", "fill", 0, 0, true)]);
+    expect(regions[0].bounds.width == 30 && regions[1].bounds.width == 0, "oversubscribed dock has no negative size");
+    regions = presentation.arrangeDock(0, 0, -50, -20, children);
+    foreach (region in regions) { expect(region.bounds.width >= 0 && region.bounds.height >= 0, "negative available size clamped"); }
+    regions = presentation.arrangeDock(0, 0, 100, 100, [presentation.DockChild("one", "left", 20, 0, true)], false);
+    expect(regions[0].bounds.width == 20, "LastChildFill false honors desired width");
+    expect(typeof(try(presentation.arrangeDock(0, 0, 100, 100, [presentation.DockChild("bad", "diagonal", 20, 0, true)], false))) == "error", "unknown dock rejected");
+    expect(presentation.contains(presentation.Rect(10, 20, 30, 40), 10, 20), "rect includes upperleft");
+    expect(!presentation.contains(presentation.Rect(10, 20, 30, 40), 40, 60), "rect excludes bottomright boundary");
+
+    dynamic sizes = presentation.measureTracks([presentation.Track("pixel", 100, 0), presentation.Track("auto", 0, 50), presentation.Track("star", 1, 0), presentation.Track("star", 2, 0)], 600);
+    expect(sizes[0] == 100 && sizes[1] == 50 && sizes[2] == 150 && sizes[3] == 300, "pixel Auto and weighted Star share available space");
+    sizes = presentation.measureTracks([presentation.Track("star", 1, 0), presentation.Track("star", 1, 0), presentation.Track("star", 1, 0)], 10);
+    expect(sizes[0] + sizes[1] + sizes[2] == 10 && sizes[2] == 4, "integer remainder conserved");
+    sizes = presentation.measureTracks([presentation.Track("star", 0, 0), presentation.Track("star", 2, 0)], 17);
+    expect(sizes[0] == 0 && sizes[1] == 17, "WPF zero Star track occupies zero space");
+    sizes = presentation.measureTracks([presentation.Track("star", 0, 0)], 17);
+    expect(sizes[0] == 0, "allzero star leaves remainder unused");
+    expect(typeof(try(presentation.measureTracks([presentation.Track("star", -1, 0)], 10))) == "error", "negative star weight rejected");
+    expect(typeof(try(presentation.measureTracks([presentation.Track("bad", 1, 0)], 10))) == "error", "unknown GridLength rejected");
+    sizes = presentation.measureTracks([presentation.Track("pixel", 200, 0), presentation.Track("auto", 0, 30), presentation.Track("star", 1, 0)], 100);
+    expect(sizes[0] == 100 && sizes[1] == 0 && sizes[2] == 0, "overconstrained tracks remain bounded");
+    sizes = presentation.measureTracks([presentation.Track("star", 1, 0)], -10);
+    expect(sizes[0] == 0, "negative available grid width clamped");
+
+    dynamic save = presentation.command("save", "Save", "", 80, true);
+    save.enabled = false;
+    dynamic commands = lists.List.@new();
+    for (int i = 0; i < 12; i++) { commands.add(presentation.command("extra" + str(i), "Extra " + str(i), "")); }
+    dynamic home = presentation.RibbonTab("home", "Home", [
+        presentation.RibbonGroup("file", "File", [presentation.command("new", "New", "", 80, true), save], false),
+        presentation.RibbonGroup("extras", "Extras", commands.toArray(), true)]);
+    dynamic edit = presentation.RibbonTab("edit", "Edit", [presentation.RibbonGroup("editgroup", "Editing", [presentation.command("copy", "Copy", "")], false)]);
+    dynamic state = presentation.createRibbon([home, edit]);
+    regions = presentation.ribbonRegions(state, 1420);
+    dynamic newRegion = find(regions, "new");
+    expect(presentation.ribbonHit(state, 1420, newRegion.bounds.x + 4, newRegion.bounds.y + 4) == "new", "enabled ribbon command activates");
+    dynamic saveRegion = find(regions, "save");
+    expect(presentation.ribbonHit(state, 1420, saveRegion.bounds.x + 4, saveRegion.bounds.y + 4) == "disabled:save", "disabled command never activates as enabled command");
+    dynamic tab = find(regions, "tab:edit");
+    expect(presentation.ribbonHit(state, 1420, tab.bounds.x + 3, tab.bounds.y + 3) == "tab:edit" && state.selected == 1, "tab selection changes command set");
+    expect(find(presentation.ribbonRegions(state, 1420), "copy") != null && find(presentation.ribbonRegions(state, 1420), "new") == null, "selected tab controls only its commands");
+    state.selected = 55;
+    presentation.ribbonRegions(state, 1420);
+    expect(state.selected == 0, "invalid selected index repairs to first tab");
+    regions = presentation.ribbonRegions(state, 420);
+    dynamic overflow = find(regions, "ribbon:overflow");
+    expect(overflow != null && find(regions, "extra0") == null, "narrow ribbon hides oversized group in overflow");
+    foreach (item in regions)
+    {
+        expect(item.bounds.x >= 0 && item.bounds.x + item.bounds.width <= 420, "narrow ribbon regions stay inside window");
+    }
+    expect(presentation.ribbonHit(state, 420, overflow.bounds.x + 4, 42) == "ribbon:overflow" && state.overflowOpen, "overflow button opens actual menu");
+    regions = presentation.ribbonRegions(state, 420);
+    dynamic extra = find(regions, "extra0");
+    expect(extra != null && extra.kind == "overflow-command", "hidden commands reachable in popup");
+    expect(presentation.ribbonHit(state, 420, extra.bounds.x + 5, extra.bounds.y + 5) == "extra0" && !state.overflowOpen, "overflow command executes and closes popup");
+    presentation.ribbonHit(state, 420, overflow.bounds.x + 4, 42);
+    dynamic down = find(presentation.ribbonRegions(state, 420), "ribbon:overflow-down");
+    expect(down != null && down.enabled, "long overflow menu scrolls");
+    presentation.ribbonHit(state, 420, down.bounds.x + 3, down.bounds.y + 3);
+    expect(state.overflowOffset == 1 && find(presentation.ribbonRegions(state, 420), "extra0") == null, "overflow scrolling changes reachable command range");
+    expect(presentation.ribbonHit(state, 420, 10, 400) == "" && !state.overflowOpen, "outside click closes overflow without command");
+    state.overflowOpen = true;
+    presentation.ribbonRegions(state, 1420);
+    expect(!state.overflowOpen && state.overflowOffset == 0, "resizing wide restores normal groups and clears popup");
+    dynamic empty = presentation.createRibbon([]);
+    expect(len(presentation.ribbonRegions(empty, 1420)) == 0 && presentation.ribbonHit(empty, 1420, 10, 10) == "", "empty ribbon safe");
+
+    dynamic tabs = [presentation.DocumentTab("start", "Startcenter", "", false, false), presentation.DocumentTab("one", "Workspace one", "", true, true), presentation.DocumentTab("two", "Workspace two", "", false, true)];
+    regions = presentation.tabRegions(tabs, 1420);
+    expect(len(regions) == 3 && regions[0].bounds.x == 30, "document tab ordering");
+    dynamic first = regions[0];
+    expect(presentation.tabHit(tabs, 1420, first.bounds.x + first.bounds.width - 10, 138) == "select:start", "nonclosable start tab does not expose close action");
+    dynamic second = regions[1];
+    expect(presentation.tabHit(tabs, 1420, second.bounds.x + 10, 138) == "select:one", "document tab selects correct stable ID");
+    expect(presentation.tabHit(tabs, 1420, second.bounds.x + second.bounds.width - 10, 138) == "close:one", "document close hit remains separate from select");
+    expect(presentation.tabHit(tabs, 1420, second.bounds.x + 10, 152) == "", "tab hit excludes content below tab strip");
+    expect(len(presentation.tabRegions(tabs, 160)) == 0, "narrow tab bar exposes no invisible hit regions");
+    regions = presentation.tabRegions(tabs, 1420, -100);
+    expect(len(regions) == 3 && regions[0].id == "start", "negative document offset clamps before indexing");
+    regions = presentation.tabRegions(tabs, 1420, 2);
+    expect(len(regions) == 1 && regions[0].id == "two", "document offset preserves actual IDs");
+    expect(len(presentation.tabRegions(tabs, 1420, 99)) == 0, "pastend document offset safe");
+    expect(presentation.mix(0xFFFFFF, 0x000000, 0, 20) == 0xFFFFFF && presentation.mix(0xFFFFFF, 0x000000, 20, 20) == 0, "theme gradient endpoints exact");
+    print("MiniGui presentation checks: " + str(checks));
+    return 0;
+}

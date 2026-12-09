@@ -1,0 +1,193 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// A working MiniGui native-surface example, with the same draw path for SVG.
+import "../../MiniGuiLib/surface.ml2" as surface;
+import "../../MiniGuiLib/presentation.ml2" as presentation;
+import std.string as strings;
+import std.time as clock;
+
+struct Demo
+{
+    dynamic window;
+    dynamic ribbon;
+    dynamic tabs;
+    string selected;
+    int counter;
+    bool details;
+    bool navigation;
+    string status;
+}
+
+dynamic createDemo(dynamic window)
+{
+    dynamic disabled = presentation.command("disabled", "Disabled", "", 80);
+    disabled.enabled = false;
+    dynamic home = presentation.RibbonTab("home", "Home", [
+        presentation.RibbonGroup("document", "Document", [presentation.command("new", "New", "", 70)], false),
+        presentation.RibbonGroup("actions", "Actions", [presentation.command("increment", "Increment", "", 90), presentation.command("details", "Details", "", 80), disabled], false)]);
+    return Demo(window, presentation.createRibbon([home]), [
+        presentation.DocumentTab("welcome", "Welcome", "", false, false),
+        presentation.DocumentTab("sample", "Sample document", "", false, true)],
+        "sample", 0, true, true, "Ready. Click Increment or press F5.");
+}
+
+dynamic regions(dynamic demo)
+{
+    return presentation.arrangeDock(0, 152, demo.window.width, demo.window.height - 174, [
+        presentation.DockChild("navigation", "left", 210, 0, demo.navigation),
+        presentation.DockChild("details", "right", 240, 0, demo.details),
+        presentation.DockChild("document", "fill", 0, 0, true)]);
+}
+
+dynamic draw(dynamic demo)
+{
+    dynamic window = demo.window;
+    surface.clear(window, 0xEBEFF6);
+    presentation.drawRibbon(window, demo.ribbon);
+    presentation.drawTabs(window, demo.tabs, demo.selected);
+    foreach (region in regions(demo))
+    {
+        dynamic b = region.bounds;
+        surface.clip(window, b.x, b.y, b.width, b.height);
+        if (region.id == "document")
+        {
+            surface.rect(window, b.x, b.y, b.width, b.height, 0xFFFFFF);
+            if (demo.selected == "welcome")
+            {
+                surface.textFont(window, b.x + 24, b.y + 24, "Welcome to MiniGui", 0x183A5B, 23, true);
+                surface.textFont(window, b.x + 24, b.y + 66, "Choose the sample tab to use its counter.", 0x3D4F60, 13, false);
+                surface.textFont(window, b.x + 24, b.y + 98, "New restores the sample tab and docked panels.", 0x3D4F60, 13, false);
+                surface.textFont(window, b.x + 24, b.y + 130, "Resize the window to exercise ribbon overflow.", 0x3D4F60, 13, false);
+            }
+            else
+            {
+                surface.textFont(window, b.x + 24, b.y + 24, "Sample document", 0x183A5B, 23, true);
+                surface.textFont(window, b.x + 24, b.y + 64, "Native window, shared layout and drawing commands.", 0x3D4F60, 13, false);
+                surface.roundRect(window, b.x + 24, b.y + 106, 250, 96, 10, 0xE2ECF7);
+                surface.textFont(window, b.x + 40, b.y + 124, "Counter: " + str(demo.counter), 0x173F73, 22, true);
+                surface.textFont(window, b.x + 40, b.y + 162, "The ribbon and F5 update this value.", 0x3D4F60, 12, false);
+                presentation.button(window, presentation.Rect(b.x + 24, b.y + 226, 150, 32), "Increment", true, false);
+            }
+        }
+        else
+        {
+            surface.rect(window, b.x, b.y, b.width, b.height, 0xF5F7FB);
+            string title = "Navigation";
+            if (region.id == "details") { title = "Details"; }
+            presentation.dockHeader(window, presentation.Rect(b.x, b.y, b.width, 25), title, false);
+            if (region.id == "navigation")
+            {
+                surface.textFont(window, b.x + 12, b.y + 44, "Welcome", 0x173F73, 13, false);
+                surface.textFont(window, b.x + 12, b.y + 72, "Sample document", 0x173F73, 13, false);
+            }
+            else
+            {
+                surface.textFont(window, b.x + 12, b.y + 44, "Counter", 0x173F73, 13, true);
+                surface.textFont(window, b.x + 12, b.y + 70, str(demo.counter), 0x3D4F60, 13, false);
+                surface.textFont(window, b.x + 12, b.y + 110, "F5: increment", 0x3D4F60, 12, false);
+                surface.textFont(window, b.x + 12, b.y + 136, "Esc: close this example", 0x3D4F60, 12, false);
+            }
+        }
+        surface.resetClip(window);
+    }
+    surface.rect(window, 0, window.height - 22, window.width, 22, 0xDDE6F2);
+    surface.textFont(window, 10, window.height - 18, demo.status, 0x33475D, 12, false);
+    presentation.drawRibbonOverlay(window, demo.ribbon);
+    surface.present(window);
+    return true;
+}
+
+dynamic action(dynamic demo, string command)
+{
+    if (command == "increment")
+    {
+        demo.counter = demo.counter + 1;
+        demo.status = "Counter updated to " + str(demo.counter);
+        return true;
+    }
+    if (command == "details") { demo.details = !demo.details; return true; }
+    if (command == "new")
+    {
+        demo.counter = 0;
+        demo.details = true;
+        demo.navigation = true;
+        demo.tabs = [presentation.DocumentTab("welcome", "Welcome", "", false, false), presentation.DocumentTab("sample", "Sample document", "", false, true)];
+        demo.selected = "sample";
+        demo.status = "New sample document.";
+        return true;
+    }
+    return false;
+}
+
+dynamic click(dynamic demo, int x, int y)
+{
+    string command = presentation.ribbonHit(demo.ribbon, demo.window.width, x, y);
+    if (command != "") { action(demo, command); return true; }
+    command = presentation.tabHit(demo.tabs, demo.window.width, x, y);
+    if (strings.startsWith(command, "select:")) { demo.selected = strings.substr(command, 7, len(command) - 7); return true; }
+    if (command == "close:sample")
+    {
+        demo.tabs = [presentation.DocumentTab("welcome", "Welcome", "", false, false)];
+        demo.selected = "welcome";
+        demo.status = "Sample tab closed. New restores it.";
+        return true;
+    }
+    dynamic layout = regions(demo);
+    dynamic body = presentation.region(layout, "document");
+    if (demo.selected == "sample" && presentation.contains(presentation.Rect(body.x + 24, body.y + 226, 150, 32), x, y)) { return action(demo, "increment"); }
+    dynamic navigation = presentation.region(layout, "navigation");
+    if (demo.navigation && presentation.contains(presentation.Rect(navigation.x + navigation.width - 22, navigation.y, 22, 25), x, y))
+    { demo.navigation = false; return true; }
+    dynamic details = presentation.region(layout, "details");
+    if (demo.details && presentation.contains(presentation.Rect(details.x + details.width - 22, details.y, 22, 25), x, y))
+    { demo.details = false; return true; }
+    return false;
+}
+
+dynamic run(dynamic args)
+{
+    if (len(args) == 2 && args[0] == "--render")
+    {
+        dynamic recordingWindow = surface.beginRecording(1100, 720);
+        dynamic recordingDemo = createDemo(recordingWindow);
+        draw(recordingDemo);
+        return surface.finishRecording(recordingWindow, args[1]);
+    }
+    if (len(args) != 0) { return error(7901, "Usage: presentation-surface [--render output.svg]"); }
+    surface.traceStartup("MiniGui presentation example entry");
+    dynamic window = surface.open("MiniGui Presentation Surface", 1100, 720);
+    dynamic demo = createDemo(window);
+    bool done = false;
+    bool dirty = true;
+    while (!done)
+    {
+        for (int i = 0; i < 128; i++)
+        {
+            dynamic event = surface.poll(window);
+            if (event.kind == "none") { break; }
+            if (event.kind == "close") { done = true; break; }
+            if (event.kind == "resize" || event.kind == "redraw") { dirty = true; }
+            if (event.kind == "mouse" && event.key == 1) { dirty = click(demo, event.x, event.y) || dirty; }
+            if (event.kind == "key" && event.text == "")
+            {
+                if (event.key == 27) { done = true; break; }
+                if (event.key == 116 && !event.ctrl && !event.alt) { action(demo, "increment"); dirty = true; }
+            }
+        }
+        if (dirty && !done) { draw(demo); dirty = false; }
+        clock.sleep(16);
+    }
+    surface.close(window);
+    return true;
+}
+
+int main(dynamic args)
+{
+    dynamic result = try(run(args));
+    if (typeof(result) == "error")
+    {
+        print(result.message);
+        if (len(args) == 0) { surface.showError("MiniGui presentation example", result.message); }
+        return 2;
+    }
+    return 0;
+}

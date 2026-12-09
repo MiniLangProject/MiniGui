@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "status": "unreleased",
+  "date": "2026-12-09",
+  "published_release_unchanged": "0.1.1",
+  "base": {
+    "repository": "https://github.com/MiniLangProject/MiniGui",
+    "commit": "939f221cb5b4208deaabcc95f02d38a17519034f"
+  },
+  "toolchain": {
+    "compiler": "MiniLang self-hosted native compiler",
+    "version": "1.3.21",
+    "source_repository": "https://github.com/MiniLangProject/MiniLangCompilerML",
+    "source_commit": "d0414a36740ad4b83285baee7f4261ec78fff065",
+    "linux_x64_compiler_sha256": "37d71d7426207732e079ba0e11d09cbb8cb7e0f6ba707ded9558734c0dde8569"
+  },
+  "changes": [
+    "Reuse the real MiniGui Application, Window and Dialog lifecycle for a buffered Windows drawing surface.",
+    "Add an explicit MINIGUI_SYSTEM_ONLY profile while preserving the original default extension-control profile.",
+    "Use the native Win32 message pump and add file-dialog initial paths, Unicode filters and failure reporting.",
+    "Add normalized Unicode/shortcut input, clipping, GDI shape/text/bitmap drawing and startup/input diagnostics.",
+    "Add reusable bounded Dock/GridLength layout, ribbon groups and overflow, document tabs and dock captions.",
+    "Record the same drawing commands as SVG without claiming native Windows execution.",
+    "Add standalone MiniLang tests, a working native example and manual documentation; leave generated MiniDoc and published release unchanged."
+  ],
+  "source_manifest": [
+    {
+      "path": "MiniGuiLib/minigui.ml",
+      "bytes": 378715,
+      "sha256": "31d17d10275e10fb9eea8c3cbe0f6c8d426cfe4ab7b908fc2287f4c961e24a68"
+    },
+    {
+      "path": "MiniGuiLib/surface.ml2",
+      "bytes": 5458,
+      "sha256": "40413748041df9e0c112853c82f1b6852db1e4a7e63ff7447288bba3f2926089"
+    },
+    {
+      "path": "MiniGuiLib/surface_windows.ml2",
+      "bytes": 28607,
+      "sha256": "c3dc70e26b2a4bf9b75d9e71bf17cd4bc09a32aae5f09c85e7d5107e2b29320d"
+    },
+    {
+      "path": "MiniGuiLib/surface_types.ml2",
+      "bytes": 4393,
+      "sha256": "1f3fe6ec9a719d9738b8921ca06b888ccb8cb0b48b17734c4ed69a155d62e7c8"
+    },
+    {
+      "path": "MiniGuiLib/recording.ml2",
+      "bytes": 5173,
+      "sha256": "d96693c5ba1fe24dd84573bb61ecec9659d51d1c0260b187fbc705e7e51f4695"
+    },
+    {
+      "path": "MiniGuiLib/presentation.ml2",
+      "bytes": 17385,
+      "sha256": "86690e6004e51a99bfde5c3f9299031f0870ad33b73fa907d0d4b709342e8e57"
+    },
+    {
+      "path": "README.md",
+      "bytes": 41007,
+      "sha256": "bbe0adb4b2c089baf0e48abbd46da3d712b3b103f5f95a953a9308e34752e808"
+    },
+    {
+      "path": "docs/NATIVE_SURFACE.md",
+      "bytes": 6077,
+      "sha256": "836e301774ae7bf341b29b64bdc0eba0979aea606c9fc81995f9690af5fd2668"
+    },
+    {
+      "path": "docs/PRESENTATION.md",
+      "bytes": 9979,
+      "sha256": "8e1bfa05d1a6c8668ac9575347bd608628bd31d5f667f0f924a70259243dbf22"
+    },
+    {
+      "path": "examples/presentation-surface/main.ml2",
+      "bytes": 8583,
+      "sha256": "59091a66c174ebaacec67b328e65602032a95364d7035dd68fc07df35b87d0e4"
+    },
+    {
+      "path": "examples/presentation-surface/build.sh",
+      "bytes": 1234,
+      "sha256": "b15b9cfbfe4077d24924701b50a1ec88c587ec32fb5da4bb036a208278928f0b"
+    },
+    {
+      "path": "examples/presentation-surface/build.ps1",
+      "bytes": 1461,
+      "sha256": "e3ece926e3b64561a687d5a5cbc4d7925d689d1b39aef0e3125c260a0ce52fa2"
+    },
+    {
+      "path": "tests/presentation/input_unicode.ml2",
+      "bytes": 3155,
+      "sha256": "ae18ba1db52bb5bf9ed64f6e819b22cf6bb4a0b77976079553e38f536f1be9ac"
+    },
+    {
+      "path": "tests/presentation/layout_commands.ml2",
+      "bytes": 10087,
+      "sha256": "64ccefc72c7aab40175d925e9e3175ffa6b89ea6eac88ade47276aecb4d8f0b7"
+    },
+    {
+      "path": "tests/presentation/recording_contract.ml2",
+      "bytes": 2725,
+      "sha256": "afd60aa0248056a864a40627958168f46cb9b3b7050149a40db2d3e9e5459f2a"
+    },
+    {
+      "path": "tests/presentation/run.sh",
+      "bytes": 990,
+      "sha256": "f2c818cf260073daf7fd68050a7ebcfb1f0d1c596c85951e5bc251cbbaa3307e"
+    },
+    {
+      "path": "tests/presentation/run.ps1",
+      "bytes": 1797,
+      "sha256": "f07cb5c7f93f637985c7ad7990b434787197657c3baaf5647242d926c1775704"
+    }
+  ],
+  "manifest_note": "This manifest excludes its own hash. Build outputs live in ignored build/tests/tmp directories.",
+  "validation": {
+    "host": "Linux x64",
+    "native_windows_execution": false,
+    "linux_tests": {
+      "command": "MLC=/path/to/native/mlc MINILANG_STD=/path/to/MiniLangCompilerML ./tests/presentation/run.sh",
+      "suites": [
+        {
+          "name": "input_unicode",
+          "checks": 26,
+          "result": "passed"
+        },
+        {
+          "name": "layout_commands",
+          "checks": 54,
+          "result": "passed"
+        },
+        {
+          "name": "recording_contract",
+          "checks": 16,
+          "result": "passed"
+        }
+      ],
+      "total_checks": 96
+    },
+    "windows_system_only_example": {
+      "path": "examples/presentation-surface/build/presentation-surface.exe",
+      "bytes": 6088704,
+      "sha256": "6c077b25c696a65c0300bfaac8b1cb78f8f2408e9df7e8758d8f9aefbe388b68",
+      "target": "windows-x64",
+      "built": true,
+      "executed": false,
+      "imports": [
+        "kernel32.dll",
+        "msvcrt.dll",
+        "shell32.dll",
+        "comctl32.dll",
+        "comdlg32.dll",
+        "gdi32.dll",
+        "ole32.dll",
+        "user32.dll"
+      ]
+    },
+    "windows_default_profile_compatibility": {
+      "path": "tests/tmp/default-profile/runtime_smoke.exe",
+      "bytes": 3074048,
+      "sha256": "5d56a8042f396bd4416efd158a70e1aa0475ad2c5337fd5b9a5adb6ce6b77a1b",
+      "target": "windows-x64",
+      "built": true,
+      "executed": false,
+      "imports": [
+        "kernel32.dll",
+        "msvcrt.dll",
+        "shell32.dll",
+        "comctl32.dll",
+        "comdlg32.dll",
+        "gdi32.dll",
+        "minigui_extra.dll",
+        "ole32.dll",
+        "user32.dll"
+      ]
+    },
+    "example_commands": [
+      "./examples/presentation-surface/build.sh windows-x64",
+      "./examples/presentation-surface/build.sh linux-x64",
+      "./examples/presentation-surface/build/presentation-surface --render examples/presentation-surface/build/presentation.svg"
+    ],
+    "default_profile_command": "$MLC tests/minigui/runtime_smoke.ml tests/tmp/default-profile/runtime_smoke.exe --target windows-x64 -I \"$MINILANG_STD\" -I .",
+    "linux_recording_example": {
+      "result": "passed",
+      "svg_width": "1100",
+      "svg_height": "720",
+      "svg_elements": 326,
+      "svg_sha256": "9bcc95cd1d2341ede40c1a8073c568e4715241f2bf449be8463c7e9c57b942d5"
+    },
+    "bash_scripts": "Syntax checked with bash -n; test and example scripts executed successfully.",
+    "powershell_scripts": "Provided for native Windows use; not executed because PowerShell is unavailable on the build host.",
+    "scope_limits": [
+      "Windows GUI input, fonts, bitmap rendering, file dialogs and OS-level responsiveness still require native Windows validation.",
+      "The new Linux surface supports headless SVG recording; native Linux desktop mode is explicitly unsupported.",
+      "The presentation API implements a documented subset of WPF-inspired concepts, not a WPF/XAML runtime.",
+      "The existing default-profile smoke program was cross-compiled but not executed; minigui_extra.dll remains its expected dependency."
+    ]
+  }
+}
