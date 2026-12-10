@@ -72,7 +72,7 @@ dynamic wide(string value)
     return buffer;
 }
 
-dynamic readWindowsEnvironment(ptr address)
+dynamic readWindowsEnvironment(dynamic address)
 {
     dynamic result = nativeLists.List.@new();
     dynamic unit = bytes(2, 0);
@@ -213,7 +213,7 @@ extern ptr memcpy(ptr output, ptr source, u64 count) from "libc.so.6";
 extern i32 execve(cstr path, bytes arguments, bytes environment) from "libc.so.6";
 extern ptr __errno_location() from "libc.so.6";
 
-int readPointer(ptr address)
+int readPointer(dynamic address)
 {
     dynamic copied = bytes(8, 0);
     memcpy(nativeBytesPtr(copied), address, 8);
