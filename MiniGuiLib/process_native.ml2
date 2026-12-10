@@ -1,0 +1,294 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Minimal native bootstrap backend. It has no surface or application DLL imports.
+package MiniGuiLib.process_native;
+import std.process as nativeProcess;
+import std.path as nativePaths;
+import std.string as nativeStrings;
+import std.string_builder as nativeBuilders;
+import std.ds.list as nativeLists;
+import std.bytes as nativeBytes;
+
+const PROCESS_ERROR = 7130;
+const MAX_ENVIRONMENT_BYTES = 1048576;
+
+dynamic putInteger(dynamic buffer, int offset, int value, int width)
+{
+    for (int i = 0; i < width; i++) { buffer[offset + i] = (value >> (i * 8)) & 255; }
+    return true;
+}
+
+int getInteger(dynamic buffer, int offset, int width)
+{
+    int value = 0;
+    for (int i = 0; i < width; i++) { value = value | (buffer[offset + i] << (i * 8)); }
+    return value;
+}
+
+string quoteWindowsArgument(string value)
+{
+    if (nativeStrings.contains(value, "\0")) { return error(PROCESS_ERROR, "Process argument contains NUL"); }
+    dynamic output = nativeBuilders.StringBuilder.@new();
+    output.appendString("\"");
+    dynamic raw = bytes(value);
+    int slashes = 0;
+    for (int i = 0; i < len(raw); i++)
+    {
+        if (raw[i] == 92) { slashes++; continue; }
+        int count = slashes;
+        if (raw[i] == 34) { count = slashes * 2 + 1; }
+        for (int j = 0; j < count; j++) { output.appendString("\\"); }
+        slashes = 0;
+        output.appendSlice(value, i, 1);
+    }
+    for (int j = 0; j < slashes * 2; j++) { output.appendString("\\"); }
+    output.appendString("\"");
+    return output.toString();
+}
+
+#if TARGET_OS == "windows"
+extern int MultiByteToWideChar(u32 page, u32 flags, cstr text, i32 length, ptr output, i32 count) from "kernel32.dll";
+extern ptr GetEnvironmentStringsW() from "kernel32.dll";
+extern bool FreeEnvironmentStringsW(ptr environment) from "kernel32.dll";
+extern void RtlMoveMemory(ptr destination, ptr source, u64 size) from "kernel32.dll";
+extern bool SetDllDirectoryW(wstr directory) from "kernel32.dll";
+extern bool CreateProcessW(wstr application, bytes command, ptr processSecurity, ptr threadSecurity, bool inherit, u32 flags, bytes environment, ptr directory, bytes startup, bytes information) from "kernel32.dll";
+extern u32 WaitForSingleObject(ptr handle, u32 milliseconds) from "kernel32.dll";
+extern bool GetExitCodeProcess(ptr handle, bytes code) from "kernel32.dll";
+extern bool CloseHandle(ptr handle) from "kernel32.dll";
+extern ptr GetStdHandle(u32 kind) from "kernel32.dll";
+extern ptr GetCurrentProcess() from "kernel32.dll";
+extern bool DuplicateHandle(ptr sourceProcess, ptr source, ptr targetProcess, bytes output, u32 access, bool inherit, u32 options) from "kernel32.dll";
+extern ptr CreateFileW(wstr name, u32 access, u32 share, ptr security, u32 creation, u32 attributes, ptr templateFile) from "kernel32.dll";
+extern u32 GetLastError() from "kernel32.dll";
+
+dynamic wide(string value)
+{
+    if (nativeStrings.contains(value, "\0")) { return error(PROCESS_ERROR, "Process text contains NUL"); }
+    int count = MultiByteToWideChar(65001, 8, value, -1, 0, 0);
+    if (count < 1 || count * 2 > MAX_ENVIRONMENT_BYTES) { return error(PROCESS_ERROR, "Invalid or oversized process text"); }
+    dynamic buffer = bytes(count * 2, 0);
+    if (MultiByteToWideChar(65001, 8, value, -1, nativeBytesPtr(buffer), count) != count)
+    { return error(PROCESS_ERROR, "Could not encode process text"); }
+    return buffer;
+}
+
+dynamic readWindowsEnvironment(ptr address)
+{
+    dynamic result = nativeLists.List.@new();
+    dynamic unit = bytes(2, 0);
+    int first = 0;
+    int offset = 0;
+    while (offset + 2 <= MAX_ENVIRONMENT_BYTES)
+    {
+        RtlMoveMemory(nativeBytesPtr(unit), address + offset, 2);
+        if (unit[0] == 0 && unit[1] == 0)
+        {
+            if (offset == first) { return result.toArray(); }
+            dynamic item = bytes(offset - first + 2, 0);
+            RtlMoveMemory(nativeBytesPtr(item), address + first, len(item));
+            result.add(decode16Z(item));
+            first = offset + 2;
+        }
+        offset += 2;
+    }
+    return error(PROCESS_ERROR, "Process environment exceeds one MiB");
+}
+
+dynamic windowsEnvironment(string prefix)
+{
+    dynamic address = GetEnvironmentStringsW();
+    if (address == 0) { return error(PROCESS_ERROR, "Could not copy process environment"); }
+    dynamic entries = try(readWindowsEnvironment(address));
+    bool freed = FreeEnvironmentStringsW(address);
+    if (typeof(entries) == "error") { return entries; }
+    if (!freed) { return error(PROCESS_ERROR, "Could not release environment copy"); }
+    dynamic copied = nativeLists.List.@new();
+    string search = prefix;
+    bool found = false;
+    foreach (entry in entries)
+    {
+        if (nativeStrings.startsWith(nativeStrings.toUpperAscii(entry), "PATH="))
+        {
+            if (!found && len(entry) > 5) { search += ";" + nativeStrings.substr(entry, 5, len(entry) - 5); }
+            found = true;
+        }
+        else { copied.add(entry); }
+    }
+    copied.add("PATH=" + search);
+    dynamic ordered = copied.toArray();
+    // Keep drive-current-directory entries and the Windows environment ordering.
+    for (int i = 1; i < len(ordered); i++)
+    {
+        dynamic current = ordered[i];
+        int j = i;
+        while (j > 0 && nativeStrings.toUpperAscii(ordered[j - 1]) > nativeStrings.toUpperAscii(current))
+        { ordered[j] = ordered[j - 1]; j--; }
+        ordered[j] = current;
+    }
+    dynamic encoded = nativeLists.List.@new();
+    int total = 2;
+    foreach (entry in ordered)
+    {
+        dynamic item = wide(entry);
+        total += len(item);
+        if (total > MAX_ENVIRONMENT_BYTES) { return error(PROCESS_ERROR, "Process environment exceeds one MiB"); }
+        encoded.add(item);
+    }
+    dynamic output = bytes(total, 0);
+    int offset = 0;
+    foreach (item in encoded.toArray())
+    {
+        for (int i = 0; i < len(item); i++) { output[offset + i] = item[i]; }
+        offset += len(item);
+    }
+    return output;
+}
+
+dynamic duplicateStandard(int kind, bool input)
+{
+    dynamic original = GetStdHandle(kind);
+    bool temporary = false;
+    if (original == 0 || original == -1)
+    {
+        int access = 1073741824;
+        if (input) { access = 2147483648; }
+        original = CreateFileW("NUL", access, 3, 0, 3, 128, 0);
+        temporary = true;
+        if (original == -1) { return error(PROCESS_ERROR, "Cannot create missing standard stream"); }
+    }
+    dynamic copied = bytes(8, 0);
+    dynamic process = GetCurrentProcess();
+    bool ok = DuplicateHandle(process, original, process, copied, 0, true, 2);
+    if (temporary) { CloseHandle(original); }
+    if (!ok) { return error(PROCESS_ERROR, "Cannot inherit standard stream"); }
+    return getInteger(copied, 0, 8);
+}
+
+dynamic launchPlatform(string host, dynamic args, string directory, string plugins)
+{
+    string command = quoteWindowsArgument(host);
+    foreach (arg in args) { command += " " + quoteWindowsArgument(arg); }
+    dynamic encoded = wide(command);
+    if (len(encoded) > 65534) { return error(PROCESS_ERROR, "Windows command line exceeds 32767 UTF-16 units"); }
+    dynamic environment = windowsEnvironment(directory + ";" + plugins);
+    dynamic startup = bytes(104, 0);
+    dynamic information = bytes(24, 0);
+    putInteger(startup, 0, 104, 4);
+    putInteger(startup, 60, 256, 4);
+    dynamic handles = nativeLists.List.@new();
+    for (int i = 0; i < 3; i++)
+    {
+        dynamic copied = try(duplicateStandard(-10 - i, i == 0));
+        if (typeof(copied) == "error")
+        {
+            foreach (handle in handles.toArray()) { CloseHandle(handle); }
+            return copied;
+        }
+        handles.add(copied);
+        putInteger(startup, 80 + i * 8, copied, 8);
+    }
+    if (!SetDllDirectoryW(plugins))
+    {
+        foreach (handle in handles.toArray()) { CloseHandle(handle); }
+        return error(PROCESS_ERROR, "Cannot configure native plugin directory");
+    }
+    bool created = CreateProcessW(host, encoded, 0, 0, true, 1024, environment, 0, startup, information);
+    int failure = GetLastError();
+    foreach (handle in handles.toArray()) { CloseHandle(handle); }
+    if (!created) { return error(PROCESS_ERROR, "Cannot start host (Win32 " + str(failure) + "): " + host); }
+    dynamic process = getInteger(information, 0, 8);
+    dynamic thread = getInteger(information, 8, 8);
+    CloseHandle(thread);
+    int waited = WaitForSingleObject(process, 4294967295);
+    dynamic result = bytes(4, 0);
+    bool read = GetExitCodeProcess(process, result);
+    CloseHandle(process);
+    if (waited != 0 || !read) { return error(PROCESS_ERROR, "Cannot read host completion"); }
+    return getInteger(result, 0, 4);
+}
+#else
+extern ptr dlsym(ptr handle, cstr name) from "libc.so.6";
+extern u64 strlen(ptr text) from "libc.so.6";
+extern ptr memcpy(ptr output, ptr source, u64 count) from "libc.so.6";
+extern i32 execve(cstr path, bytes arguments, bytes environment) from "libc.so.6";
+extern ptr __errno_location() from "libc.so.6";
+
+int readPointer(ptr address)
+{
+    dynamic copied = bytes(8, 0);
+    memcpy(nativeBytesPtr(copied), address, 8);
+    return getInteger(copied, 0, 8);
+}
+
+dynamic linuxEnvironment(string prefix)
+{
+    dynamic symbolAddress = dlsym(0, "environ");
+    if (symbolAddress == 0) { return error(PROCESS_ERROR, "Cannot read native process environment"); }
+    dynamic address = readPointer(symbolAddress);
+    dynamic entries = nativeLists.List.@new();
+    dynamic key = bytes("LD_LIBRARY_PATH=");
+    int total = 0;
+    string search = prefix;
+    dynamic inherited = nativeProcess.environment("LD_LIBRARY_PATH");
+    if (typeof(inherited) == "string" && inherited != "") { search += ":" + inherited; }
+    for (int i = 0; i < 65536; i++)
+    {
+        dynamic entry = readPointer(address + i * 8);
+        if (entry == 0)
+        {
+            entries.add(bytes("LD_LIBRARY_PATH=" + search + "\0"));
+            return entries.toArray();
+        }
+        int count = strlen(entry);
+        total += count + 1;
+        if (total > MAX_ENVIRONMENT_BYTES) { return error(PROCESS_ERROR, "Process environment exceeds one MiB"); }
+        dynamic raw = bytes(count + 1, 0);
+        memcpy(nativeBytesPtr(raw), entry, count + 1);
+        bool matches = count >= len(key);
+        for (int j = 0; matches && j < len(key); j++) { if (raw[j] != key[j]) { matches = false; } }
+        if (!matches) { entries.add(raw); }
+    }
+    return error(PROCESS_ERROR, "Too many process environment entries");
+}
+
+dynamic pointerArray(dynamic buffers)
+{
+    dynamic output = bytes((len(buffers) + 1) * 8, 0);
+    for (int i = 0; i < len(buffers); i++) { putInteger(output, i * 8, nativeBytesPtr(buffers[i]), 8); }
+    return output;
+}
+
+dynamic launchPlatform(string host, dynamic args, string directory, string plugins)
+{
+    dynamic strings = nativeLists.List.@new();
+    strings.add(bytes(host + "\0"));
+    foreach (arg in args)
+    {
+        if (typeof(arg) != "string" || nativeStrings.contains(arg, "\0")) { return error(PROCESS_ERROR, "Invalid process argument"); }
+        strings.add(bytes(arg + "\0"));
+    }
+    dynamic arguments = strings.toArray();
+    dynamic environment = linuxEnvironment(directory + ":" + plugins);
+    dynamic argv = pointerArray(arguments);
+    dynamic envp = pointerArray(environment);
+    // execve preserves cwd, file descriptors, signals and the final exit code.
+    // Keep the source byte arrays live across the native call.
+    int result = execve(host, argv, envp);
+    dynamic failure = bytes(4, 0);
+    memcpy(nativeBytesPtr(failure), __errno_location(), 4);
+    if (len(arguments) + len(environment) < 0) { print(result); }
+    return error(PROCESS_ERROR, "Cannot start host (errno " + str(getInteger(failure, 0, 4)) + "): " + host);
+}
+#endif
+
+dynamic launchAdjacent(string hostName, dynamic arguments, string pluginsDirectory)
+{
+    if (nativeStrings.contains(hostName, "/") || nativeStrings.contains(hostName, "\\") || hostName == "")
+    { return error(PROCESS_ERROR, "Adjacent host must be a file name"); }
+    string directory = nativePaths.directoryName(nativeProcess.executablePath());
+    string suffix = "";
+#if TARGET_OS == "windows"
+    suffix = ".exe";
+#endif
+    return launchPlatform(directory + "/" + hostName + suffix, arguments, directory, directory + "/" + pluginsDirectory);
+}
