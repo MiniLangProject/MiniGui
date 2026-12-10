@@ -593,8 +593,12 @@ dynamic pickFile(dynamic window, bool saveMode, string initialPath)
 {
     if (window.closed) { return error(7113, "Cannot open a file dialog for a closed window"); }
     string title = "Open workspace";
-    string filter = "MiniCrypTool workspace (*.mct2)|*.mct2|All files (*.*)|*.*";
-    if (saveMode) { title = "Save workspace as"; }
+    string filter = "CrypTool workspaces (*.mct2;*.cwm)|*.mct2;*.cwm|MiniCrypTool workspace (*.mct2)|*.mct2|CrypTool 2 workspace (*.cwm)|*.cwm|All files (*.*)|*.*";
+    if (saveMode)
+    {
+        title = "Save workspace as";
+        filter = "MiniCrypTool workspace (*.mct2)|*.mct2|CrypTool 2 workspace (*.cwm)|*.cwm|All files (*.*)|*.*";
+    }
     return gui.Dialog.fileWithPath(window.application, title, filter, saveMode, initialPath, "mct2");
 }
 

@@ -29,5 +29,19 @@ Primary Windows references:
 - https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setdlldirectoryw
 - https://learn.microsoft.com/en-us/windows/win32/procthread/inheritance
 
-Reconstruction checkpoint: source has not yet been compiled or runtime-tested.
-Do not treat this document as a Windows runtime validation report.
+Validation during the MiniCrypTool2 reconstruction (2026-12-10):
+
+- Native Linux quoting suite: 10 checks passed.
+- Public Linux bootstrap launched an adjacent native echo host from a directory
+  containing spaces. Empty arguments, spaces, Unicode, embedded quotes,
+  trailing backslashes and shell metacharacters remained exact. The caller's
+  working directory, environment, stdin and child exit code 17 were preserved.
+- Linux ELF and Windows PE imports contain no application libraries.
+- Both platform bootstraps and the full consumer bundle cross-compiled with
+  MiniLangCompilerPy ee02d4c5c76934a1b7085e4dd0c95dd3c58a0522.
+
+The reproducible echo fixture and process driver are in MiniCrypTool2 under
+`tests/fixtures/launcher_echo.ml2` and
+`docs/validation-tools/check_native_bootstrap.py`. A native Windows runtime was
+not available; argument/handle/environment behavior on Windows remains
+unverified by execution.
