@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "namespace": "counter",
+  "components": [
+    {
+      "name": "CounterCaption",
+      "content": {
+        "type": "Label",
+        "properties": { "text": "Reusable counter" }
+      }
+    },
+    {
+      "name": "Counter",
+      "codeBehind": "counter.ml",
+      "content": {
+        "id": "counterPanel",
+        "type": "Panel",
+        "properties": { "width": 240, "height": 125 },
+        "children": [
+          { "type": "CounterCaption", "id": "caption" },
+          { "type": "Button", "id": "countButton", "properties": { "text": "0" },
+            "events": { "click": "onCount" } }
+        ]
+      }
+    }
+  ]
+}

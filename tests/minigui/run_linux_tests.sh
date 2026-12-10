@@ -18,6 +18,14 @@ GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/linux-backend-test"
 compile tests/minigui/cross_platform_smoke.ml "$out/cross-smoke" --target linux-x64 -I . -I ../MiniLangCompilerPy
 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/cross-smoke"
 compile tools/minigui.ml "$out/minigui" --target linux-x64 -I . -I ../MiniLangCompilerPy
+cp examples/reusable-control/{app.mson,app.ml,counter.mson,counter.ml} "$out/"
+cp tests/minigui/component_factory_smoke.ml "$out/"
+"$out/minigui" generate "$out/counter.mson" --component Counter --output "$out/counter.gui.ml"
+"$out/minigui" generate "$out/counter.mson" --component CounterCaption --output "$out/counter_caption.gui.ml"
+"$out/minigui" generate "$out/app.mson" --output "$out/reusable-control.gui.ml"
+compile "$out/reusable-control.gui.ml" "$out/reusable-control" --target linux-x64 -I . -I ../MiniLangCompilerPy
+compile "$out/component_factory_smoke.ml" "$out/component-factory-smoke" --target linux-x64 -I . -I ../MiniLangCompilerPy
+GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/component-factory-smoke"
 for example in hello-gui customer-form control-gallery advanced-controls; do
   "$out/minigui" build "examples/$example/app.mson" --target linux-x64 \
     --compiler "$compiler" --library-dir . --output "$out/$example"

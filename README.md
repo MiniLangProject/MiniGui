@@ -1109,7 +1109,46 @@ Use the component by its name:
 ```
 
 When a component is used multiple times, MiniGui prefixes internal IDs with the
-instance ID.
+instance ID. Components can also contain other named components.
+
+### Return a component as a native control
+
+Use the same MSON file to generate a MiniLang module for a named component.
+A component-only document needs `version`, `namespace`, and `components`.
+The containing application can import that file as shown above.
+
+```sh
+minigui generate counter.mson --component Counter --output counter.gui.ml
+```
+
+```minilang
+import "counter.gui.ml" as CounterView
+
+function createPresentation(app, host)
+  return CounterView.create(app, host, "counter1", 0, 0)
+end function
+```
+
+Call the factory on the GUI thread with a live MiniGui window or container
+from the same application. It creates the component as a child of that host,
+at the supplied coordinates, and returns the root native control. A layout
+root is wrapped in a `Panel`. Each call creates a separate instance. Pass a
+distinct instance ID so descendants have separate IDs, such as
+`counter1_countButton`. The control tree shares its host's lifetime.
+
+Set the initial `width` and `height` in the root node's MSON properties.
+The factory uses 320 × 180 when the root has no explicit dimensions. The
+returned control can be stored in a component's `presentation` member and
+used with the normal MiniGui control API. Validate the component definition with `minigui validate counter.mson --component Counter`.
+
+For factory events, set `codeBehind` on the component or its MSON document.
+Handlers take `(ui, event)`, where `ui` exposes the app and that instance's
+named controls. For declarative use inside another application, its
+code-behind supplies the handlers, as with other MSON controls.
+
+The [reusable control example](examples/reusable-control/) uses one definition
+both declaratively and through a returned control. Generate `counter.gui.ml`
+in the example directory before building `app.mson` with the usual CLI.
 
 ## Examples
 

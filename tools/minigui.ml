@@ -147,6 +147,8 @@ struct Result
   entryDocument,
   /// Stores the code behind path value associated with result.
   codeBehindPath,
+  /// Expanded control content for a standalone factory, or null for an application.
+  factoryContent,
 end struct
 
 /// Represents the doc entry data used by the minigui module.
@@ -239,7 +241,7 @@ end function
 
 /// Creates result for the minigui module.
 function newResult()
-  return Result([], [], [], [], [], [], [], "", jNull(), "")
+  return Result([], [], [], [], [], [], [], "", jNull(), "", jNull())
 end function
 
 /// Adds error to the state managed by the minigui module.
@@ -1432,10 +1434,18 @@ end function
 /// @param result Result object populated or inspected by the operation.
 /// @param path Path of the file or directory used by the operation.
 /// @param node node value consumed by this operation.
-function expandComponents(result, path, node)
+function expandComponents(result, path, node, componentStack = [])
+  if len(componentStack) >= MAX_MSON_DEPTH then
+    addError(result, path, "Component expansion exceeds the nesting limit.")
+    return jNull()
+  end if
   typ = asString(prop(node, "type"), "")
   comp = componentByName(result, typ)
   if comp is void == false then
+    if contains(componentStack, typ) then
+      addError(result, path, "Cyclic component reference: " + str.join(componentStack + [typ], " -> "))
+      return jNull()
+    end if
     instanceId = asString(prop(node, "id"), "")
     if instanceId == "" then
       addError(result, path, "Component '" + typ + "' usage requires an id.")
@@ -1448,13 +1458,13 @@ function expandComponents(result, path, node)
     end if
     copy = copyNodeWithPrefix(content, miniIdent(instanceId))
     copy = setProp(copy, "id", jString(instanceId))
-    return copy
+    return expandComponents(result, comp.path, copy, componentStack + [typ])
   end if
   children = arrItems(prop(node, "children"))
   if len(children) > 0 then
     outv = array(len(children))
     for i = 0 to len(children) - 1
-      outv[i] = expandComponents(result, path, children[i])
+      outv[i] = expandComponents(result, path, children[i], componentStack)
     end for
     node = setProp(node, "children", jArray(outv))
   end if
@@ -1702,6 +1712,86 @@ function findFunctionArity(text, name)
   return len(str.split(raw, ","))
 end function
 
+/// Resolves the handler module and verifies the signature of each bound event.
+function validateCodeBehind(result, path, cb, required)
+  if cb == "" then
+    if required or len(result.events) > 0 then
+      addError(result, path, "Missing codeBehind property or --code-behind option.")
+    end if
+    return
+  end if
+  cbFull = resolveMsonPath(cb, dirname(path), [])
+  if cbFull == "" then
+    addError(result, path, "Code-behind file not found: " + cb)
+    return
+  end if
+  result.codeBehindPath = cbFull
+  txt = fs.readAllText(cbFull)
+  if typeof(txt) == "error" then
+    addError(result, path, "Code-behind file not readable: " + cbFull)
+    return
+  end if
+  for each ev in result.events
+    if identOk(ev.handler) == false then
+      addError(result, ev.path, "Invalid event handler name '" + ev.handler + "'. Use a non-reserved MiniLang identifier.")
+    else
+      arity = findFunctionArity(txt, ev.handler)
+      if arity < 0 then addError(result, ev.path, "Event handler '" + ev.handler + "' was assigned to " + ev.controlType + " '" + ev.id + "', but no function was found in " + cbFull + ".")
+      else if arity != 2 then addError(result, ev.path, "Event handler '" + ev.handler + "' must accept exactly 2 parameters: ui and event.")
+      end if
+    end if
+  end for
+end function
+
+/// Validates a named MSON component as an embeddable control factory.
+function validateComponent(path, includeDirs, name, codeBehindOverride)
+  result = newResult()
+  entry = normalizePath(path)
+  result.entryPath = entry
+  loadGraph(result, entry, includeDirs, [])
+  if len(result.errors) > 0 then return result end if
+  comp = componentByName(result, name)
+  if comp is void then
+    addError(result, entry, "Unknown component '" + name + "'.")
+    return result
+  end if
+  for each document in result.documents
+    if document.path == comp.path then result.entryDocument = document.document end if
+  end for
+  if prop(result.entryDocument, "version").kind != "number" or prop(result.entryDocument, "version").number != 1 then
+    addError(result, comp.path, "Missing or unsupported version. Expected 1.")
+  end if
+  if asString(prop(result.entryDocument, "namespace"), "") == "" then
+    addError(result, comp.path, "Missing required property 'namespace'.")
+  end if
+  content = expandComponents(result, comp.path, cloneJson(prop(comp.definition, "content")), [name])
+  typ = asString(prop(content, "type"), "")
+  if contains(["TrayIcon", "ContextMenu"], typ) then
+    addError(result, comp.path, "A control factory requires a visual control or layout as its root.")
+  end if
+  if asString(prop(content, "id"), "") == "" then
+    content = setProp(content, "id", jString("presentation"))
+  end if
+  result.factoryContent = content
+  ids = testLayoutNode(result, comp.path, content, [])
+  for each id in ids
+    if contains(["app", "ui", "mgHost", "mgInstanceId", "mgX", "mgY"], id) then
+      addError(result, comp.path, "Control factory id '" + id + "' is reserved.")
+    end if
+  end for
+  for each ev in result.events
+    if ev.id == "" then addError(result, ev.path, "A control with an event handler requires an id.") end if
+  end for
+  cb = codeBehindOverride
+  cbPath = entry
+  if cb == "" then
+    cb = asString(prop(comp.definition, "codeBehind"), asString(prop(result.entryDocument, "codeBehind"), ""))
+    cbPath = comp.path
+  end if
+  validateCodeBehind(result, cbPath, cb, false)
+  return result
+end function
+
 /// Validates mson for the minigui workflow.
 /// @param path Path of the file or directory used by the operation.
 /// @param includeDirs includeDirs value consumed by this operation.
@@ -1758,31 +1848,7 @@ function validateMson(path, includeDirs, codeBehindOverride)
   if startup != "" and idSeen(ids, startup) == false then addError(result, entry, "Application startupWindow '" + startup + "' does not match a window id.") end if
   cb = codeBehindOverride
   if cb == "" then cb = asString(prop(entryDoc, "codeBehind"), "") end if
-  if cb == "" then addError(result, entry, "Missing codeBehind property or --code-behind option.")
-  else
-    cbFull = resolveMsonPath(cb, dirname(entry), [])
-    if cbFull == "" then addError(result, entry, "Code-behind file not found: " + cb)
-    else
-      result.codeBehindPath = cbFull
-      txt = fs.readAllText(cbFull)
-      if typeof(txt) == "error" then addError(result, entry, "Code-behind file not readable: " + cbFull)
-      else
-        if len(result.events) > 0 then
-          for evx = 0 to len(result.events) - 1
-            handler = result.events[evx].handler
-            if identOk(handler) == false then
-              addError(result, result.events[evx].path, "Invalid event handler name '" + handler + "'. Use a non-reserved MiniLang identifier.")
-            else
-              ar = findFunctionArity(txt, handler)
-              if ar < 0 then addError(result, result.events[evx].path, "Event handler '" + handler + "' was assigned to " + result.events[evx].controlType + " '" + result.events[evx].id + "', but no function was found in " + cbFull + ".")
-              else if ar != 2 then addError(result, result.events[evx].path, "Event handler '" + handler + "' must accept exactly 2 parameters: ui and event.")
-              end if
-            end if
-          end for
-        end if
-      end if
-    end if
-  end if
+  validateCodeBehind(result, entry, cb, true)
   return result
 end function
 
@@ -2094,11 +2160,14 @@ end function
 function addGeneratedNode(lines, fields, result, path, node, parentVar, parentType, x, y, width, height)
   typ = asString(prop(node, "type"), "")
   if isControl(typ) then
+    factoryRoot = isNull(result.factoryContent) == false and parentVar == "mgHost"
     id = asString(prop(node, "id"), "")
     if id == "" then id = "__" + typ + "_" + lines.len() end if
     var = miniIdent(id)
     w = dimensionProp(result, path, node, "width", width)
-    h = dimensionProp(result, path, node, "height", controlDefaultHeight(typ))
+    defaultHeight = controlDefaultHeight(typ)
+    if factoryRoot then defaultHeight = height end if
+    h = dimensionProp(result, path, node, "height", defaultHeight)
     if boolProp(result, path, node, "fill", false) then w = width end if
     dock = stringProp(result, path, node, "dock", "")
     if dock == "fill" then
@@ -2124,83 +2193,99 @@ function addGeneratedNode(lines, fields, result, path, node, parentVar, parentTy
     h = intPart(h)
     if w < 1 then w = 1 end if
     if h < 1 then h = 1 end if
+    nativeId = mlString(id)
+    if isNull(result.factoryContent) == false then
+      if factoryRoot then
+        nativeId = "mgInstanceId"
+        x = "mgX + " + x
+        y = "mgY + " + y
+      else
+        nativeId = "mgInstanceId + " + mlString("_" + id)
+      end if
+    end if
     if typ == "Panel" and parentType == "TabControl" then
-      lines.add(var + " = MiniGui.Panel.createTabPage(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ")")
+      lines.add(var + " = MiniGui.Panel.createTabPage(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ")")
     else if typ == "FilePicker" then
       pickerTitle = stringProp(result, path, node, "title", "Open file")
       pickerFilter = stringProp(result, path, node, "filter", "All files (*.*)|*.*")
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(pickerTitle) + ", " + mlString(pickerFilter) + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(pickerTitle) + ", " + mlString(pickerFilter) + ")")
     else if typ == "FolderPicker" then
       folderTitle = stringProp(result, path, node, "title", "Choose folder")
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(folderTitle) + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(folderTitle) + ")")
     else if typ == "ColorPicker" then
       colorTitle = stringProp(result, path, node, "title", "Choose color")
       colorValue = stringProp(result, path, node, "value", "#336699")
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(colorTitle) + ", " + mlString(colorValue) + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(colorTitle) + ", " + mlString(colorValue) + ")")
     else if typ == "CheckBox" or typ == "RadioButton" or typ == "ToggleSwitch" then
       checked = "false"
       if boolProp(result, path, node, "checked", false) then checked = "true" end if
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + checked + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + checked + ")")
     else if typ == "NumberBox" or typ == "SpinBox" then
       numberMin = intProp(result, path, node, "minimum", 0)
       numberMax = intProp(result, path, node, "maximum", 100)
       numberValue = intProp(result, path, node, "value", numberMin)
       numberStep = intProp(result, path, node, "step", 1)
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + numberMin + ", " + numberMax + ", " + numberValue + ", " + numberStep + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + numberMin + ", " + numberMax + ", " + numberValue + ", " + numberStep + ")")
     else if typ == "Image" then
       source = stringProp(result, path, node, "source", "")
       stretch = stringProp(result, path, node, "stretch", "none")
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(source) + ", " + mlString(stretch) + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(source) + ", " + mlString(stretch) + ")")
     else if typ == "Separator" or typ == "Splitter" then
       sepOrientation = stringProp(result, path, node, "orientation", "horizontal")
       if typ == "Splitter" then
         targetBefore = stringProp(result, path, node, "targetBefore", "")
         targetAfter = stringProp(result, path, node, "targetAfter", "")
         if targetBefore != "" or targetAfter != "" then
-          lines.add(var + " = MiniGui.Splitter.createPane(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(sepOrientation) + ", " + mlString(targetBefore) + ", " + mlString(targetAfter) + ")")
+          beforeExpr = mlString(targetBefore)
+          afterExpr = mlString(targetAfter)
+          if isNull(result.factoryContent) == false then
+            if targetBefore != "" then beforeExpr = "mgInstanceId + " + mlString("_" + targetBefore) end if
+            if targetAfter != "" then afterExpr = "mgInstanceId + " + mlString("_" + targetAfter) end if
+          end if
+          lines.add(var + " = MiniGui.Splitter.createPane(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(sepOrientation) + ", " + beforeExpr + ", " + afterExpr + ")")
         else
-          lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(sepOrientation) + ")")
+          lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(sepOrientation) + ")")
         end if
       else
-        lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(sepOrientation) + ")")
+        lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(sepOrientation) + ")")
       end if
     else if typ == "LinkLabel" then
       url = stringProp(result, path, node, "url", "")
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(url) + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(url) + ")")
     else if typ == "ScrollViewer" then
       hscroll = "false"
       vscroll = "true"
       if boolProp(result, path, node, "horizontalScroll", false) then hscroll = "true" end if
       if boolProp(result, path, node, "verticalScroll", true) == false then vscroll = "false" end if
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + hscroll + ", " + vscroll + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + hscroll + ", " + vscroll + ")")
     else if typ == "ComboBox" or typ == "EditableComboBox" or typ == "ListBox" then
       items = stringArrayLiteral(result, path, node, "items")
       selectedIndex = intProp(result, path, node, "selectedIndex", -1)
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + items + ", " + selectedIndex + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + items + ", " + selectedIndex + ")")
     else if typ == "PropertyGrid" then
       items = tableArrayLiteral(result, path, node, "items")
-      lines.add(var + " = MiniGui.PropertyGrid.create(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + items + ")")
+      lines.add(var + " = MiniGui.PropertyGrid.create(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + items + ")")
     else if typ == "ListView" or typ == "Table" or typ == "DataGrid" then
       items = tableArrayLiteral(result, path, node, "items")
       columns = stringArrayLiteral(result, path, node, "columns")
       selectedIndex = intProp(result, path, node, "selectedIndex", -1)
       if typ == "DataGrid" then
-        lines.add(var + " = MiniGui.DataGrid.create(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + columns + ", " + items + ", " + selectedIndex + ")")
+        lines.add(var + " = MiniGui.DataGrid.create(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + columns + ", " + items + ", " + selectedIndex + ")")
       else if columns == "[]" then
-        lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + items + ", " + selectedIndex + ")")
+        lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + items + ", " + selectedIndex + ")")
       else
-        lines.add(var + " = MiniGui.ListView.createColumns(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + columns + ", " + items + ", " + selectedIndex + ")")
+        lines.add(var + " = MiniGui.ListView.createColumns(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + columns + ", " + items + ", " + selectedIndex + ")")
       end if
     else if typ == "TabControl" then
       itemsTab = stringArrayLiteral(result, path, node, "items")
       selectedTab = intProp(result, path, node, "selectedIndex", 0)
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + itemsTab + ", " + selectedTab + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + itemsTab + ", " + selectedTab + ")")
     else if typ == "TreeView" then
       itemsText = treeArrayLiteral(result, path, node, "items")
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + itemsText + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + itemsText + ")")
     else if typ == "MenuBar" or typ == "ToolBar" or typ == "ContextMenu" then
       itemsText = stringArrayLiteral(result, path, node, "items")
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + itemsText + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + itemsText + ")")
     else if typ == "ScrollBar" or typ == "Slider" then
       defaultOrientation = "vertical"
       if typ == "Slider" then defaultOrientation = "horizontal" end if
@@ -2210,14 +2295,18 @@ function addGeneratedNode(lines, fields, result, path, node, parentVar, parentTy
       value = intProp(result, path, node, "value", minimum)
       smallStep = intProp(result, path, node, "smallStep", 1)
       largeStep = intProp(result, path, node, "largeStep", 10)
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(orientation) + ", " + minimum + ", " + maximum + ", " + value + ", " + smallStep + ", " + largeStep + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + mlString(orientation) + ", " + minimum + ", " + maximum + ", " + value + ", " + smallStep + ", " + largeStep + ")")
     else if typ == "ProgressBar" then
       progressMin = intProp(result, path, node, "minimum", 0)
       progressMax = intProp(result, path, node, "maximum", 100)
       progressValue = intProp(result, path, node, "value", progressMin)
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + progressMin + ", " + progressMax + ", " + progressValue + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ", " + progressMin + ", " + progressMax + ", " + progressValue + ")")
     else
-      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + mlString(id) + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ")")
+      lines.add(var + " = " + createCallFor(typ) + "(app, " + parentVar + ", " + nativeId + ", " + mlString(controlText(result, path, node)) + ", " + x + ", " + y + ", " + w + ", " + h + ")")
+    end if
+    if factoryRoot then
+      lines.add("if typeof(" + var + ") == \"error\" then return " + var + " end if")
+      lines.add("if " + var + ".handle is void or " + var + ".handle == 0 then return void end if")
     end if
     if typ == "CodeEditor" then lines.add("MiniGui.CodeEditor.setLanguage(" + var + ", " + mlString(stringProp(result, path, node, "language", "minilang")) + ")") end if
     if typ == "WebView" then
@@ -2449,6 +2538,97 @@ function addGeneratedNode(lines, fields, result, path, node, parentVar, parentTy
   return [lines, fields, usedTotal + padding]
 end function
 
+/// Appends event bindings and returns the handler wrappers they reference.
+function generateEventBindings(body, events)
+  wrappers = list.List.new()
+  if len(events) > 0 then
+    for e = 0 to len(events) - 1
+      ev = events[e]
+      cid = miniIdent(ev.id)
+      wrapper = "miniguiEvent" + e
+      wrappers.add([wrapper, ev.handler])
+      if ev.eventName == "load" then body.add("MiniGui.Events.bindLoad(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "close" then body.add("MiniGui.Events.bindClose(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "resized" then body.add("MiniGui.Events.bindResized(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "click" then body.add("MiniGui.Events.bindClick(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "clicked" then body.add("MiniGui.Events.bindClicked(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "focus" then body.add("MiniGui.Events.bindFocus(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "blur" then body.add("MiniGui.Events.bindBlur(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "selectionChanged" then body.add("MiniGui.Events.bindSelectionChanged(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "selected" then body.add("MiniGui.Events.bindSelected(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "scrollChanged" then body.add("MiniGui.Events.bindScrollChanged(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "valueChanged" then body.add("MiniGui.Events.bindValueChanged(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "changed" then body.add("MiniGui.Events.bindChanged(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "change" or ev.eventName == "submit" or ev.eventName == "validating" or ev.eventName == "validated" then body.add("MiniGui.Events.bindChange(app, " + cid + ", " + wrapper + ", ui)")
+      else body.add("MiniGui.Events.bindTextChanged(app, " + cid + ", " + wrapper + ", ui)")
+      end if
+    end for
+  end if
+  return wrappers
+end function
+
+/// Emits the code-behind wrappers used by event bindings.
+function emitEventWrappers(lines, wrappers, behindAlias = "CodeBehind")
+  for each entry in wrappers.toArray()
+    lines.addAll(["function " + entry[0] + "(ui, event)", "  return " + behindAlias + "." + entry[1] + "(ui, event)", "end function", ""])
+  end for
+end function
+
+/// Writes the importable factory for a named MSON component.
+function generateComponent(result, name, outputPath)
+  outFull = normalizePath(outputPath)
+  ensureDir(dirname(outFull))
+  node = result.factoryContent
+  rootId = asString(prop(node, "id"), "presentation")
+  width = dimensionProp(result, result.entryPath, node, "width", 320)
+  height = dimensionProp(result, result.entryPath, node, "height", 180)
+  width = clampDimension(result, result.entryPath, node, "width", width)
+  height = clampDimension(result, result.entryPath, node, "height", height)
+  if width < 1 then width = 1 end if
+  if height < 1 then height = 1 end if
+  fields = list.List.new()
+  fields.add("app")
+  body = list.List.new()
+  body.add("if app is void or typeof(app) == \"error\" or mgHost is void or typeof(mgHost) == \"error\" or mgInstanceId == \"\" then return void end if")
+  body.add("if mgHost.handle is void or mgHost.handle == 0 then return void end if")
+  if isLayout(asString(prop(node, "type"), "")) then
+    body.add(rootId + " = MiniGui.Panel.create(app, mgHost, mgInstanceId, \"\", mgX, mgY, " + width + ", " + height + ")")
+    body.add("if typeof(" + rootId + ") == \"error\" then return " + rootId + " end if")
+    body.add("if " + rootId + ".handle is void or " + rootId + ".handle == 0 then return void end if")
+    fields.add(rootId)
+    addGeneratedNode(body, fields, result, result.entryPath, node, rootId, "Panel", 0, 0, width, height)
+  else
+    addGeneratedNode(body, fields, result, result.entryPath, node, "mgHost", "Window", 0, 0, width, height)
+  end if
+  lines = list.List.new()
+  ns = miniIdent(asString(prop(result.entryDocument, "namespace"), "minigui"))
+  packageName = "minigui_" + ns + "_" + miniIdent(name)
+  lines.addAll(["// <auto-generated> MiniGui component factory.", "package " + packageName, "", "import MiniGuiLib.minigui as MiniGui"])
+  behindAlias = packageName + "_Handlers"
+  if result.codeBehindPath != "" then
+    cbRel = relativePath(dirname(outFull), result.codeBehindPath)
+    lines.add("import " + mlString(cbRel) + " as " + behindAlias)
+  end if
+  if len(result.events) > 0 then
+    lines.addAll(["", "struct ComponentUi"])
+    for each field in fields.toArray()
+      lines.add("  " + field + ",")
+    end for
+    lines.addAll(["end struct", ""])
+    body.add("ui = ComponentUi(" + str.join(fields.toArray(), ", ") + ")")
+    emitEventWrappers(lines, generateEventBindings(body, result.events), behindAlias)
+  end if
+  lines.addAll(["", "function create(app, mgHost, mgInstanceId, mgX, mgY)"])
+  for each line in body.toArray()
+    lines.add("  " + line)
+  end for
+  lines.addAll(["  return " + rootId, "end function"])
+  if len(result.errors) > 0 then return error(1, str.join(result.errors, "\n")) end if
+  ok = fs.writeAllText(outFull, str.join(lines.toArray(), "\n") + "\n")
+  if typeof(ok) == "error" then return ok end if
+  return outFull
+end function
+
 /// Generates code for the minigui workflow.
 /// @param result Result object populated or inspected by the operation.
 /// @param outputPath Path associated with output.
@@ -2479,30 +2659,7 @@ function generateCode(result, outputPath)
     r = addGeneratedNode(body, fields, result, path, prop(w, "layout"), wid, "Window", 0, 0, ww - 40, wh - 80)
   end for
   body.addAll(["", "ui = " + uiType + "(" + str.join(fields.toArray(), ", ") + ")"])
-  wrappers = list.List.new()
-  if len(result.events) > 0 then
-    for e = 0 to len(result.events) - 1
-      ev = result.events[e]
-      cid = miniIdent(ev.id)
-      wrapper = "miniguiEvent" + e
-      wrappers.add([wrapper, ev.handler])
-      if ev.eventName == "load" then body.add("MiniGui.Events.bindLoad(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "close" then body.add("MiniGui.Events.bindClose(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "resized" then body.add("MiniGui.Events.bindResized(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "click" then body.add("MiniGui.Events.bindClick(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "clicked" then body.add("MiniGui.Events.bindClicked(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "focus" then body.add("MiniGui.Events.bindFocus(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "blur" then body.add("MiniGui.Events.bindBlur(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "selectionChanged" then body.add("MiniGui.Events.bindSelectionChanged(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "selected" then body.add("MiniGui.Events.bindSelected(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "scrollChanged" then body.add("MiniGui.Events.bindScrollChanged(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "valueChanged" then body.add("MiniGui.Events.bindValueChanged(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "changed" then body.add("MiniGui.Events.bindChanged(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "change" or ev.eventName == "submit" or ev.eventName == "validating" or ev.eventName == "validated" then body.add("MiniGui.Events.bindChange(app, " + cid + ", " + wrapper + ", ui)")
-      else body.add("MiniGui.Events.bindTextChanged(app, " + cid + ", " + wrapper + ", ui)")
-      end if
-    end for
-  end if
+  wrappers = generateEventBindings(body, result.events)
   startup = miniIdent(asString(prop(prop(entryDoc, "application"), "startupWindow"), ""))
   if startup == "_" and len(result.windows) > 0 then startup = miniIdent(asString(prop(result.windows[0].window, "id"), "window")) end if
   body.addAll(["MiniGui.Application.setStartupWindow(app, " + startup + ")", "MiniGui.Window.show(" + startup + ")", "return MiniGui.Application.run(app)"])
@@ -2514,12 +2671,7 @@ function generateCode(result, outputPath)
   lines.addAll(["end struct", ""])
   lines.addAll(["#if TARGET_OS == \"windows\"", "function miniguiWindowProc(hwnd, msg, wParam, lParam)", "  return MiniGui.Application.windowProc(hwnd, msg, wParam, lParam)", "end function", ""])
   lines.addAll(["function miniguiTimerProc(hwnd, msg, wParam, lParam)", "  return MiniGui.Application.timerProc(hwnd, msg, wParam, lParam)", "end function", "#endif", ""])
-  if wrappers.len() > 0 then
-    for widx = 0 to wrappers.len() - 1
-      wrapperEntry = wrappers.get(widx)
-      lines.addAll(["function " + wrapperEntry[0] + "(ui, event)", "  return CodeBehind." + wrapperEntry[1] + "(ui, event)", "end function", ""])
-    end for
-  end if
+  emitEventWrappers(lines, wrappers)
   lines.add("function main(args)")
   for b = 0 to body.len() - 1
     bodyLine = body.get(b)
@@ -2537,12 +2689,12 @@ end function
 /// @param args Command-line or caller-supplied arguments.
 /// @param start start value consumed by this operation.
 function parseOptions(args, start)
-  opts = [["output", ""], ["codeBehind", ""], ["generatedDir", ""], ["compiler", HOST_COMPILER], ["libraryDir", "."], ["noCompile", "false"], ["keepGenerated", "false"], ["target", HOST_TARGET]]
+  opts = [["output", ""], ["codeBehind", ""], ["generatedDir", ""], ["compiler", HOST_COMPILER], ["libraryDir", "."], ["noCompile", "false"], ["keepGenerated", "false"], ["target", HOST_TARGET], ["component", ""]]
   includes = list.List.new()
   i = start
   while i < len(args)
     a = args[i]
-    if a == "--output" or a == "--code-behind" or a == "--generated-dir" or a == "--compiler" or a == "--library-dir" or a == "--include-dir" or a == "--target" then
+    if a == "--output" or a == "--code-behind" or a == "--generated-dir" or a == "--compiler" or a == "--library-dir" or a == "--include-dir" or a == "--target" or a == "--component" then
       if i + 1 >= len(args) then return error(2, "Missing value for option: " + a) end if
       i = i + 1
       if a == "--output" then opts[0][1] = args[i]
@@ -2551,6 +2703,9 @@ function parseOptions(args, start)
       else if a == "--compiler" then opts[3][1] = args[i]
       else if a == "--library-dir" then opts[4][1] = args[i]
       else if a == "--target" then opts[7][1] = args[i]
+      else if a == "--component" then
+        if args[i] == "" then return error(2, "Missing component name.") end if
+        opts[8][1] = args[i]
       else includes.add(normalizePath(args[i]))
       end if
     else if a == "--no-compile" then opts[5][1] = "true"
@@ -2581,6 +2736,7 @@ function usage()
   print "Usage:"
   print "  minigui validate <app.mson> [--include-dir <dir>] [--code-behind <file>]"
   print "  minigui generate <app.mson> --output <app.gui.ml>"
+  print "  minigui validate|generate <file.mson> --component <Name> [--output <view.gui.ml>]"
   print "  minigui build <app.mson> --output <app> --target windows-x64|linux-x64|minux-x64 [--no-compile]"
 end function
 
@@ -2635,7 +2791,17 @@ function main(args)
   if typeof(po) == "error" then print po.message; return 2 end if
   opts = po[0]
   includes = po[1]
-  result = validateMson(msonPath, includes, opt(opts, "codeBehind"))
+  result = void
+  componentName = opt(opts, "component")
+  if componentName != "" then
+    if command == "build" then
+      print "Use generate --component to create a MiniLang module for import by a host application."
+      return 2
+    end if
+    result = validateComponent(msonPath, includes, componentName, opt(opts, "codeBehind"))
+  else
+    result = validateMson(msonPath, includes, opt(opts, "codeBehind"))
+  end if
   if writeValidation(result) == false then return 1 end if
   if command == "validate" then
     print "OK: valid MSON"
@@ -2649,7 +2815,13 @@ function main(args)
   else if generatedPath == "" then
     generatedPath = "build\\generated\\app.gui.ml"
   end if
-  generated = generateCode(result, generatedPath)
+  generated = void
+  if componentName == "" then
+    generated = generateCode(result, generatedPath)
+  else
+    if opt(opts, "output") == "" then generatedPath = "build/generated/" + miniIdent(componentName) + ".gui.ml" end if
+    generated = generateComponent(result, componentName, generatedPath)
+  end if
   if typeof(generated) == "error" then print generated.message; return 1 end if
   print "Generated: " + generated
   if command == "generate" or opt(opts, "noCompile") == "true" then return 0 end if

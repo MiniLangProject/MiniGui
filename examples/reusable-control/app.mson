@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "namespace": "reusable_control",
+  "codeBehind": "app.ml",
+  "imports": ["counter.mson"],
+  "application": { "name": "Reusable control", "startupWindow": "mainWindow" },
+  "windows": [
+    {
+      "id": "mainWindow",
+      "type": "Window",
+      "properties": { "title": "Reusable control", "width": 420, "height": 390 },
+      "events": { "load": "onLoad" },
+      "layout": {
+        "type": "VerticalStack",
+        "properties": { "padding": 10 },
+        "children": [
+          { "type": "Counter", "id": "declarativeCounter" },
+          { "type": "Panel", "id": "componentHost", "properties": { "height": 130 } }
+        ]
+      }
+    }
+  ]
+}
