@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-11
+
+- Generate embeddable MiniLang control factories from existing MSON components.
+- Support nested component references and diagnose cyclic references.
+- Add a reusable control example that combines declarative and programmatic
+  instantiation in the same window.
 
 - Add Unicode text clipboard access to the Windows presentation surface, with
   explicit ownership, bounded UTF-16 conversion and native error reporting.

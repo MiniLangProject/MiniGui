@@ -100,6 +100,8 @@ Copy-Path (Join-Path $Root "examples\hello-gui") (Join-Path $PackageDir "example
 Copy-Path (Join-Path $Root "examples\customer-form") (Join-Path $PackageDir "examples\customer-form")
 Copy-Path (Join-Path $Root "examples\control-gallery") (Join-Path $PackageDir "examples\control-gallery")
 Copy-Path (Join-Path $Root "examples/advanced-controls") (Join-Path $PackageDir "examples/advanced-controls")
+Copy-Path (Join-Path $Root "examples/reusable-control") (Join-Path $PackageDir "examples/reusable-control")
+Copy-Path (Join-Path $Root "examples/presentation-surface") (Join-Path $PackageDir "examples/presentation-surface")
 
 New-Item -ItemType Directory -Force -Path (Join-Path $PackageDir "tools") | Out-Null
 Copy-Path $ToolExe (Join-Path $PackageDir "tools\minigui.exe")
@@ -146,7 +148,7 @@ Get-ChildItem -LiteralPath (Join-Path $PackageDir 'build/native') -File -Recurse
   $relative = $_.FullName.Substring($PackageDir.TrimEnd('\').Length + 1).Replace('\','/')
   $runtimeHashes[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 }
-@{ version=$Version; sourceRevision=$packageRevision; minimumCompilerVersion='1.3.9'; runtimeSha256=$runtimeHashes } |
+@{ version=$Version; sourceRevision=$packageRevision; testedCompilerVersion='1.3.25'; runtimeSha256=$runtimeHashes } |
   ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $PackageDir 'BUILD_INFO.json') -Encoding UTF8
 Compress-Archive -Path (Join-Path $PackageDir "*") -DestinationPath $ZipPath -Force
 $hash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()

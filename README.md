@@ -1,7 +1,7 @@
 # MiniGui
 
-Current release: **0.1.1**. Requires MiniLang Compiler **1.3.9**.
-See the [release notes](RELEASE_NOTES_0.1.1.md).
+Current version: **0.2.0**. Built with MiniLang Compiler **1.3.25**.
+See the [release notes](RELEASE_NOTES_0.2.0.md).
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Language: MiniLang](https://img.shields.io/badge/written%20in-MiniLang-5b5bd6.svg)](.)
@@ -32,8 +32,7 @@ surface guide for ownership, newline and failure contracts.
 
 The new code requires MiniLang **1.3.21** for the verified build. Windows is the
 primary desktop target for this extension; Linux can run its layout/input tests
-and record the same drawing commands as SVG. The existing MSON/GTK runtime and
-published **0.1.1** release remain separate.
+and record the same drawing commands as SVG.
 
 - [Presentation guide and supported subset](docs/PRESENTATION.md)
 - [Native surface, system-only profile and startup diagnostics](docs/NATIVE_SURFACE.md)
@@ -1031,7 +1030,7 @@ Build a distributable ZIP with the MiniGui CLI, runtime library, schema,
 documentation, and examples:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\package-release.ps1 -Version 0.1.0 -Compiler ..\MiniLangCompilerPy\mlc_win64.py
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\package-release.ps1 -Compiler ..\MiniLangCompilerPy\mlc_win64.py
 ```
 
 The script writes `dist/MiniGui-<version>.zip` and a matching `.sha256` file.
@@ -1184,9 +1183,8 @@ runs a self-hosted build and runtime smoke test.
 
 ## Compiler Requirements
 
-MiniGui requires the current MiniLang Compiler 1.2.5 checkout (including the
-native C-string return fix for Linux) and is tested with both the
-Python and self-hosted compilers. It uses current language/runtime features such
+MiniGui 0.2.0 was built with MiniLang CompilerPy 1.3.25 and its matching
+standard library. It uses language and runtime features such
 as `const`, explicit `function inline` helpers, exact typed FFI declarations,
 `copyArray`-backed growable lists, and the standard-library `StringBuilder`.
 
