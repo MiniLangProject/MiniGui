@@ -1712,6 +1712,99 @@ function findFunctionArity(text, name)
   return len(str.split(raw, ","))
 end function
 
+/// Splits Modern code-behind into tokens for signature validation.
+function modernHandlerTokens(text)
+  tokens = list.List.new()
+  pos = 0
+  size = len(text)
+  while pos < size
+    ch = charAt(text, pos)
+    nextChar = charAt(text, pos + 1)
+    if isWs(ch) then
+      pos = pos + 1
+    else if ch == "/" and nextChar == "/" then
+      while pos < size and charAt(text, pos) != "\n"
+        pos = pos + 1
+      end while
+    else if ch == "/" and nextChar == "*" then
+      stop = str.indexOf(text, "*/", pos + 2)
+      if stop < 0 then break end if
+      pos = stop + 2
+    else if ch == "\"" then
+      // Keep a placeholder so string-valued default parameters still count.
+      tokens.add("\"")
+      pos = pos + 1
+      while pos < size
+        ch = charAt(text, pos)
+        pos = pos + 1
+        if ch == "\"" then break end if
+        if ch == "\\" then pos = pos + 1 end if
+      end while
+    else if isIdentStart(ch) or (ch == "@" and isIdentStart(nextChar)) then
+      if ch == "@" then pos = pos + 1 end if
+      start = pos
+      pos = pos + 1
+      while pos < size and isIdentChar(charAt(text, pos))
+        pos = pos + 1
+      end while
+      tokens.add(str.substr(text, start, pos - start))
+    else
+      tokens.add(ch)
+      pos = pos + 1
+    end if
+  end while
+  return tokens.toArray()
+end function
+
+/// Counts parameters of a top-level Modern handler with a function body.
+function findModernHandlerArity(tokens, name)
+  pos = 0
+  braces = 0
+  size = len(tokens)
+  while pos < size
+    token = tokens[pos]
+    if token == "{" then
+      braces = braces + 1
+    else if token == "}" then
+      braces = braces - 1
+    else if braces == 0 and token == name and pos > 0 and pos + 1 < size then
+      previous = tokens[pos - 1]
+      followsType = isIdentStart(charAt(previous, 0)) or previous == "?" or previous == ">"
+      if followsType and tokens[pos + 1] == "(" then
+        signature = modernHandlerSignature(tokens, pos + 2)
+        if signature >= 0 then return signature end if
+      end if
+    end if
+    pos = pos + 1
+  end while
+  return -1
+end function
+
+/// Reads a parameter list, ignoring commas inside default expressions.
+function modernHandlerSignature(tokens, pos)
+  depth = 0
+  commas = 0
+  first = pos
+  size = len(tokens)
+  while pos < size
+    token = tokens[pos]
+    if depth == 0 and token == ")" then
+      if pos + 1 >= size or tokens[pos + 1] != "{" then return -1 end if
+      if first == pos then return 0 end if
+      return commas + 1
+    end if
+    if token == "(" or token == "[" or token == "{" then
+      depth = depth + 1
+    else if token == ")" or token == "]" or token == "}" then
+      depth = depth - 1
+    else if token == "," and depth == 0 then
+      commas = commas + 1
+    end if
+    pos = pos + 1
+  end while
+  return -1
+end function
+
 /// Resolves the handler module and verifies the signature of each bound event.
 function validateCodeBehind(result, path, cb, required)
   if cb == "" then
@@ -1731,11 +1824,17 @@ function validateCodeBehind(result, path, cb, required)
     addError(result, path, "Code-behind file not readable: " + cbFull)
     return
   end if
+  modern = str.endsWith(str.toLowerAscii(cbFull), ".ml2")
+  tokens = []
+  if modern and len(result.events) > 0 then tokens = modernHandlerTokens(txt) end if
   for each ev in result.events
     if identOk(ev.handler) == false then
       addError(result, ev.path, "Invalid event handler name '" + ev.handler + "'. Use a non-reserved MiniLang identifier.")
     else
-      arity = findFunctionArity(txt, ev.handler)
+      arity = -1
+      if modern then arity = findModernHandlerArity(tokens, ev.handler)
+      else arity = findFunctionArity(txt, ev.handler)
+      end if
       if arity < 0 then addError(result, ev.path, "Event handler '" + ev.handler + "' was assigned to " + ev.controlType + " '" + ev.id + "', but no function was found in " + cbFull + ".")
       else if arity != 2 then addError(result, ev.path, "Event handler '" + ev.handler + "' must accept exactly 2 parameters: ui and event.")
       end if

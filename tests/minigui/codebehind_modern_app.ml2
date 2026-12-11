@@ -1,0 +1,14 @@
+package reusable_control_modern_app;
+
+import "counter.gui.ml" as CounterView;
+import "codebehind_modern_counter.ml2" as CounterHandlers;
+
+dynamic onLoad(dynamic ui, dynamic event)
+{
+    return CounterView.create(ui.app, ui.componentHost, "codeCounter", 0, 0);
+}
+
+int onCount(dynamic ui, dynamic event)
+{
+    return CounterHandlers.onCount(ui, event);
+}

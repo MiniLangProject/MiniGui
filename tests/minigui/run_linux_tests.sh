@@ -26,6 +26,12 @@ cp tests/minigui/component_factory_smoke.ml "$out/"
 compile "$out/reusable-control.gui.ml" "$out/reusable-control" --target linux-x64 -I . -I ../MiniLangCompilerPy
 compile "$out/component_factory_smoke.ml" "$out/component-factory-smoke" --target linux-x64 -I . -I ../MiniLangCompilerPy
 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/component-factory-smoke"
+cp tests/minigui/codebehind_modern_{app,counter}.ml2 "$out/"
+"$out/minigui" generate "$out/counter.mson" --component Counter --code-behind codebehind_modern_counter.ml2 --output "$out/counter.gui.ml"
+"$out/minigui" generate "$out/app.mson" --code-behind codebehind_modern_app.ml2 --output "$out/reusable-control-modern.gui.ml"
+compile "$out/reusable-control-modern.gui.ml" "$out/reusable-control-modern" --target linux-x64 -I . -I ../MiniLangCompilerPy
+compile "$out/component_factory_smoke.ml" "$out/component-factory-smoke-modern" --target linux-x64 -I . -I ../MiniLangCompilerPy
+GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/component-factory-smoke-modern"
 for example in hello-gui customer-form control-gallery advanced-controls; do
   "$out/minigui" build "examples/$example/app.mson" --target linux-x64 \
     --compiler "$compiler" --library-dir . --output "$out/$example"

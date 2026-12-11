@@ -1141,8 +1141,8 @@ returned control can be stored in a component's `presentation` member and
 used with the normal MiniGui control API. Validate the component definition with `minigui validate counter.mson --component Counter`.
 
 For factory events, set `codeBehind` on the component or its MSON document.
-Handlers take `(ui, event)`, where `ui` exposes the app and that instance's
-named controls. For declarative use inside another application, its
+Use a Classic `.ml` or Modern `.ml2` code-behind file. Handlers take
+`(ui, event)`, where `ui` exposes the app and that instance's named controls. For declarative use inside another application, its
 code-behind supplies the handlers, as with other MSON controls.
 
 The [reusable control example](examples/reusable-control/) uses one definition
