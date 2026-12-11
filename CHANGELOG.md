@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 - 2026-12-11
+
+- Fix Windows bootstrap environment ordering by comparing ASCII-folded UTF-8 bytes.
+
 ## 0.2.1 - 2026-12-11
 
 - Accept Modern MiniLang (.ml2) event handlers in MSON applications and
