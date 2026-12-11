@@ -27,6 +27,7 @@ extern bool GetClientRect(ptr window, bytes rectangle) from "user32.dll";
 extern bool AdjustWindowRectEx(bytes rectangle, u32 style, bool hasMenu, u32 extendedStyle) from "user32.dll";
 extern bool PeekMessageW(bytes message, ptr window, u32 minimum, u32 maximum, u32 remove) from "user32.dll";
 extern bool TranslateMessage(bytes message) from "user32.dll";
+extern bool IsDialogMessageW(ptr window, bytes message) from "user32.dll";
 extern i64 DispatchMessageW(bytes message) from "user32.dll";
 extern bool ValidateRect(ptr window, ptr rectangle) from "user32.dll";
 extern i32 FillRect(ptr dc, bytes rectangle, ptr brush) from "user32.dll";
@@ -61,6 +62,10 @@ extern bool StretchBlt(ptr destination, i32 x, i32 y, i32 width, i32 height, ptr
 extern ptr SetCapture(ptr handle) from "user32.dll";
 extern bool ReleaseCapture() from "user32.dll";
 extern bool SetProcessDPIAware() from "user32.dll";
+extern i32 GetDeviceCaps(ptr dc, i32 index) from "gdi32.dll";
+extern bool GetTextExtentPoint32W(ptr dc, wstr text, i32 length, bytes size) from "gdi32.dll";
+extern bool SetWindowPos(ptr hwnd, ptr after, i32 x, i32 y, i32 width, i32 height, u32 flags) from "user32.dll";
+extern void RtlMoveMemory(bytes output, ptr address, u64 size) from "kernel32.dll";
 
 
 // Single GUI thread/window for this first desktop backend. Native callbacks
@@ -71,6 +76,7 @@ string startupLogPath = "";
 bool startupLogStarted = false;
 bool closePending = false;
 bool redrawPending = false;
+int pendingDpi = 0;
 int pumpCalls = 0;
 int pumpMessages = 0;
 int pumpMouseMoves = 0;
@@ -85,7 +91,7 @@ bool firstPointerSeen = false;
 
 dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic lparam)
 {
-    global closePending, redrawPending;
+    global closePending, redrawPending, pendingDpi;
     if (message == 0x0010) { closePending = true; return 0; }
     if (message == 0x000F)
     {
@@ -94,6 +100,16 @@ dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic
         return 0;
     }
     if (message == 0x0014) { return 1; }
+    if (message == 0x02E0)
+    {
+        pendingDpi = wparam & 65535;
+        dynamic rectangle = bytes(16, 0);
+        RtlMoveMemory(rectangle, lparam, 16);
+        int x = signed32(rectangle, 0);
+        int y = signed32(rectangle, 4);
+        SetWindowPos(handle, null, x, y, signed32(rectangle, 8) - x, signed32(rectangle, 12) - y, 0x14);
+        return 0;
+    }
     return gui.Application.windowProc(handle, message, wparam, lparam);
 }
 
@@ -116,6 +132,7 @@ struct Window
     int clipDepth;
     int pendingHighSurrogate;
     bool firstPresent;
+    int dpi;
 }
 
 int signed32(dynamic buffer, int offset)
@@ -165,7 +182,7 @@ dynamic updateSize(dynamic window)
 
 dynamic open(string title, int width, int height)
 {
-    global activeWindow, currentApplication, closePending, redrawPending;
+    global activeWindow, currentApplication, closePending, redrawPending, pendingDpi;
     if (activeWindow != 0) { return error(7108, "Desktop backend already has an open window"); }
     if (width < 100 || height < 100 || width > 16384 || height > 16384)
     {
@@ -183,7 +200,7 @@ dynamic open(string title, int width, int height)
     int outerWidth = signed32(area, 8) - signed32(area, 0);
     int outerHeight = signed32(area, 12) - signed32(area, 4);
     traceStartup("MiniGui: creating top-level window");
-    dynamic nativeWindow = gui.Window.create(application, "native-surface", title, outerWidth, outerHeight);
+    dynamic nativeWindow = gui.Window.create(application, "native-surface", title, outerWidth, outerHeight, true);
     dynamic handle = nativeWindow.handle;
     if (handle == 0) { return error(7104, "MiniGui could not create the desktop window (Win32 " + str(gui.GetLastError()) + ")"); }
     traceStartup("MiniGui: allocating drawing surface");
@@ -206,8 +223,11 @@ dynamic open(string title, int width, int height)
     dynamic oldBitmap = SelectObject(memoryDc, bitmapHandle);
     dynamic oldFont = SelectObject(memoryDc, GetStockObject(17));
     SetBkMode(memoryDc, 1);
+    int dpi = GetDeviceCaps(dc, 88);
+    if (dpi < 1) { dpi = 96; }
     dynamic window = Window(handle, memoryDc, dc, bitmapHandle, oldBitmap, oldFont,
-        width, height, false, 0, application, nativeWindow, [], [], 0, 0, true);
+        width, height, false, 0, application, nativeWindow, [], [], 0, 0, true, dpi);
+    pendingDpi = 0;
     activeWindow = handle;
     closePending = false;
     redrawPending = true;
@@ -268,9 +288,16 @@ dynamic close(dynamic window)
 
 dynamic pollOnce(dynamic window)
 {
-    global closePending, redrawPending;
+    global closePending, redrawPending, pendingDpi;
     if (window.closed || !IsWindow(window.handle)) { return types.event("close"); }
     if (closePending) { closePending = false; return types.event("close"); }
+    if (pendingDpi > 0)
+    {
+        window.dpi = pendingDpi;
+        pendingDpi = 0;
+        updateSize(window);
+        return types.event("dpiChanged", "", window.dpi, 0, 0, window.width, window.height);
+    }
     if (redrawPending) { redrawPending = false; return types.event("redraw"); }
     int previousWidth = window.width;
     int previousHeight = window.height;
@@ -285,7 +312,19 @@ dynamic pollOnce(dynamic window)
     recordNativeMessage(kind);
     int wparam = bin.readU32LE(ev, 16);
     int lparam = bin.readU32LE(ev, 24);
-    if (kind == 0x0010 || kind == 0x0012) { return types.event("close"); }
+    if (kind == 0x0012) { return types.event("close"); }
+    int target = bin.readU32LE(ev, 0) | (bin.readU32LE(ev, 4) << 32);
+    if (target != window.handle)
+    {
+        // A native child owns its keys. Reserve Tab for control navigation
+        // inside the host when Win32 can handle it.
+        if (kind == 0x0100 && bin.readU32LE(ev, 16) == 9 && IsDialogMessageW(window.handle, ev))
+        { return types.event("dispatched"); }
+        TranslateMessage(ev);
+        DispatchMessageW(ev);
+        return types.event("dispatched");
+    }
+    if (kind == 0x0010) { return types.event("close"); }
     if (kind == 0x000F)
     {
         ValidateRect(window.handle, null);
@@ -462,6 +501,16 @@ dynamic textFont(dynamic window, int x, int y, string label, int color, int size
     dynamic ok = TextOutW(window.dc, x, y, label, utf16Length(label));
     SelectObject(window.dc, old);
     return ok;
+}
+
+int measureText(dynamic window, string label, int size, bool bold)
+{
+    dynamic oldFont = SelectObject(window.dc, fontFor(window, size, bold));
+    dynamic extent = bytes(8, 0);
+    bool measured = GetTextExtentPoint32W(window.dc, label, utf16Length(label), extent);
+    if (oldFont != 0) { SelectObject(window.dc, oldFont); }
+    if (!measured) { return 0; }
+    return signed32(extent, 0);
 }
 
 dynamic clip(dynamic window, int x, int y, int width, int height)

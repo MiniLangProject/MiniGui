@@ -2,6 +2,7 @@
 // Owner-drawn MiniGui surface with a deterministic offscreen recording target.
 package MiniGuiLib.surface;
 import "recording.ml2" as recording;
+import "dispatcher.ml2" as dispatcher;
 #if TARGET_OS == "windows"
 import "surface_windows.ml2" as backend;
 #endif
@@ -49,6 +50,13 @@ dynamic poll(dynamic window)
 #else
     return error(7101, "Native desktop events require the Windows MiniGui backend");
 #endif
+}
+
+// Use this in place of poll when a workspace has background UI producers.
+dynamic pollWithDispatcher(dynamic window, dynamic queue, int budget = 32)
+{
+    dispatcher.drain(queue, budget);
+    return poll(window);
 }
 
 dynamic getClipboardText(dynamic window)
@@ -109,6 +117,24 @@ dynamic textFont(dynamic window, int x, int y, string label, int color, int size
 #else
     return false;
 #endif
+}
+
+// Dimensions on the native surface are physical pixels. Recording uses 96 DPI.
+int dpi(dynamic window)
+{
+#if TARGET_OS == "windows"
+    if (!recordingActive) { return window.dpi; }
+#endif
+    return 96;
+}
+
+int measureText(dynamic window, string label, int size, bool bold = false)
+{
+#if TARGET_OS == "windows"
+    if (!recordingActive) { return backend.measureText(window, label, size, bold); }
+#endif
+    // SVG recordings do not have a native font engine.
+    return len(label) * size div 2;
 }
 
 dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)

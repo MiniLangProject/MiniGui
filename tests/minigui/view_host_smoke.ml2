@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.minigui as gui;
+import MiniGuiLib.docking as dock;
+import MiniGuiLib.dock_host as dockHost;
+import MiniGuiLib.presentation as presentation;
+import MiniGuiLib.view_host as hosts;
+import "counter.gui.ml" as Counter;
+
+struct Disposed { bool value; }
+
+dynamic markDisposed(dynamic state)
+{
+    state.value = true;
+    return true;
+}
+
+dynamic failedFactory(dynamic app, dynamic panel, string id, int x, int y)
+{
+    gui.Label.create(app, panel, id, "", 0, 0, 10, 10);
+    return error(7908, "test failure");
+}
+
+int main(dynamic args)
+{
+    dynamic app = gui.Application.create();
+    dynamic parent = gui.Window.create(app, "host", "Content lifecycle", 500, 300);
+    dynamic host = hosts.create(app, parent, "content", presentation.Rect(10, 20, 200, 125));
+    dynamic disposed = Disposed(false);
+    dynamic control = hosts.attach(host, Counter.create, disposed, markDisposed);
+    if (control.width != 200 || len(app.controls) != 4) { return 1; }
+    dynamic button = app.controls[3];
+    gui.Window.show(parent);
+    hosts.arrange(host, presentation.Rect(12, 24, 240, 150));
+    if (host.panel.x != 12 || control.width != 240 || button.width < 200) { return 2; }
+#if TARGET_OS == "windows"
+    if (!gui.Events.dispatchClickByHandle(app, button.handle, 0)) { return 3; }
+#else
+    gui.Events._emit(button, "click", false, true);
+#endif
+    if (gui.Control.getText(button) != "1") { return 4; }
+    if (!hosts.detach(host) || !disposed.value || len(app.controls) != 0 || button.handle != 0) { return 5; }
+    if (typeof(try(hosts.attach(host, failedFactory))) != "error" || len(app.controls) != 0) { return 6; }
+    dynamic next = hosts.attach(host, Counter.create);
+    if (next.nativeId == control.nativeId || len(app.controls) != 4) { return 7; }
+    if (!hosts.detach(host) || !hosts.detach(host)) { return 8; }
+    dynamic workspace = dock.Workspace([dock.Pane("counter", "Counter", "right", "docked", null, true)]);
+    dynamic pane = dockHost.create(workspace, "counter", host, Counter.create);
+    dockHost.show(pane, presentation.Rect(12, 24, 240, 150));
+    if (pane.mounted != host || len(app.controls) != 4) { return 9; }
+    dock.move(workspace, "counter", "right", "floating", presentation.Rect(150, 100, 240, 150));
+    dockHost.show(pane, presentation.Rect(12, 24, 240, 150));
+    if (pane.mounted != pane.floating || len(app.controls) != 4 || len(app.windows) != 2) { return 10; }
+    dock.move(workspace, "counter", "left", "autoHide");
+    dockHost.show(pane, presentation.Rect(4, 8, 200, 125));
+    if (pane.mounted != host || host.panel.x != 4 || len(app.controls) != 4) { return 11; }
+    dockHost.detach(pane);
+    if (len(app.controls) != 0) { return 12; }
+    gui.Window.close(parent);
+    gui.Application.dispose(app);
+    print("MiniGui content host passed");
+    return 0;
+}

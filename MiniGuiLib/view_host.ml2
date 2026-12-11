@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.view_host;
+import "minigui.ml" as gui;
+
+struct ContentHost
+{
+    dynamic app;
+    dynamic parent;
+    string id;
+    dynamic panel;
+    dynamic content;
+    dynamic context;
+    dynamic onDetach;
+    dynamic bounds;
+    bool changing;
+}
+
+// A surface window exposes its MiniGui application and native parent.
+dynamic create(dynamic app, dynamic parent, string id, dynamic bounds)
+{
+    return ContentHost(app, parent, id, null, null, null, null, bounds, false);
+}
+
+dynamic fromSurface(dynamic window, string id, dynamic bounds)
+{
+#if TARGET_OS == "windows"
+    if (window.closed) { return error(7182, "Surface has already closed"); }
+    return create(window.application, window.nativeWindow, id, bounds);
+#else
+    return error(7182, "This surface backend does not host native child controls");
+#endif
+}
+
+bool visible(dynamic host, bool value)
+{
+    if (host.panel == null) { return false; }
+    gui.Control.setVisible(host.panel, value);
+    return true;
+}
+
+dynamic arrange(dynamic host, dynamic bounds)
+{
+    host.bounds = bounds;
+    if (host.panel == null) { return true; }
+    gui.Control.setBounds(host.panel, bounds.x, bounds.y, bounds.width, bounds.height);
+    gui.Control.setBounds(host.content, 0, 0, bounds.width, bounds.height);
+    return gui.Control.reflowChildren(host.app, host.content);
+}
+
+bool detach(dynamic host)
+{
+    if (host.changing) { return false; }
+    if (host.panel == null) { return true; }
+    host.changing = true;
+    defer finishChange(host);
+    dynamic panel = host.panel;
+    dynamic callback = host.onDetach;
+    dynamic context = host.context;
+    host.panel = null;
+    host.content = null;
+    host.onDetach = null;
+    host.context = null;
+    if (callback != null) { try(callback(context)); }
+    return gui.Control.destroyTree(host.app, panel);
+}
+
+bool finishChange(dynamic host)
+{
+    host.changing = false;
+    return true;
+}
+
+// The factory follows the MSON-generated create(app, parent, id, x, y) contract.
+dynamic attach(dynamic host, dynamic factory, dynamic context = null, dynamic onDetach = null)
+{
+    if (host.changing) { return error(7182, "A content host cannot be changed from its lifecycle callback"); }
+    if (!detach(host)) { return error(7182, "Failed to detach the previous presentation"); }
+    host.changing = true;
+    defer finishChange(host);
+    dynamic b = host.bounds;
+    dynamic panel = gui.Panel.create(host.app, host.parent, host.id, "", b.x, b.y, b.width, b.height);
+    if (panel.handle == 0) { gui.Control.destroyTree(host.app, panel); return error(7182, "Could not create native content panel"); }
+    dynamic content = try(factory(host.app, panel, host.id + "_content", 0, 0));
+    if (content == null || typeof(content) == "error")
+    {
+        gui.Control.destroyTree(host.app, panel);
+        if (typeof(content) == "error") { return content; }
+        return error(7182, "Presentation factory did not return a control");
+    }
+    if (content.parent != panel)
+    {
+        gui.Control.destroyTree(host.app, panel);
+        return error(7182, "Presentation factory must create its root in the host panel");
+    }
+    gui.Control.setLayout(content, "fill", "left,top", 0, 0, -1, -1);
+    host.panel = panel;
+    host.content = content;
+    host.context = context;
+    host.onDetach = onDetach;
+    arrange(host, b);
+    return content;
+}

@@ -1,6 +1,9 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 import "../../MiniGuiLib/surface.ml2" as surface;
 import "../../MiniGuiLib/recording.ml2" as recorder;
+import MiniGuiLib.annotations as annotations;
+import MiniGuiLib.presentation as presentation;
+import MiniGuiLib.workspace_visuals as visuals;
 import std.fs as fs;
 import std.string as strings;
 
@@ -32,6 +35,9 @@ int main(dynamic args)
     surface.ellipse(window, 30, 40, 5, 7, 0x00FF00);
     surface.line(window, 0, 0, 30, 40, 0x000000);
     surface.polygon(window, [[1,2],[5,2],[3,6]], 0x123456);
+    dynamic note = annotations.Annotation(presentation.Rect(12, 12, 100, 40),
+        [annotations.TextLine([annotations.TextRun("Annotated", 0x112233, 13, true)], 17)], 0xE0E0E0, 3);
+    expect(annotations.draw(window, visuals.Viewport(0, 0, 100), note), "render formatted annotation");
     expect(surface.present(window), "recording present does not invoke native window");
     surface.finishRecording(window, args[0]);
     expect(!surface.isRecording(), "finish restores native mode");
@@ -44,6 +50,7 @@ int main(dynamic args)
     expect(strings.contains(output, "</g>\n</svg>"), "clip groups close before SVG root");
     expect(strings.contains(output, "<polygon") && strings.contains(output, "<ellipse"), "shape primitives recorded");
     expect(strings.contains(output, "operating-system window chrome and native event delivery are not recorded"), "recording limits embedded");
+    expect(strings.contains(output, "Annotated") && strings.contains(output, "#112233"), "formatted annotation is recorded");
     expect(recorder.color(0x00000F) == "#00000f", "RGB leading zeros preserved");
     print("MiniGui recording checks: " + str(checks));
     return 0;

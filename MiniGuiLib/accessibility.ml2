@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.accessibility;
+
+struct Element
+{
+    string id;
+    string role;
+    string name;
+    string description;
+    dynamic bounds;
+    bool enabled;
+    bool focusable;
+    dynamic invoke;
+    dynamic context;
+    dynamic children;
+}
+
+dynamic find(dynamic root, string id, bool requireEnabled = false)
+{
+    if (root == null || (requireEnabled && !root.enabled)) { return null; }
+    if (root.id == id) { return root; }
+    foreach (child in root.children)
+    {
+        dynamic result = find(child, id, requireEnabled);
+        if (result != null) { return result; }
+    }
+    return null;
+}
+
+dynamic focusOrder(dynamic root)
+{
+    if (root == null || !root.enabled) { return []; }
+    dynamic items = [];
+    if (root.focusable) { items = [root]; }
+    foreach (child in root.children) { items = items + focusOrder(child); }
+    return items;
+}
+
+dynamic nextFocus(dynamic root, string current, bool reverse = false)
+{
+    dynamic items = focusOrder(root);
+    int size = len(items);
+    if (size == 0) { return null; }
+    for (int i = 0; i < size; i++)
+    {
+        if (items[i].id != current) { continue; }
+        if (reverse) { return items[(i + size - 1) % size]; }
+        return items[(i + 1) % size];
+    }
+    if (reverse) { return items[size - 1]; }
+    return items[0];
+}
+
+dynamic invoke(dynamic root, string id)
+{
+    dynamic item = find(root, id, true);
+    if (item == null || !item.enabled || item.invoke == null) { return false; }
+    item.invoke(item.context);
+    return true;
+}

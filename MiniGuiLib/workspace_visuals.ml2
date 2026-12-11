@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.workspace_visuals;
+import "presentation.ml2" as geometry;
+import "surface.ml2" as surface;
+
+struct Viewport { int x; int y; int percent; }
+struct Visual { string id; dynamic bounds; bool hitVisible; }
+struct Adorner { string id; dynamic bounds; int fill; int stroke; bool hitVisible; }
+
+dynamic toScreen(dynamic view, dynamic bounds)
+{
+    int zoom = geometry.clamp(view.percent, 1, 10000);
+    int x = bounds.x * zoom div 100;
+    int y = bounds.y * zoom div 100;
+    return geometry.Rect(view.x + x, view.y + y,
+        (bounds.x + bounds.width) * zoom div 100 - x,
+        (bounds.y + bounds.height) * zoom div 100 - y);
+}
+
+dynamic fromScreen(dynamic view, int x, int y)
+{
+    int zoom = geometry.clamp(view.percent, 1, 10000);
+    return [(x - view.x) * 100 div zoom, (y - view.y) * 100 div zoom];
+}
+
+// Both collections are in paint order. Non-interactive overlays pass through.
+dynamic hit(dynamic view, dynamic visuals, dynamic adorners, int x, int y)
+{
+    int index = len(adorners) - 1;
+    while (index >= 0)
+    {
+        dynamic item = adorners[index];
+        if (item.hitVisible && geometry.contains(toScreen(view, item.bounds), x, y)) { return item; }
+        index -= 1;
+    }
+    index = len(visuals) - 1;
+    while (index >= 0)
+    {
+        dynamic item = visuals[index];
+        if (item.hitVisible && geometry.contains(toScreen(view, item.bounds), x, y)) { return item; }
+        index -= 1;
+    }
+    return null;
+}
+
+dynamic drawAdorners(dynamic window, dynamic view, dynamic adorners)
+{
+    foreach (item in adorners)
+    {
+        dynamic bounds = toScreen(view, item.bounds);
+        if (bounds.width < 1 || bounds.height < 1) { continue; }
+        if (item.fill >= 0) { surface.rect(window, bounds.x, bounds.y, bounds.width, bounds.height, item.fill); }
+        if (item.stroke < 0) { continue; }
+        int right = bounds.x + bounds.width - 1;
+        int bottom = bounds.y + bounds.height - 1;
+        surface.line(window, bounds.x, bounds.y, right, bounds.y, item.stroke);
+        surface.line(window, right, bounds.y, right, bottom, item.stroke);
+        surface.line(window, right, bottom, bounds.x, bottom, item.stroke);
+        surface.line(window, bounds.x, bottom, bounds.x, bounds.y, item.stroke);
+    }
+    return true;
+}

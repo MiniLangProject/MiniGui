@@ -21,6 +21,36 @@ limitations under the License.
 package MiniGuiLib.minigui
 import std.string_builder as sb
 import std.string as str
+import std.array as arrays
+
+/// Tests the logical parent chain, including tab pages backed by sibling HWNDs.
+/// @internal
+function _insideControlTree(control, root)
+  while control is void == false
+    if control == root then return true end if
+    control = control.parent
+  end while
+  return false
+end function
+
+/// Retains subscriptions outside a removed control tree.
+/// @internal
+function _withoutControlBindings(bindings, root)
+  kept = []
+  for each binding in bindings
+    if _insideControlTree(binding.control, root) == false then kept = kept + [binding] end if
+  end for
+  return kept
+end function
+
+/// Checks that a control belongs to this application before modifying it.
+/// @internal
+function _ownsControl(app, control)
+  for each item in app.controls
+    if item == control then return true end if
+  end for
+  return false
+end function
 
 #if TARGET_OS == "windows"
 
@@ -82,6 +112,7 @@ extern function UpdateWindow(hwnd as ptr) from "user32.dll" returns bool
 /// @param hwnd hwnd value consumed by this operation.
 /// @returns Native bool result produced by the call.
 extern function DestroyWindow(hwnd as ptr) from "user32.dll" returns bool
+extern function DestroyMenu(menu as ptr) from "user32.dll" returns bool
 /// Invokes the native IsWindow entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
 /// @returns Native bool result produced by the call.
@@ -332,6 +363,7 @@ const WM_SIZE = 5
 /// Defines the wm timer constant used by the minigui module.
 const WM_TIMER = 275
 /// Defines the wm destroy constant used by the minigui module.
+const WS_EX_CONTROLPARENT = 0x00010000
 const WM_DESTROY = 2
 /// Defines the wm close constant used by the minigui module.
 const WM_CLOSE = 16
@@ -903,6 +935,66 @@ function _releaseRuntimeResources()
   _layoutMaxWidths = []
   _layoutMaxHeights = []
   _resizeInitializedWindows = []
+end function
+
+/// Drops native metadata allocated for a destroyed child window.
+/// @internal
+function _forgetChildHandle(handle)
+  global _dragSplitter
+  if _dragSplitter is void == false and _dragSplitter.handle == handle then _dragSplitter = void end if
+  index = -1
+  global _subclassHandles
+  global _subclassOldProcs
+  index = arrays.indexOf(_subclassHandles, handle, 0)
+  if index >= 0 then
+    _subclassHandles = _removeMetadataAt(_subclassHandles, index)
+    _subclassOldProcs = _removeMetadataAt(_subclassOldProcs, index)
+  end if
+  global _tooltipControlHandles
+  global _tooltipHandles
+  global _tooltipTextBytes
+  index = arrays.indexOf(_tooltipControlHandles, handle, 0)
+  if index >= 0 then
+    if _tooltipHandles[index] != 0 and IsWindow(_tooltipHandles[index]) then DestroyWindow(_tooltipHandles[index]) end if
+    _tooltipControlHandles = _removeMetadataAt(_tooltipControlHandles, index)
+    _tooltipHandles = _removeMetadataAt(_tooltipHandles, index)
+    _tooltipTextBytes = _removeMetadataAt(_tooltipTextBytes, index)
+  end if
+  global _styleHandles
+  global _styleForegrounds
+  global _styleBackgrounds
+  global _styleBrushes
+  index = arrays.indexOf(_styleHandles, handle, 0)
+  if index >= 0 then
+    if _styleBrushes[index] != 0 then DeleteObject(_styleBrushes[index]) end if
+    _styleHandles = _removeMetadataAt(_styleHandles, index)
+    _styleForegrounds = _removeMetadataAt(_styleForegrounds, index)
+    _styleBackgrounds = _removeMetadataAt(_styleBackgrounds, index)
+    _styleBrushes = _removeMetadataAt(_styleBrushes, index)
+  end if
+  global _layoutHandles
+  global _layoutResizeModes
+  global _layoutAnchors
+  global _layoutMinWidths
+  global _layoutMinHeights
+  global _layoutMaxWidths
+  global _layoutMaxHeights
+  index = arrays.indexOf(_layoutHandles, handle, 0)
+  if index >= 0 then
+    _layoutHandles = _removeMetadataAt(_layoutHandles, index)
+    _layoutResizeModes = _removeMetadataAt(_layoutResizeModes, index)
+    _layoutAnchors = _removeMetadataAt(_layoutAnchors, index)
+    _layoutMinWidths = _removeMetadataAt(_layoutMinWidths, index)
+    _layoutMinHeights = _removeMetadataAt(_layoutMinHeights, index)
+    _layoutMaxWidths = _removeMetadataAt(_layoutMaxWidths, index)
+    _layoutMaxHeights = _removeMetadataAt(_layoutMaxHeights, index)
+  end if
+end function
+
+/// Returns an array with one metadata entry removed.
+/// @internal
+function _removeMetadataAt(values, index)
+  return arrays.slice(values, 0, index) + arrays.slice(values, index + 1, len(values) - index - 1)
 end function
 
 /// Writes u32 le for the minigui workflow.
@@ -1715,7 +1807,7 @@ struct Application
       if len(app.controls) > 0 then
         for baseIdx = 0 to len(app.controls) - 1
           baseControl = app.controls[baseIdx]
-          if baseControl is void == false then
+          if baseControl is void == false and _insideControlTree(baseControl, window) then
             baseControl.baseX = baseControl.x
             baseControl.baseY = baseControl.y
             baseControl.baseWidth = baseControl.width
@@ -1738,7 +1830,7 @@ struct Application
     if len(app.controls) > 0 then
       for i = 0 to len(app.controls) - 1
         c = app.controls[i]
-        if c is void == false then
+        if c is void == false and _insideControlTree(c, window) then
           parentWidth = clientWidth
           parentHeight = clientHeight
           if c.parent is void == false then
@@ -1761,7 +1853,7 @@ struct Application
       end for
       for j = 0 to len(app.controls) - 1
         rc = app.controls[j]
-        if rc is void == false then
+        if rc is void == false and _insideControlTree(rc, window) then
           if rc.kind == "TabControl" then Control.updateTabPages(app, rc) end if
           if rc.kind == "ScrollViewer" then Control.updateScrollViewer(app, rc) end if
         end if
@@ -1909,15 +2001,17 @@ struct Window
   /// @param title Human-readable title presented to the user.
   /// @param width Width in the coordinate or storage units used by the caller.
   /// @param height Height in the coordinate or storage units used by the caller.
-  static function create(app, id, title, width, height)
+  static function create(app, id, title, width, height, clipChildren = false)
     if width <= 0 then width = 640 end if
     if height <= 0 then height = 400 end if
     useRegistered = _registerWindowClass()
     className = "MiniGuiWindow"
     if useRegistered == false then className = "#32770" end if
-    hwnd = CreateWindowExW(0, className, title, WS_OVERLAPPEDWINDOW, 100, 100, width, height, void, void, void, void)
+    style = WS_OVERLAPPEDWINDOW
+    if clipChildren then style = style | WS_CLIPCHILDREN end if
+    hwnd = CreateWindowExW(0, className, title, style, 100, 100, width, height, void, void, void, void)
     if hwnd == 0 and useRegistered then
-      hwnd = CreateWindowExW(0, "#32770", title, WS_OVERLAPPEDWINDOW, 100, 100, width, height, void, void, void, void)
+      hwnd = CreateWindowExW(0, "#32770", title, style, 100, 100, width, height, void, void, void, void)
       useRegistered = false
     end if
     if hwnd != 0 then SetWindowLongPtrW(hwnd, GWLP_USERDATA, nativeRawValue(app)) end if
@@ -2893,7 +2987,7 @@ struct Panel
   static function create(app, parent, id, text, x, y, width, height)
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
-    hwnd = CreateWindowExW(0, "STATIC", text, WS_CHILD | WS_VISIBLE, x, y, width, height, parent.handle, nid, void, void)
+    hwnd = CreateWindowExW(WS_EX_CONTROLPARENT, "STATIC", text, WS_CHILD | WS_VISIBLE, x, y, width, height, parent.handle, nid, void, void)
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "Panel", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
     return Application.addControl(app, c)
@@ -3488,6 +3582,66 @@ end struct
 
 /// Represents the control data used by the minigui module.
 struct Control
+  /// Destroys a child control subtree and removes its event bindings.
+  static function destroyTree(app, root)
+    if root is void or _ownsControl(app, root) == false then return false end if
+    removed = []
+    kept = []
+    for each control in app.controls
+      if _insideControlTree(control, root) then removed = removed + [control]
+      else kept = kept + [control]
+      end if
+    end for
+    app.controls = kept
+    app.clickBindings = _withoutControlBindings(app.clickBindings, root)
+    app.textBindings = _withoutControlBindings(app.textBindings, root)
+    app.selectionBindings = _withoutControlBindings(app.selectionBindings, root)
+    app.scrollBindings = _withoutControlBindings(app.scrollBindings, root)
+    app.loadBindings = _withoutControlBindings(app.loadBindings, root)
+    app.closeBindings = _withoutControlBindings(app.closeBindings, root)
+    app.resizeBindings = _withoutControlBindings(app.resizeBindings, root)
+    app.focusBindings = _withoutControlBindings(app.focusBindings, root)
+    app.blurBindings = _withoutControlBindings(app.blurBindings, root)
+    for i = len(removed) - 1 to 0
+      control = removed[i]
+      handle = control.handle
+      if control.kind == "ContextMenu" then
+        if handle != 0 then DestroyMenu(handle) end if
+      else
+        if control.kind == "SpinBox" and control.baseClientHeight != 0 then DestroyWindow(control.baseClientHeight) end if
+        if handle != 0 and IsWindow(handle) then DestroyWindow(handle) end if
+      end if
+      if handle != 0 then _forgetChildHandle(handle) end if
+      control.handle = 0
+      control.parent = void
+    end for
+    return true
+  end function
+
+  /// Reflows native descendants inside a resized content host.
+  static function reflowChildren(app, parent)
+    for each child in app.controls
+      if child.parent is void or child.parent.nativeId != parent.nativeId then continue end if
+      bounds = Control.layoutBounds(child, parent.width, parent.height, child.baseParentWidth, child.baseParentHeight)
+      childWidth = bounds[2]
+      childHeight = bounds[3]
+      if childWidth < 1 then childWidth = 1 end if
+      if childHeight < 1 then childHeight = 1 end if
+      Control.moveCurrent(child, bounds[0], bounds[1], childWidth, childHeight)
+      Control.reflowChildren(app, child)
+    end for
+    if parent.kind == "TabControl" then Control.updateTabPages(app, parent) end if
+    if parent.kind == "ScrollViewer" then Control.updateScrollViewer(app, parent) end if
+    return true
+  end function
+
+  /// Gives the native control keyboard focus.
+  static function focus(control)
+    if control is void or control.handle == 0 then return false end if
+    SetFocus(control.handle)
+    return true
+  end function
+
   /// Updates text maintained by the minigui module.
   /// @param control control value consumed by this operation.
   /// @param text Text consumed by the operation.
@@ -7332,6 +7486,34 @@ end struct
 
 /// Native Control operations.
 struct Control
+  /// Destroys a child control subtree and removes its event bindings.
+  static function destroyTree(app, root)
+    global _linuxBindings
+    global _linuxLayouts
+    if root is void or _ownsControl(app, root) == false then return false end if
+    removed = []
+    kept = []
+    layouts = []
+    _linuxBindings = _withoutControlBindings(_linuxBindings, root)
+    for each layout in _linuxLayouts
+      if _insideControlTree(layout[0], root) == false then layouts = layouts + [layout] end if
+    end for
+    _linuxLayouts = layouts
+    for each control in app.controls
+      if _insideControlTree(control, root) then removed = removed + [control]
+      else kept = kept + [control]
+      end if
+    end for
+    app.controls = kept
+    for i = len(removed) - 1 to 0
+      control = removed[i]
+      if control.handle != 0 then mg_destroy(control.handle) end if
+      control.handle = 0
+      control.parent = void
+    end for
+    return true
+  end function
+
   /// setText for the Control backend implementation.
   /// @param control control supplied by the caller.
   /// @param text text supplied by the caller.
@@ -7588,6 +7770,11 @@ struct Control
     global _linuxLayouts
     _linuxLayouts = _linuxLayouts + [[control, mode, anchor, minWidth, minHeight, maxWidth, maxHeight]]
     return true
+  end function
+
+  /// Reflows native descendants inside a resized content host.
+  static function reflowChildren(app, parent)
+    return Control._resizeChildren(app, parent)
   end function
 
   /// _resizeChildren for the Control backend implementation.

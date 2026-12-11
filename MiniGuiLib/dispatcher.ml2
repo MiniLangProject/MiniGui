@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.dispatcher;
+import std.threading as threading;
+import std.ds.list as lists;
+
+#if TARGET_OS == "windows"
+extern u32 GetCurrentThreadId() from "kernel32.dll";
+#elif TARGET_OS == "minux"
+extern u64 pthread_self() from "libc.so.1";
+#else
+extern u64 pthread_self() from "libc.so.6";
+#endif
+
+struct Dispatcher { dynamic gate; dynamic queue; int limit; dynamic owner; bool stopped; bool draining; }
+struct WorkScope { dynamic dispatcher; bool cancelled; }
+struct WorkItem { dynamic scope; string key; dynamic callback; dynamic state; }
+
+dynamic threadIdentity()
+{
+#if TARGET_OS == "windows"
+    return GetCurrentThreadId();
+#else
+    return pthread_self();
+#endif
+}
+
+dynamic create(int capacity = 256)
+{
+    if (capacity < 1) { return error(7180, "Dispatcher capacity must be positive"); }
+    return Dispatcher(threading.Lock.@new(), lists.List.@new(), capacity, threadIdentity(), false, false);
+}
+
+dynamic scope(dynamic dispatcher) { return WorkScope(dispatcher, false); }
+
+dynamic post(dynamic dispatcher, dynamic callback, dynamic state, dynamic scope = null, string key = "")
+{
+    if (!dispatcher.gate.acquire()) { return false; }
+    defer dispatcher.gate.release();
+    if (dispatcher.stopped || (scope != null && (scope.dispatcher != dispatcher || scope.cancelled))) { return false; }
+    if (key != "")
+    {
+        for (int i = 0; i < dispatcher.queue.len(); i++)
+        {
+            dynamic work = dispatcher.queue.get(i);
+            if (work.scope == scope && work.key == key)
+            {
+                dispatcher.queue.set(i, WorkItem(scope, key, callback, state));
+                return true;
+            }
+        }
+    }
+    if (dispatcher.queue.len() >= dispatcher.limit) { return false; }
+    dispatcher.queue.add(WorkItem(scope, key, callback, state));
+    return true;
+}
+
+bool cancel(dynamic scope)
+{
+    dynamic dispatcher = scope.dispatcher;
+    if (!dispatcher.gate.acquire()) { return false; }
+    defer dispatcher.gate.release();
+    scope.cancelled = true;
+    int index = dispatcher.queue.len() - 1;
+    while (index >= 0)
+    {
+        if (dispatcher.queue.get(index).scope == scope) { dispatcher.queue.removeAt(index); }
+        index -= 1;
+    }
+    return true;
+}
+
+dynamic take(dynamic dispatcher)
+{
+    if (!dispatcher.gate.acquire()) { return null; }
+    defer dispatcher.gate.release();
+    if (dispatcher.queue.len() == 0) { return null; }
+    return dispatcher.queue.removeAt(0);
+}
+
+// Worker threads post only. The GUI thread calls drain before polling input.
+dynamic drain(dynamic dispatcher, int budget = 32)
+{
+    if (threadIdentity() != dispatcher.owner) { return error(7180, "Only the dispatcher owner can drain it"); }
+    if (dispatcher.draining) { return 0; }
+    dispatcher.draining = true;
+    defer finishDrain(dispatcher);
+    int processed = 0;
+    while (processed < budget)
+    {
+        dynamic item = take(dispatcher);
+        if (item == null) { break; }
+        item.callback(item.state);
+        processed += 1;
+    }
+    return processed;
+}
+
+bool finishDrain(dynamic dispatcher)
+{
+    dispatcher.draining = false;
+    return true;
+}
+
+bool stop(dynamic dispatcher)
+{
+    if (!dispatcher.gate.acquire()) { return false; }
+    defer dispatcher.gate.release();
+    dispatcher.stopped = true;
+    dispatcher.queue.clear();
+    return true;
+}
+
+// The owner disposes after all producers have joined.
+bool dispose(dynamic dispatcher)
+{
+    if (threadIdentity() != dispatcher.owner || dispatcher.draining) { return false; }
+    if (!stop(dispatcher)) { return false; }
+    return dispatcher.gate.close();
+}

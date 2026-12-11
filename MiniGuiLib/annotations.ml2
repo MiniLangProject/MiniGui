@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.annotations;
+import "presentation.ml2" as geometry;
+import "surface.ml2" as surface;
+import "workspace_visuals.ml2" as visuals;
+
+struct TextRun { string text; int color; int size; bool bold; }
+struct TextLine { dynamic runs; int height; }
+struct ImageBlock { string path; int width; int height; }
+struct Annotation { dynamic bounds; dynamic blocks; int background; int padding; }
+
+dynamic drawTextLine(dynamic window, dynamic view, dynamic line, int x, int y, dynamic measureText)
+{
+    foreach (run in line.runs)
+    {
+        dynamic origin = visuals.toScreen(view, geometry.Rect(x, y, 0, 0));
+        int size = geometry.clamp(run.size * view.percent div 100, 1, 200);
+        surface.textFont(window, origin.x, origin.y, run.text, run.color, size, run.bold);
+        if (measureText == null)
+        {
+            int pixels = surface.measureText(window, run.text, size, run.bold);
+            x += pixels * 100 div geometry.clamp(view.percent, 1, 10000);
+        }
+        else { x += measureText(run.text, run.size, run.bold); }
+    }
+    return true;
+}
+
+dynamic draw(dynamic window, dynamic view, dynamic annotation, dynamic measureText = null)
+{
+    dynamic screen = visuals.toScreen(view, annotation.bounds);
+    if (screen.width <= 0 || screen.height <= 0) { return false; }
+    surface.clip(window, screen.x, screen.y, screen.width, screen.height);
+    defer surface.resetClip(window);
+    if (annotation.background >= 0)
+    { surface.rect(window, screen.x, screen.y, screen.width, screen.height, annotation.background); }
+    int x = annotation.bounds.x + annotation.padding;
+    int y = annotation.bounds.y + annotation.padding;
+    foreach (block in annotation.blocks)
+    {
+        if (y >= annotation.bounds.y + annotation.bounds.height) { break; }
+        if (block is TextLine) { drawTextLine(window, view, block, x, y, measureText); }
+        else if (block is ImageBlock)
+        {
+            dynamic target = visuals.toScreen(view, geometry.Rect(x, y, block.width, block.height));
+            surface.bitmap(window, target.x, target.y, target.width, target.height, block.path);
+        }
+        y += block.height;
+    }
+    return true;
+}

@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.layout;
+import "presentation.ml2" as geometry;
+
+struct Size { int width; int height; }
+struct Element
+{
+    string kind;
+    dynamic children;
+    dynamic measureContent;
+    dynamic applyBounds;
+    dynamic context;
+    int minWidth;
+    int minHeight;
+    int maxWidth;
+    int maxHeight;
+    int gap;
+    int padding;
+    bool visible;
+    string dock;
+    int row;
+    int column;
+    dynamic rows;
+    dynamic columns;
+    dynamic desired;
+    dynamic bounds;
+}
+
+dynamic element(string kind, dynamic children = [])
+{
+    return Element(kind, children, null, null, null, 0, 0, 1000000, 1000000,
+        0, 0, true, "fill", 0, 0, [], [], Size(0, 0), geometry.Rect(0, 0, 0, 0));
+}
+
+dynamic leaf(dynamic measureContent, dynamic applyBounds, dynamic context)
+{
+    dynamic node = element("leaf");
+    node.measureContent = measureContent;
+    node.applyBounds = applyBounds;
+    node.context = context;
+    return node;
+}
+
+int nonnegative(int value) { return geometry.clamp(value, 0, 1000000); }
+int greater(int a, int b) { if (a > b) { return a; } return b; }
+
+dynamic gridTracks(dynamic node, bool horizontal)
+{
+    dynamic spec = node.rows;
+    if (horizontal) { spec = node.columns; }
+    dynamic tracks = array(len(spec));
+    for (int i = 0; i < len(spec); i++)
+    {
+        tracks[i] = geometry.Track(spec[i].unit, spec[i].value, 0);
+    }
+    foreach (child in node.children)
+    {
+        if (!child.visible) { continue; }
+        int index = child.row;
+        int desired = child.desired.height;
+        if (horizontal) { index = child.column; desired = child.desired.width; }
+        if (index < 0 || index >= len(tracks)) { return error(7181, "Grid child is outside its tracks"); }
+        tracks[index].desired = greater(tracks[index].desired, desired);
+    }
+    return tracks;
+}
+
+int desiredTracks(dynamic tracks)
+{
+    int total = 0;
+    foreach (track in tracks)
+    {
+        if (track.unit == "pixel") { total += nonnegative(track.value); }
+        else { total += track.desired; }
+    }
+    return total;
+}
+
+dynamic measure(dynamic node, int width, int height)
+{
+    if (!node.visible) { node.desired = Size(0, 0); return node.desired; }
+    int padding = nonnegative(node.padding);
+    int gap = nonnegative(node.gap);
+    int innerWidth = nonnegative(width - padding * 2);
+    int innerHeight = nonnegative(height - padding * 2);
+    int wantedWidth = 0;
+    int wantedHeight = 0;
+    if (node.measureContent != null)
+    {
+        dynamic wanted = node.measureContent(node.context, innerWidth, innerHeight);
+        wantedWidth = wanted.width;
+        wantedHeight = wanted.height;
+    }
+    int count = 0;
+    int reservedWidth = 0;
+    int reservedHeight = 0;
+    foreach (child in node.children)
+    {
+        if (!child.visible) { continue; }
+        dynamic wanted = measure(child, nonnegative(innerWidth - reservedWidth), nonnegative(innerHeight - reservedHeight));
+        if (node.kind == "horizontal")
+        {
+            if (count > 0) { wantedWidth += gap; }
+            wantedWidth += wanted.width;
+            wantedHeight = greater(wantedHeight, wanted.height);
+        }
+        else if (node.kind == "vertical")
+        {
+            if (count > 0) { wantedHeight += gap; }
+            wantedHeight += wanted.height;
+            wantedWidth = greater(wantedWidth, wanted.width);
+        }
+        else
+        {
+            wantedWidth = greater(wantedWidth, reservedWidth + wanted.width);
+            wantedHeight = greater(wantedHeight, reservedHeight + wanted.height);
+            if (node.kind == "dock" && (child.dock == "left" || child.dock == "right")) { reservedWidth += wanted.width; }
+            if (node.kind == "dock" && (child.dock == "top" || child.dock == "bottom")) { reservedHeight += wanted.height; }
+        }
+        count += 1;
+    }
+    if (node.kind == "grid")
+    {
+        wantedWidth = desiredTracks(gridTracks(node, true));
+        wantedHeight = desiredTracks(gridTracks(node, false));
+    }
+    node.desired = Size(geometry.clamp(wantedWidth + padding * 2, nonnegative(node.minWidth), nonnegative(node.maxWidth)),
+        geometry.clamp(wantedHeight + padding * 2, nonnegative(node.minHeight), nonnegative(node.maxHeight)));
+    return node.desired;
+}
+
+int trackStart(dynamic sizes, int index)
+{
+    int offset = 0;
+    for (int i = 0; i < index; i++) { offset += sizes[i]; }
+    return offset;
+}
+
+dynamic collapse(dynamic node, int x, int y)
+{
+    node.bounds = geometry.Rect(x, y, 0, 0);
+    if (node.applyBounds != null) { node.applyBounds(node.context, node.bounds, false); }
+    foreach (child in node.children) { collapse(child, x, y); }
+    return node.bounds;
+}
+
+dynamic arrange(dynamic node, dynamic bounds)
+{
+    if (!node.visible) { return collapse(node, bounds.x, bounds.y); }
+    node.bounds = bounds;
+    if (node.applyBounds != null) { node.applyBounds(node.context, bounds, true); }
+    int padding = nonnegative(node.padding);
+    int x = bounds.x + padding;
+    int y = bounds.y + padding;
+    int width = nonnegative(bounds.width - padding * 2);
+    int height = nonnegative(bounds.height - padding * 2);
+    dynamic dockRegions = [];
+    dynamic columnSizes = [];
+    dynamic rowSizes = [];
+    if (node.kind == "dock")
+    {
+        dynamic docks = [];
+        for (int i = 0; i < len(node.children); i++)
+        {
+            dynamic child = node.children[i];
+            docks = docks + [geometry.DockChild(str(i), child.dock, child.desired.width, child.desired.height, child.visible)];
+        }
+        dockRegions = geometry.arrangeDock(x, y, width, height, docks);
+    }
+    if (node.kind == "grid")
+    {
+        columnSizes = geometry.measureTracks(gridTracks(node, true), width);
+        rowSizes = geometry.measureTracks(gridTracks(node, false), height);
+    }
+    int cursor = 0;
+    int gap = nonnegative(node.gap);
+    for (int i = 0; i < len(node.children); i++)
+    {
+        dynamic child = node.children[i];
+        dynamic slot = geometry.Rect(x, y, width, height);
+        if (!child.visible) { arrange(child, slot); continue; }
+        if (node.kind == "horizontal")
+        {
+            slot.x = slot.x + cursor;
+            slot.width = geometry.clamp(child.desired.width, 0, width - cursor);
+            cursor = geometry.clamp(cursor + slot.width + gap, 0, width);
+        }
+        else if (node.kind == "vertical")
+        {
+            slot.y = slot.y + cursor;
+            slot.height = geometry.clamp(child.desired.height, 0, height - cursor);
+            cursor = geometry.clamp(cursor + slot.height + gap, 0, height);
+        }
+        else if (node.kind == "dock") { slot = geometry.region(dockRegions, str(i)); }
+        else if (node.kind == "grid")
+        {
+            slot = geometry.Rect(x + trackStart(columnSizes, child.column), y + trackStart(rowSizes, child.row),
+                columnSizes[child.column], rowSizes[child.row]);
+        }
+        slot.width = geometry.clamp(slot.width, 0, nonnegative(child.maxWidth));
+        slot.height = geometry.clamp(slot.height, 0, nonnegative(child.maxHeight));
+        arrange(child, slot);
+    }
+    return bounds;
+}
+
+dynamic reflow(dynamic root, dynamic viewport)
+{
+    measure(root, viewport.width, viewport.height);
+    return arrange(root, viewport);
+}
+
+int toPixels(int dip, int dpi) { return dip * dpi div 96; }
+int fromPixels(int pixels, int dpi) { return pixels * 96 div geometry.clamp(dpi, 1, 9600); }
+
+
+// Dragging a splitter sets the leading track to a fixed size. The caller
+// passes the current allocated pair size so the remainder stays available.
+int setSplit(dynamic leadingTrack, int pairSize, int proposed, int minLeading, int minTrailing)
+{
+    int upper = nonnegative(pairSize - nonnegative(minTrailing));
+    int lower = geometry.clamp(minLeading, 0, upper);
+    leadingTrack.unit = "pixel";
+    leadingTrack.value = geometry.clamp(proposed, lower, upper);
+    return leadingTrack.value;
+}

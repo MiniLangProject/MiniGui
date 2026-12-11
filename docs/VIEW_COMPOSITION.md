@@ -1,0 +1,78 @@
+# Composing workspace views
+
+MiniGui can host a native MSON component beside an owner-drawn workspace.
+Create the host once per document or tool pane. Keep document state in the
+component model. The host can hide its mounted view during tab changes and
+release the controls and subscriptions when the document closes.
+
+```csharp
+import MiniGuiLib.presentation as presentation;
+import MiniGuiLib.view_host as hosts;
+import "counter.gui.ml" as CounterView;
+
+dynamic mountCounter(dynamic surfaceWindow)
+{
+    dynamic host = hosts.fromSurface(surfaceWindow, "counter",
+        presentation.Rect(720, 140, 280, 180));
+    hosts.attach(host, CounterView.create);
+    return host;
+}
+```
+
+Generate `counter.gui.ml` with `minigui generate counter.mson --component Counter`.
+The same host API accepts a native application and container through
+`hosts.create(app, parent, id, bounds)`.
+
+Call `hosts.arrange` when the available rectangle changes. All native host
+rectangles are in client pixels. Call `hosts.visible` when a mounted view
+needs to be temporarily hidden, and `hosts.detach` before closing its parent.
+A replacement releases the previous subtree first. The optional fourth
+argument to `attach` is a cleanup callback. It receives the third argument
+and can remove model subscriptions before the native subtree is destroyed.
+
+For painted components use the owner-drawn surface and workspace primitives.
+Native child windows have a separate painting and clipping region. The
+Windows surface forwards their input and paint messages to Win32.
+
+## Scheduling and layout
+
+- `MiniGuiLib.dispatcher` provides a bounded FIFO queue. A worker calls
+  `post(queue, callback, context, scope, key)`. An optional key replaces pending
+  work with the same scope and key. Cancel a document's scope on the GUI
+  thread before releasing its controls. Posting returns false when the queue
+  is full, stopped or the scope is cancelled.
+- Call `surface.pollWithDispatcher(window, queue)` instead of `surface.poll`
+  to process a bounded batch before input. A scheduled callback can post
+  another callback. Already dequeued work is considered in progress. Stop
+  and join producers before disposing of the dispatcher lock.
+- `MiniGuiLib.layout` measures content and arranges stacks, a dock panel and
+  a single-cell-per-child grid. It uses the existing pixel, Auto and Star
+  tracks. `setSplit` clamps a splitter resize to the two panes' minimum
+  sizes. Supply a leaf's measurement and arrange callbacks to connect it to
+  custom controls. Legacy MSON generation and resize rules continue to work.
+- Layout can work in 96-DPI units. Convert rectangles at the native boundary
+  with `layout.toPixels` and `layout.fromPixels`. The Windows surface reports
+  `dpiChanged` to a host that has enabled per-monitor DPI awareness. The
+  application should reflow after a DPI change. The surface does not change
+  an application's DPI manifest.
+
+## Model, input and rendering
+
+| Module | Operations |
+| --- | --- |
+| `MiniGuiLib.binding` | Observe property changes, bind a view callback, validate two-way edits, remove subscriptions and select a view factory by field type. |
+| `MiniGuiLib.commands` | Resolve a command from a focused scope through its parents. Share its enabled state across menus, shortcuts and Ribbon. Route owner-drawn input with preview and bubble callbacks. |
+| `MiniGuiLib.workspace_visuals` | Share a viewport transformation between drawing and hit testing. Paint overlays above normal items and allow noninteractive overlays to pass hits through. |
+| `MiniGuiLib.annotations` | Draw clipped, formatted text runs and bitmap blocks in the workspace. Native text extents use the GDI font. SVG uses a deterministic estimate or a measurement callback supplied by the caller. |
+| `MiniGuiLib.docking` | Move named panes between docked, auto-hide, floating and closed states. Save and restore placement and selection as plain records for the application's settings serializer. |
+| `MiniGuiLib.dock_host` | Mount and remount a native component in a dock area, an auto-hide overlay rectangle or a floating window. |
+| `MiniGuiLib.accessibility` | Describe owner-drawn elements with stable IDs, roles, names, bounds, focus order and actions. |
+
+Bind properties and run view callbacks on the GUI thread. Pass model snapshots
+from workers through the dispatcher. The application supplies the dock or auto-hide overlay rectangle and implements
+drag feedback and pointer-driven auto-hide. The dock host can open and reuse a
+floating window and remount the same presentation factory in it. The accessibility
+tree supports keyboard navigation in MiniGui. A Windows UI Automation provider
+for the drawn tree is separate work. Annotations support formatted runs and BMP
+blocks. Loading RTF/XAML notes, editing rich documents, and image alpha
+composition require additional support.

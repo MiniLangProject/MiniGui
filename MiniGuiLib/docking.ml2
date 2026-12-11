@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.docking;
+import "presentation.ml2" as geometry;
+
+struct Pane { string id; string title; string area; string mode; dynamic bounds; bool active; }
+struct Workspace { dynamic panes; }
+
+bool validArea(string area)
+{
+    return area == "left" || area == "right" || area == "top" || area == "bottom" || area == "document";
+}
+
+bool validMode(string mode)
+{
+    return mode == "docked" || mode == "autoHide" || mode == "floating" || mode == "closed";
+}
+
+dynamic find(dynamic workspace, string id)
+{
+    foreach (pane in workspace.panes) { if (pane.id == id) { return pane; } }
+    return null;
+}
+
+dynamic floatBounds(dynamic bounds)
+{
+    if (bounds == null || bounds.width <= 0 || bounds.height <= 0)
+    { return error(7184, "Floating panes require positive bounds"); }
+    return geometry.Rect(bounds.x, bounds.y, bounds.width, bounds.height);
+}
+
+bool activate(dynamic workspace, string id)
+{
+    dynamic selected = find(workspace, id);
+    if (selected == null || selected.mode == "closed") { return false; }
+    foreach (pane in workspace.panes)
+    {
+        if (pane.area == selected.area && pane.mode == selected.mode) { pane.active = pane.id == id; }
+    }
+    return true;
+}
+
+dynamic move(dynamic workspace, string id, string area, string mode, dynamic bounds = null)
+{
+    dynamic pane = find(workspace, id);
+    if (pane == null || !validArea(area) || !validMode(mode)) { return error(7184, "Unknown dock pane, area or mode"); }
+    if (area == "document" && mode == "autoHide") { return error(7184, "Document tabs cannot auto-hide"); }
+    if (mode == "floating") { bounds = floatBounds(bounds); }
+    string previousArea = pane.area;
+    string previousMode = pane.mode;
+    bool wasActive = pane.active;
+    pane.area = area;
+    pane.mode = mode;
+    pane.bounds = bounds;
+    pane.active = false;
+    if (wasActive && (previousArea != area || previousMode != mode))
+    {
+        foreach (candidate in workspace.panes)
+        {
+            if (candidate.area == previousArea && candidate.mode == previousMode)
+            { activate(workspace, candidate.id); break; }
+        }
+    }
+    if (mode != "closed") { activate(workspace, id); }
+    return pane;
+}
+
+// Plain arrays are suitable for the application's own settings serializer.
+dynamic snapshot(dynamic workspace)
+{
+    dynamic records = [];
+    foreach (pane in workspace.panes)
+    {
+        dynamic rectangle = [];
+        if (pane.mode == "floating")
+        { rectangle = [pane.bounds.x, pane.bounds.y, pane.bounds.width, pane.bounds.height]; }
+        records = records + [[pane.id, pane.area, pane.mode, rectangle, pane.active]];
+    }
+    return records;
+}
+
+dynamic restore(dynamic workspace, dynamic records)
+{
+    dynamic staged = Workspace([]);
+    foreach (pane in workspace.panes)
+    { staged.panes = staged.panes + [Pane(pane.id, pane.title, pane.area, pane.mode, pane.bounds, false)]; }
+    dynamic seen = [];
+    foreach (record in records)
+    {
+        if (typeof(record) != "array" || len(record) != 5) { return error(7184, "Invalid dock layout record"); }
+        foreach (id in seen) { if (id == record[0]) { return error(7184, "Duplicate dock pane"); } }
+        seen = seen + [record[0]];
+        if (find(staged, record[0]) == null) { continue; }
+        dynamic bounds = null;
+        if (record[2] == "floating")
+        {
+            dynamic coordinates = record[3];
+            if (typeof(coordinates) != "array" || len(coordinates) != 4) { return error(7184, "Invalid floating rectangle"); }
+            bounds = geometry.Rect(coordinates[0], coordinates[1], coordinates[2], coordinates[3]);
+        }
+        move(staged, record[0], record[1], record[2], bounds);
+    }
+    foreach (pane in staged.panes) { pane.active = false; }
+    foreach (record in records)
+    {
+        if (record[4]) { activate(staged, record[0]); }
+    }
+    workspace.panes = staged.panes;
+    return true;
+}

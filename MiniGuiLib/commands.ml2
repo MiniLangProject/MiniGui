@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.commands;
+
+struct Command { string id; dynamic canExecute; dynamic execute; }
+struct CommandScope { dynamic parent; dynamic context; dynamic commands; }
+struct Gesture { int key; bool ctrl; bool shift; bool alt; string command; }
+
+// Resolve from the focused control towards the active document and application.
+dynamic resolve(dynamic scope, string id)
+{
+    while (scope != null)
+    {
+        foreach (entry in scope.commands)
+        {
+            if (entry.id == id) { return [entry, scope.context]; }
+        }
+        scope = scope.parent;
+    }
+    return null;
+}
+
+bool canExecute(dynamic scope, string id, dynamic parameter = null)
+{
+    dynamic target = resolve(scope, id);
+    if (target == null) { return false; }
+    dynamic predicate = target[0].canExecute;
+    return predicate == null || predicate(target[1], parameter);
+}
+
+dynamic invoke(dynamic scope, string id, dynamic parameter = null)
+{
+    dynamic target = resolve(scope, id);
+    if (target == null) { return false; }
+    dynamic command = target[0];
+    if (command.canExecute != null && !command.canExecute(target[1], parameter)) { return false; }
+    command.execute(target[1], parameter);
+    return true;
+}
+
+dynamic handleKey(dynamic scope, dynamic gestures, dynamic event)
+{
+    if (event.kind != "key" || event.text != "") { return false; }
+    foreach (gesture in gestures)
+    {
+        if (gesture.key == event.key && gesture.ctrl == event.ctrl && gesture.shift == event.shift && gesture.alt == event.alt)
+        {
+            return invoke(scope, gesture.command);
+        }
+    }
+    return false;
+}
+
+struct InputScope { dynamic parent; dynamic context; dynamic preview; dynamic bubble; }
+
+// Preview follows root-to-target order, followed by bubbling to the root.
+dynamic previewInput(dynamic target, dynamic event)
+{
+    if (target == null) { return false; }
+    if (previewInput(target.parent, event)) { return true; }
+    if (target.preview == null) { return false; }
+    return target.preview(target.context, event);
+}
+
+dynamic routeInput(dynamic target, dynamic event)
+{
+    if (previewInput(target, event)) { return true; }
+    while (target != null)
+    {
+        if (target.bubble != null && target.bubble(target.context, event)) { return true; }
+        target = target.parent;
+    }
+    return false;
+}

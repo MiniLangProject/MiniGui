@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.accessibility as access;
+import MiniGuiLib.docking as dock;
+import MiniGuiLib.binding as binding;
+import MiniGuiLib.commands as commands;
+import MiniGuiLib.dispatcher as dispatch;
+import MiniGuiLib.layout as layout;
+import MiniGuiLib.presentation as presentation;
+import MiniGuiLib.surface_types as events;
+import MiniGuiLib.workspace_visuals as visuals;
+
+struct State { int value; int calls; }
+struct PostFromWorker { dynamic queue; dynamic state; }
+
+dynamic expect(bool condition, string message)
+{
+    if (!condition) { print("FAIL " + message); return error(7908, message); }
+    return true;
+}
+
+dynamic render(dynamic state, int value)
+{
+    state.value = value;
+    state.calls = state.calls + 1;
+    return true;
+}
+
+dynamic consume(dynamic state)
+{
+    state.calls = state.calls + 1;
+    return true;
+}
+
+dynamic fromWorker(dynamic context)
+{
+    return dispatch.post(context.queue, consume, context.state);
+}
+
+dynamic allowed(dynamic state, dynamic parameter) { return state.value > 0; }
+dynamic execute(dynamic state, dynamic parameter) { return consume(state); }
+bool validate(int value) { return value >= 0; }
+dynamic measure(dynamic state, int width, int height) { return layout.Size(state.value, 20); }
+dynamic apply(dynamic state, dynamic bounds, bool visible)
+{
+    if (visible) { state.calls = bounds.width; }
+    return true;
+}
+
+int main(dynamic args)
+{
+    dynamic state = State(4, 0);
+    dynamic queue = dispatch.create(2);
+    dynamic scope = dispatch.scope(queue);
+    expect(dispatch.post(queue, consume, state, scope, "progress"), "post progress");
+    expect(dispatch.post(queue, consume, state, scope, "progress"), "coalesce progress");
+    expect(dispatch.post(queue, consume, state), "second queue item");
+    expect(!dispatch.post(queue, consume, state), "queue capacity");
+    expect(dispatch.cancel(scope), "cancel removes pending progress");
+    expect(!dispatch.post(queue, consume, state, scope), "cancelled scope rejects new work");
+    expect(dispatch.drain(queue, 1) == 1 && state.calls == 1, "drain remaining work");
+    dynamic worker = Thread(fromWorker);
+    expect(worker.Start(PostFromWorker(queue, state)), "start posting worker");
+    expect(worker.Join() && worker.Result(), "posting worker completes");
+    worker.Close();
+    expect(dispatch.drain(queue, 1) == 1 && state.calls == 2, "thread posts to UI");
+    expect(dispatch.dispose(queue), "dispatcher releases its lock");
+
+    dynamic source = binding.property(3, validate);
+    dynamic watch = binding.bind(source, render, state, true);
+    expect(state.value == 3, "binding initializes the target");
+    expect(binding.updateSource(watch, 9) && source.value == 9 && state.value == 9, "two-way binding updates target and source");
+    expect(typeof(try(binding.updateSource(watch, -1))) == "error" && state.value == 9, "validator rejects an invalid edit");
+    expect(binding.unbind(watch), "detach binding");
+    expect(binding.set(source, 15) && state.value == 9, "detached target no longer changes");
+
+    dynamic app = commands.CommandScope(null, state, [commands.Command("undo", allowed, execute)]);
+    dynamic editor = commands.CommandScope(app, State(0, 0), [commands.Command("copy", allowed, execute)]);
+    dynamic input = events.keyEvent(90, "", true);
+    expect(commands.handleKey(editor, [commands.Gesture(90, true, false, false, "undo")], input), "workspace command fallback");
+    expect(!commands.invoke(editor, "copy"), "disabled focused command");
+
+    dynamic autoState = State(80, 0);
+    dynamic content = layout.leaf(measure, apply, autoState);
+    dynamic fill = layout.element("leaf");
+    fill.column = 1;
+    dynamic grid = layout.element("grid", [content, fill]);
+    grid.columns = [presentation.Track("auto", 0, 0), presentation.Track("star", 1, 0)];
+    grid.rows = [presentation.Track("star", 1, 0)];
+    layout.reflow(grid, presentation.Rect(7, 0, 200, 80));
+    expect(autoState.calls == 80 && fill.bounds.x == 87 && fill.bounds.width == 120, "auto and star layout");
+    autoState.value = 140;
+    layout.reflow(grid, presentation.Rect(7, 0, 180, 90));
+    expect(autoState.calls == 140 && fill.bounds.width == 40, "measure updates after content and viewport change");
+    expect(layout.toPixels(24, 144) == 36 && layout.fromPixels(36, 144) == 24, "96 DPI units");
+
+    dynamic view = visuals.Viewport(100, 50, 150);
+    dynamic bounds = presentation.Rect(10, 10, 80, 40);
+    dynamic item = visuals.Visual("node", bounds, true);
+    dynamic overlay = visuals.Adorner("outline", bounds, -1, 0x112233, false);
+    expect(visuals.hit(view, [item], [overlay], 115, 65).id == "node", "transparent adorner forwards hit");
+    overlay.hitVisible = true;
+    expect(visuals.hit(view, [item], [overlay], 115, 65).id == "outline", "interactive adorner gets hit first");
+    expect(visuals.fromScreen(view, 115, 65)[0] == 10, "inverse screen transform");
+    dynamic dockBounds = presentation.Rect(40, 50, 200, 150);
+    dynamic workspace = dock.Workspace([dock.Pane("settings", "Settings", "right", "docked", null, true)]);
+    dock.move(workspace, "settings", "right", "floating", dockBounds);
+    dynamic saved = dock.snapshot(workspace);
+    dock.move(workspace, "settings", "left", "autoHide");
+    expect(dock.restore(workspace, saved) && dock.find(workspace, "settings").bounds.width == 200, "restore floating bounds");
+    expect(typeof(try(dock.restore(workspace, [["settings", "document", "autoHide", [], true]]))) == "error"
+        && dock.find(workspace, "settings").mode == "floating", "invalid placement leaves live layout intact");
+
+    dynamic button = access.Element("run", "button", "Run", "", bounds, true, true, consume, state, []);
+    dynamic semanticRoot = access.Element("workspace", "pane", "Workspace", "", bounds, true, false, null, null, [button]);
+    expect(access.nextFocus(semanticRoot, "").id == "run" && access.invoke(semanticRoot, "run"), "keyboard focus and activation");
+    semanticRoot.enabled = false;
+    expect(access.nextFocus(semanticRoot, "") == null, "focus skips disabled subtree");
+
+    print("MiniGui composition passed");
+    return 0;
+}

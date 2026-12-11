@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.dock_host;
+import "docking.ml2" as dock;
+import "minigui.ml" as gui;
+import "presentation.ml2" as geometry;
+import "view_host.ml2" as hosts;
+
+struct DockHost
+{
+    dynamic workspace;
+    string id;
+    dynamic docked;
+    dynamic floating;
+    dynamic window;
+    dynamic factory;
+    dynamic context;
+    dynamic onDetach;
+    dynamic mounted;
+}
+
+dynamic create(dynamic workspace, string id, dynamic docked, dynamic factory,
+    dynamic context = null, dynamic onDetach = null)
+{
+    return DockHost(workspace, id, docked, null, null, factory, context, onDetach, null);
+}
+
+bool hideFloating(dynamic pane)
+{
+    if (pane.window == null) { return true; }
+    gui.Control.setVisible(pane.window, false);
+    return true;
+}
+
+dynamic closeFloating(dynamic pane, dynamic event)
+{
+    event.cancel = true;
+    if (pane.mounted == pane.floating)
+    {
+        hosts.detach(pane.floating);
+        pane.mounted = null;
+    }
+    dynamic current = dock.find(pane.workspace, pane.id);
+    dock.move(pane.workspace, pane.id, current.area, "closed");
+    return hideFloating(pane);
+}
+
+bool dockedVisibility(dynamic pane, bool value)
+{
+    if (pane.docked.panel != null) { hosts.visible(pane.docked, value); }
+    return true;
+}
+
+dynamic resizeFloating(dynamic pane, dynamic event)
+{
+    if (pane.floating == null || pane.floating.panel == null) { return true; }
+    return hosts.arrange(pane.floating, geometry.Rect(0, 0, pane.window.width, pane.window.height));
+}
+
+dynamic ensureFloating(dynamic pane, dynamic model)
+{
+    if (pane.window == null)
+    {
+        dynamic rect = model.bounds;
+        dynamic window = gui.Window.create(pane.docked.app, pane.id + "_floating", model.title, rect.width, rect.height);
+        if (window.handle == 0) { return error(7184, "Could not create floating pane window"); }
+        pane.window = window;
+        pane.floating = hosts.create(pane.docked.app, window, pane.id + "_floating_host",
+            geometry.Rect(0, 0, window.width, window.height));
+        gui.Events.bindClose(pane.docked.app, window, closeFloating, pane);
+        gui.Events.bindResized(pane.docked.app, window, resizeFloating, pane);
+    }
+    return pane.floating;
+}
+
+// The application supplies the dock or auto-hide overlay rectangle from its shell layout.
+dynamic show(dynamic pane, dynamic bounds)
+{
+    dynamic model = dock.find(pane.workspace, pane.id);
+    if (model == null) { return error(7184, "Unknown dock pane"); }
+    if (!model.active || model.mode == "closed")
+    {
+        if (pane.mounted == pane.floating) { hideFloating(pane); }
+        else { dockedVisibility(pane, false); }
+        if (model.mode == "closed" && pane.mounted != null)
+        {
+            hosts.detach(pane.mounted);
+            pane.mounted = null;
+        }
+        return true;
+    }
+    dynamic target = pane.docked;
+    if (model.mode == "floating") { target = ensureFloating(pane, model); }
+    else { hideFloating(pane); }
+    if (pane.mounted != target)
+    {
+        if (pane.mounted != null) { hosts.detach(pane.mounted); }
+        pane.mounted = null;
+        hosts.attach(target, pane.factory, pane.context, pane.onDetach);
+        pane.mounted = target;
+    }
+    if (model.mode == "floating")
+    {
+        dynamic rect = model.bounds;
+        gui.Control.setBounds(pane.window, rect.x, rect.y, rect.width, rect.height);
+        hosts.arrange(target, geometry.Rect(0, 0, gui.Window.getClientWidth(pane.window), gui.Window.getClientHeight(pane.window)));
+        gui.Window.show(pane.window);
+    }
+    else
+    {
+        hosts.arrange(target, bounds);
+        dockedVisibility(pane, true);
+    }
+    return true;
+}
+
+// The application reuses the hidden native floating window until it shuts down.
+bool detach(dynamic pane)
+{
+    if (pane.mounted != null) { hosts.detach(pane.mounted); pane.mounted = null; }
+    hideFloating(pane);
+    return true;
+}

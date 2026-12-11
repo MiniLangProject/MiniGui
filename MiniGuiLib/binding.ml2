@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.binding;
+import std.ds.list as lists;
+
+struct Property { dynamic value; dynamic validate; dynamic subscriptions; bool notifying; }
+struct Subscription { dynamic source; dynamic callback; dynamic context; bool active; }
+struct Binding { dynamic source; bool twoWay; dynamic render; dynamic context; dynamic subscription; bool writing; }
+struct Template { string kind; dynamic factory; }
+
+dynamic property(dynamic initial, dynamic validate = null)
+{
+    return Property(initial, validate, lists.List.@new(), false);
+}
+
+dynamic subscribe(dynamic source, dynamic callback, dynamic context)
+{
+    dynamic subscription = Subscription(source, callback, context, true);
+    source.subscriptions.add(subscription);
+    return subscription;
+}
+
+bool unsubscribe(dynamic subscription)
+{
+    if (!subscription.active) { return false; }
+    dynamic list = subscription.source.subscriptions;
+    for (int i = 0; i < list.len(); i++)
+    {
+        if (list.get(i) == subscription)
+        {
+            subscription.active = false;
+            subscription.callback = null;
+            subscription.context = null;
+            list.removeAt(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool finishNotification(dynamic source)
+{
+    source.notifying = false;
+    return true;
+}
+
+dynamic set(dynamic source, dynamic value)
+{
+    if (source.value == value) { return true; }
+    if (source.notifying) { return error(7183, "Reentrant update of a bound property"); }
+    source.notifying = true;
+    defer finishNotification(source);
+    if (source.validate != null && !source.validate(value)) { return error(7183, "Bound property validation failed"); }
+    source.value = value;
+    foreach (watch in source.subscriptions.toArray())
+    {
+        if (watch.active) { watch.callback(watch.context, value); }
+    }
+    return true;
+}
+
+bool finishWrite(dynamic binding)
+{
+    binding.writing = false;
+    return true;
+}
+
+dynamic syncTarget(dynamic binding, dynamic value)
+{
+    binding.writing = true;
+    defer finishWrite(binding);
+    return binding.render(binding.context, value);
+}
+
+dynamic bind(dynamic source, dynamic render, dynamic context, bool twoWay = false)
+{
+    dynamic binding = Binding(source, twoWay, render, context, null, false);
+    syncTarget(binding, source.value);
+    binding.subscription = subscribe(source, syncTarget, binding);
+    return binding;
+}
+
+// Call from the control's edit event. Renders occurring because of a source
+// update may synchronously fire that event, which is intentionally ignored.
+dynamic updateSource(dynamic binding, dynamic value)
+{
+    if (binding.subscription == null || !binding.twoWay) { return false; }
+    if (binding.writing) { return true; }
+    return set(binding.source, value);
+}
+
+bool unbind(dynamic binding)
+{
+    if (binding.subscription == null) { return false; }
+    bool removed = unsubscribe(binding.subscription);
+    binding.subscription = null;
+    return removed;
+}
+
+dynamic instantiate(dynamic templates, string kind, dynamic model)
+{
+    foreach (entry in templates)
+    {
+        if (entry.kind == kind) { return entry.factory(model); }
+    }
+    return error(7183, "No view template for " + kind);
+}
