@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-12-11
+
+- Add native workspace content hosts, a UI dispatcher, runtime layout,
+  observable bindings, routed commands and canvas overlays.
+- Add interactive drag docking, floating panes and timed auto-hide.
+- Expose owner-drawn elements through Windows UI Automation.
+- Add RTF document and selection editing for the Windows RichTextBox.
+
 ## 0.2.2 - 2026-12-11
 
 - Fix Windows bootstrap environment ordering by comparing ASCII-folded UTF-8 bytes.
