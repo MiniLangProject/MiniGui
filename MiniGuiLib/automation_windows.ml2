@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.automation_windows;
+import "accessibility.ml2" as elements;
+import std.bytes as bin;
+import std.ds.list as lists;
+import std.ds.hashmap as maps;
+
+#if TARGET_OS == "windows"
+extern i32 mg_uia_begin(ptr hwnd, i32 focused) from "minigui_desktop.dll";
+extern i32 mg_uia_add(ptr hwnd, i32 id, i32 parent, i32 role, wstr name, wstr description, wstr automationId,
+    i32 x, i32 y, i32 width, i32 height, u32 flags) from "minigui_desktop.dll";
+extern i32 mg_uia_commit(ptr hwnd) from "minigui_desktop.dll";
+extern i32 mg_uia_poll(ptr hwnd, bytes output) from "minigui_desktop.dll";
+extern ptr SetFocus(ptr hwnd) from "user32.dll";
+
+struct Automation { dynamic hwnd; dynamic ids; int nextId; dynamic active; dynamic focusChanged; dynamic context; }
+
+dynamic create(dynamic surfaceWindow, dynamic focusChanged = null, dynamic context = null)
+{
+    return Automation(surfaceWindow.handle, maps.HashMap.@new(), 2, [], focusChanged, context);
+}
+
+int roleId(string role)
+{
+    switch (role) {
+        case "button": { return 50000; }
+        case "checkbox": { return 50002; }
+        case "edit": { return 50004; }
+        case "listItem": { return 50007; }
+        case "list": { return 50008; }
+        case "tab": { return 50018; }
+        case "tabItem": { return 50019; }
+        case "text": { return 50020; }
+        case "tree": { return 50023; }
+        case "treeItem": { return 50024; }
+        default: { return 50033; }
+    }
+}
+
+int stableId(dynamic automation, string id)
+{
+    int value = automation.ids.getOr(id, 0);
+    if (value != 0) { return value; }
+    value = automation.nextId;
+    automation.nextId = value + 1;
+    automation.ids.set(id, value);
+    return value;
+}
+
+dynamic stage(dynamic automation, dynamic staged, dynamic seen, dynamic element, int id, int parent, bool enabled)
+{
+    if (staged.len() >= 8192) { return error(7186, "UI Automation tree is too large"); }
+    if (element.id == "" || seen.has(element.id)) { return error(7186, "Missing or duplicate UI Automation element ID"); }
+    seen.set(element.id, true);
+    enabled = enabled && element.enabled;
+    int flags = 0;
+    if (enabled) { flags = flags | 1; }
+    if (element.focusable) { flags = flags | 2; }
+    if (element.invoke != null) { flags = flags | 4; }
+    dynamic r = element.bounds;
+    if (mg_uia_add(automation.hwnd, id, parent, roleId(element.role), element.name, element.description, element.id,
+        r.x, r.y, r.width, r.height, flags) == 0) { return error(7186, "Cannot stage UI Automation element"); }
+    staged.add([id, element, enabled]);
+    foreach (child in element.children) { stage(automation, staged, seen, child, stableId(automation, child.id), id, enabled); }
+    return true;
+}
+
+// Publish client-pixel geometry after layout or focus changes.
+dynamic publish(dynamic automation, dynamic root, string focused = "")
+{
+    int focusId = 0;
+    dynamic focus = elements.find(root, focused, true);
+    if (focus != null && focus.focusable) {
+        focusId = 1;
+        if (focus.id != root.id) { focusId = stableId(automation, focus.id); }
+    }
+    if (mg_uia_begin(automation.hwnd, focusId) == 0) { return error(7186, "Could not install Windows UI Automation"); }
+    dynamic staged = lists.List.@new();
+    stage(automation, staged, maps.HashMap.@new(), root, 1, 0, true);
+    if (mg_uia_commit(automation.hwnd) == 0) { return error(7186, "Could not commit UI Automation tree"); }
+    automation.active = staged.toArray();
+    return true;
+}
+
+// Calls MiniLang actions only on the owning UI thread.
+int drain(dynamic automation, int budget = 32)
+{
+    dynamic message = bytes(8, 0);
+    int processed = 0;
+    while (processed < budget && mg_uia_poll(automation.hwnd, message) != 0)
+    {
+        int id = bin.readU32LE(message, 0);
+        int action = bin.readU32LE(message, 4);
+        foreach (entry in automation.active)
+        {
+            if (entry[0] != id || !entry[2]) { continue; }
+            dynamic element = entry[1];
+            if (action == 1 && element.invoke != null) { element.invoke(element.context); }
+            if (action == 2 && element.focusable)
+            {
+                SetFocus(automation.hwnd);
+                if (automation.focusChanged != null) { automation.focusChanged(automation.context, element.id); }
+            }
+            break;
+        }
+        processed += 1;
+    }
+    return processed;
+}
+#endif

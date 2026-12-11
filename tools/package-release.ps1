@@ -135,6 +135,7 @@ foreach ($temporary in @(Get-ChildItem -LiteralPath $PackageDir -Recurse -Direct
 
 Copy-Path (Join-Path $Root "native") (Join-Path $PackageDir "native")
 Copy-Path (Join-Path $Root "build/native/windows-x64/minigui_extra.dll") (Join-Path $PackageDir "build/native/windows-x64/minigui_extra.dll")
+Copy-Path (Join-Path $Root "build/native/windows-x64/minigui_desktop.dll") (Join-Path $PackageDir "build/native/windows-x64/minigui_desktop.dll")
 if (Test-Path (Join-Path $Root "build/native/linux-x64/libminigui_gtk.so")) {
   Copy-Path (Join-Path $Root "build/native/linux-x64/libminigui_gtk.so") (Join-Path $PackageDir "build/native/linux-x64/libminigui_gtk.so")
 }

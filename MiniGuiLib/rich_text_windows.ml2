@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.rich_text_windows;
+import std.bytes as bin;
+import std.fs as fs;
+
+#if TARGET_OS == "windows"
+extern i32 mg_rtf_load(ptr hwnd, bytes document, i32 size, bool selection) from "minigui_desktop.dll";
+extern i32 mg_rtf_save(ptr hwnd, ptr output, i32 capacity, bool selection) from "minigui_desktop.dll";
+extern i32 mg_rtf_selection(ptr hwnd, bytes positions, i32 write) from "minigui_desktop.dll";
+extern i32 mg_rtf_character(ptr hwnd, wstr font, i32 twips, i32 foreground, i32 background, i32 mask, i32 effects) from "minigui_desktop.dll";
+extern i32 mg_rtf_paragraph(ptr hwnd, i32 alignment, i32 indent, i32 hanging, i32 spacing, i32 numbering) from "minigui_desktop.dll";
+extern i32 mg_rtf_edit(ptr hwnd, i32 action, wstr text) from "minigui_desktop.dll";
+
+dynamic loadRtf(dynamic control, dynamic document, bool selectionOnly = false)
+{
+    if (mg_rtf_load(control.handle, document, len(document), selectionOnly) == 0)
+    { return error(7185, "Rich Edit could not import the RTF document"); }
+    return true;
+}
+
+dynamic saveRtf(dynamic control, bool selectionOnly = false)
+{
+    int size = mg_rtf_save(control.handle, null, 0, selectionOnly);
+    if (size <= 0) { return error(7185, "Rich Edit could not export the RTF document"); }
+    dynamic document = bytes(size, 0);
+    if (mg_rtf_save(control.handle, nativeBytesPtr(document), size, selectionOnly) != size)
+    { return error(7185, "RTF export size changed"); }
+    return document;
+}
+
+dynamic openFile(dynamic control, string path)
+{
+    if (fs.fileSize(path) > 16777216) { return error(7185, "RTF input exceeds 16 MiB"); }
+    return loadRtf(control, fs.readAllBytes(path));
+}
+dynamic saveFile(dynamic control, string path) { return fs.writeAllBytes(path, saveRtf(control)); }
+
+dynamic selection(dynamic control)
+{
+    dynamic range = bytes(8, 0);
+    if (mg_rtf_selection(control.handle, range, 0) == 0) { return error(7185, "Invalid Rich Edit control"); }
+    return [bin.readU32LE(range, 0), bin.readU32LE(range, 4)];
+}
+
+bool select(dynamic control, int start, int finish)
+{
+    dynamic range = bytes(8, 0);
+    bin.writeU32LE(range, 0, start & 0xFFFFFFFF);
+    bin.writeU32LE(range, 4, finish & 0xFFFFFFFF);
+    return mg_rtf_selection(control.handle, range, 1) != 0;
+}
+
+// Style bits: bold 1, italic 2, underline 4, strikethrough 8.
+bool formatSelection(dynamic control, string font = "", int twips = 0, int foreground = -1,
+    int background = -1, int mask = 0, int effects = 0)
+{
+    return mg_rtf_character(control.handle, font, twips, foreground, background, mask, effects) != 0;
+}
+
+bool formatParagraph(dynamic control, int alignment = 0, int indent = -1, int hanging = -1,
+    int spacingAfter = -1, int numbering = -1)
+{
+    return mg_rtf_paragraph(control.handle, alignment, indent, hanging, spacingAfter, numbering) != 0;
+}
+
+bool replace(dynamic control, string text) { return mg_rtf_edit(control.handle, 1, text) != 0; }
+bool undo(dynamic control) { return mg_rtf_edit(control.handle, 2, "") != 0; }
+bool redo(dynamic control) { return mg_rtf_edit(control.handle, 3, "") != 0; }
+bool cut(dynamic control) { return mg_rtf_edit(control.handle, 4, "") != 0; }
+bool copy(dynamic control) { return mg_rtf_edit(control.handle, 5, "") != 0; }
+bool paste(dynamic control) { return mg_rtf_edit(control.handle, 6, "") != 0; }
+#endif

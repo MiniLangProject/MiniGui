@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.accessibility as access;
+import MiniGuiLib.automation_windows as automation;
+import MiniGuiLib.minigui as gui;
+import MiniGuiLib.presentation as geometry;
+import MiniGuiLib.rich_text_windows as rich;
+import MiniGuiLib.surface_windows as desktopSurface;
+
+int main(dynamic args)
+{
+    dynamic window = desktopSurface.open("MiniGui desktop smoke", 500, 300);
+    dynamic editor = gui.RichTextBox.create(window.application, window.nativeWindow,
+        "editor", "", 0, 0, 250, 140);
+    dynamic document = bytes("{\\rtf1\\ansi First \\b bold\\b0\\par Second}");
+    rich.loadRtf(editor, document);
+    if (!rich.select(editor, 0, 5) || !rich.formatSelection(editor, "", 240, 0x123456, -1, 4, 4)) { return 1; }
+    dynamic exported = rich.saveRtf(editor);
+    rich.loadRtf(editor, exported);
+    if (gui.Control.getText(editor) == "" || rich.selection(editor) == null) { return 2; }
+    string previous = gui.Control.getText(editor);
+    rich.select(editor, 0, 5);
+    if (!rich.replace(editor, "Changed") || gui.Control.getText(editor) == previous) { return 5; }
+    if (!rich.undo(editor) || gui.Control.getText(editor) != previous) { return 6; }
+    if (!rich.redo(editor) || gui.Control.getText(editor) == previous) { return 7; }
+    if (typeof(try(rich.loadRtf(editor, bytes("plain text")))) != "error") { return 3; }
+    dynamic tree = automation.create(window);
+    dynamic child = access.Element("area", "text", "Workspace", "", geometry.Rect(250, 0, 250, 140),
+        true, true, null, null, []);
+    dynamic root = access.Element("root", "pane", "Desktop smoke", "", geometry.Rect(0, 0, 500, 300),
+        true, false, null, null, [child]);
+    automation.publish(tree, root, "area");
+    if (automation.drain(tree) != 0) { return 4; }
+    desktopSurface.close(window);
+    print("MiniGui Windows desktop services passed");
+    return 0;
+}

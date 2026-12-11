@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.dock_interaction;
+import "docking.ml2" as dock;
+import "presentation.ml2" as geometry;
+import "dock_host.ml2" as dockHosts;
+import "surface_types.ml2" as dockEvents;
+#if TARGET_OS == "windows"
+import "surface_windows.ml2" as dockWindows;
+import std.bytes as dockBytes;
+extern i32 mg_dock_watch(ptr window) from "minigui_desktop.dll";
+extern i32 mg_dock_poll(ptr floating, ptr surface, bytes result) from "minigui_desktop.dll";
+#endif
+
+struct DockTarget { string area; dynamic bounds; }
+struct DockHeader { string id; dynamic bounds; }
+struct DockTab { string id; dynamic bounds; dynamic overlay; }
+struct Interaction
+{
+    dynamic workspace;
+    string pressed;
+    int startX;
+    int startY;
+    bool dragging;
+    dynamic target;
+    string revealed;
+    int hideAt;
+    string hovered;
+    int revealAt;
+}
+dynamic create(dynamic workspace) { return Interaction(workspace, "", 0, 0, false, null, "", -1, "", -1); }
+
+dynamic findTarget(dynamic targets, int x, int y)
+{
+    foreach (target in targets)
+    {
+        if (geometry.contains(target.bounds, x, y)) { return target; }
+    }
+    return null;
+}
+
+bool resetDrag(dynamic state)
+{
+    state.pressed = "";
+    state.dragging = false;
+    state.target = null;
+    return true;
+}
+
+bool dismiss(dynamic state)
+{
+    if (state.revealed == "") { return false; }
+    dynamic pane = dock.find(state.workspace, state.revealed);
+    if (pane != null && pane.mode == "autoHide") { pane.active = false; }
+    state.revealed = "";
+    state.hideAt = -1;
+    return true;
+}
+
+bool reveal(dynamic state, string id)
+{
+    dynamic pane = dock.find(state.workspace, id);
+    if (pane == null || pane.mode != "autoHide") { return false; }
+    if (state.revealed != id) { dismiss(state); }
+    dock.activate(state.workspace, id);
+    state.revealed = id;
+    state.hideAt = -1;
+    return true;
+}
+
+bool pin(dynamic state, string id)
+{
+    dynamic pane = dock.find(state.workspace, id);
+    if (pane == null || !dock.validArea(pane.area) || pane.area == "document") { return false; }
+    if (state.revealed == id) { dismiss(state); }
+    if (pane.mode == "autoHide") { dock.move(state.workspace, id, pane.area, "docked"); }
+    else if (pane.mode == "docked") {
+        dock.move(state.workspace, id, pane.area, "autoHide");
+        pane.active = false;
+    }
+    else { return false; }
+    return true;
+}
+
+// The surface delivers mouse capture and normalized pointer events. Client
+// coordinates locate targets; the client origin in screen coordinates locates floats.
+dynamic handle(dynamic state, dynamic event, dynamic headers, dynamic targets, dynamic tabs,
+    int now, int screenX, int screenY, dynamic floatSize)
+{
+    if (event.kind == "captureLost") { return resetDrag(state); }
+    if (event.kind == "close" || (event.kind == "key" && event.key == 27))
+    {
+        bool changed = state.pressed != "" || state.revealed != "";
+        resetDrag(state);
+        state.hovered = "";
+        dismiss(state);
+        return changed;
+    }
+    if (event.kind == "mouse" && event.key == 1)
+    {
+        dynamic tab = findTarget(tabs, event.x, event.y);
+        if (tab != null)
+        {
+            if (state.revealed == tab.id) { return dismiss(state); }
+            state.hovered = "";
+            if (reveal(state, tab.id)) { return true; }
+        }
+        dynamic header = findTarget(headers, event.x, event.y);
+        if (header != null)
+        {
+            state.pressed = header.id;
+            state.startX = event.x;
+            state.startY = event.y;
+            return true;
+        }
+    }
+    if (event.kind == "move" && state.pressed != "")
+    {
+        int dx = event.x - state.startX;
+        int dy = event.y - state.startY;
+        if (dx * dx + dy * dy >= 16) { state.dragging = true; }
+        if (state.dragging) { state.target = findTarget(targets, event.x, event.y); }
+        return true;
+    }
+    if (event.kind == "mouseup" && event.key == 1 && state.pressed != "")
+    {
+        string id = state.pressed;
+        bool dragged = state.dragging;
+        resetDrag(state);
+        if (!dragged) { return dock.activate(state.workspace, id); }
+        if (state.revealed == id) { dismiss(state); }
+        dynamic target = findTarget(targets, event.x, event.y);
+        if (target != null) { return dock.move(state.workspace, id, target.area, "docked"); }
+        dynamic pane = dock.find(state.workspace, id);
+        return dock.move(state.workspace, id, pane.area, "floating",
+            geometry.Rect(screenX + event.x, screenY + event.y, floatSize.width, floatSize.height));
+    }
+    if (event.kind == "move")
+    {
+        dynamic tab = findTarget(tabs, event.x, event.y);
+        string hovered = "";
+        if (tab != null)
+        {
+            dynamic pane = dock.find(state.workspace, tab.id);
+            if (pane != null && pane.mode == "autoHide" && tab.id != state.revealed) { hovered = tab.id; }
+        }
+        if (state.hovered != hovered)
+        {
+            state.hovered = hovered;
+            state.revealAt = now + 140;
+        }
+    }
+    if ((event.kind == "move" || event.kind == "mouse") && state.revealed != "")
+    {
+        foreach (tab in tabs)
+        {
+            if (tab.id != state.revealed) { continue; }
+            if (geometry.contains(tab.bounds, event.x, event.y) || geometry.contains(tab.overlay, event.x, event.y))
+            { state.hideAt = -1; return false; }
+        }
+        if (event.kind == "mouse") { return dismiss(state); }
+        if (state.hideAt < 0) { state.hideAt = now + 250; }
+    }
+    return false;
+}
+
+bool tick(dynamic state, int now, bool focusInsideOverlay)
+{
+    if (state.hovered != "" && now >= state.revealAt && !focusInsideOverlay)
+    {
+        string id = state.hovered;
+        state.hovered = "";
+        if (reveal(state, id)) { return true; }
+    }
+    if (state.hideAt < 0 || now < state.hideAt || focusInsideOverlay) { return false; }
+    return dismiss(state);
+}
+
+dynamic drawPreview(dynamic state, dynamic window, int color = 0x3278BE)
+{
+    if (state.target == null) { return false; }
+    geometry.border(window, state.target.bounds, color, 0x183A5B);
+    return true;
+}
+
+// Synchronize mounted content after a gesture or timer changed the model.
+dynamic present(dynamic state, dynamic dockHost, dynamic normalBounds, dynamic tabs)
+{
+    if (state.revealed == dockHost.id)
+    {
+        foreach (tab in tabs)
+        {
+            if (tab.id == dockHost.id) { return dockHosts.show(dockHost, tab.overlay); }
+        }
+    }
+    return dockHosts.show(dockHost, normalBounds);
+}
+
+#if TARGET_OS == "windows"
+// Pointer sampling also sees moves over native children and outside the surface.
+dynamic handleWindow(dynamic state, dynamic window, dynamic event, dynamic headers,
+    dynamic targets, dynamic tabs, int now, dynamic floatSize, bool focusInsideOverlay)
+{
+    dynamic origin = dockWindows.screenOrigin(window);
+    if (origin == null) { return false; }
+    dynamic changed = handle(state, event, headers, targets, tabs, now, origin[0], origin[1], floatSize);
+    if ((state.revealed != "" || state.hovered != "") && state.pressed == "")
+    {
+        dynamic pointer = dockWindows.pointerPosition(window);
+        if (pointer != null)
+        {
+            handle(state, dockEvents.event("move", "", 0, pointer[0], pointer[1]), [], [], tabs,
+                now, origin[0], origin[1], floatSize);
+        }
+    }
+    return tick(state, now, focusInsideOverlay) || changed;
+}
+// Observe the standard title-bar drag of a floating native pane.
+dynamic pollFloating(dynamic state, dynamic surfaceWindow, dynamic pane, dynamic targets)
+{
+    if (pane.window == null) { return false; }
+    dynamic model = dock.find(state.workspace, pane.id);
+    if (model == null || model.mode != "floating") { return false; }
+    if (mg_dock_watch(pane.window.handle) == 0) { return error(7184, "Cannot observe the floating pane"); }
+    dynamic drop = bytes(24, 0);
+    if (mg_dock_poll(pane.window.handle, surfaceWindow.handle, drop) == 0) { return false; }
+    dynamic target = findTarget(targets, dockWindows.signed32(drop, 0), dockWindows.signed32(drop, 4));
+    if (target != null) { dock.move(state.workspace, pane.id, target.area, "docked"); }
+    else {
+        model.bounds = geometry.Rect(dockWindows.signed32(drop, 8), dockWindows.signed32(drop, 12),
+            dockBytes.readU32LE(drop, 16), dockBytes.readU32LE(drop, 20));
+    }
+    return true;
+}
+#endif

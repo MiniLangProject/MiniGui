@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.dock_interaction as drag;
+import MiniGuiLib.docking as dock;
+import MiniGuiLib.presentation as geometry;
+import MiniGuiLib.surface_types as events;
+
+int main(dynamic args)
+{
+    dynamic header = geometry.Rect(0, 0, 100, 20);
+    dynamic edge = geometry.Rect(300, 30, 60, 200);
+    dynamic bounds = geometry.Rect(0, 20, 200, 150);
+    dynamic headers = [drag.DockHeader("inspector", header)];
+    dynamic targets = [drag.DockTarget("right", edge)];
+    dynamic tabs = [drag.DockTab("inspector", header, bounds)];
+    dynamic workspace = dock.Workspace([dock.Pane("inspector", "Inspector", "left", "docked", null, true)]);
+    dynamic state = drag.create(workspace);
+    drag.handle(state, events.event("mouse", "", 1, 10, 10), headers, targets, tabs, 0, 100, 60, bounds);
+    drag.handle(state, events.event("move", "", 0, 320, 100), headers, targets, tabs, 0, 100, 60, bounds);
+    if (!state.dragging || state.target.area != "right") { return 1; }
+    drag.handle(state, events.event("mouseup", "", 1, 320, 100), headers, targets, tabs, 0, 100, 60, bounds);
+    if (dock.find(workspace, "inspector").area != "right") { return 2; }
+    drag.handle(state, events.event("mouse", "", 1, 10, 10), headers, targets, tabs, 1, 100, 60, bounds);
+    drag.handle(state, events.event("move", "", 0, 400, 280), headers, targets, tabs, 1, 100, 60, bounds);
+    drag.handle(state, events.event("mouseup", "", 1, 400, 280), headers, targets, tabs, 1, 100, 60, bounds);
+    dynamic pane = dock.find(workspace, "inspector");
+    if (pane.mode != "floating" || pane.bounds.x != 500 || pane.bounds.y != 340) { return 3; }
+    dock.move(workspace, "inspector", "right", "docked");
+    if (!drag.pin(state, "inspector") || pane.active || pane.mode != "autoHide") { return 4; }
+    drag.handle(state, events.event("mouse", "", 1, 10, 10), headers, targets, tabs, 5, 100, 60, bounds);
+    if (!pane.active || state.revealed != "inspector") { return 5; }
+    drag.handle(state, events.event("move", "", 0, 400, 280), headers, targets, tabs, 10, 100, 60, bounds);
+    if (drag.tick(state, 259, false) || drag.tick(state, 261, true) || !drag.tick(state, 262, false) || pane.active)
+    { return 6; }
+    drag.pin(state, "inspector");
+    if (pane.mode != "docked" || !pane.active) { return 7; }
+    print("MiniGui drag docking passed");
+    return 0;
+}

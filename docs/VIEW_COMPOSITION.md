@@ -69,10 +69,53 @@ Windows surface forwards their input and paint messages to Win32.
 | `MiniGuiLib.accessibility` | Describe owner-drawn elements with stable IDs, roles, names, bounds, focus order and actions. |
 
 Bind properties and run view callbacks on the GUI thread. Pass model snapshots
-from workers through the dispatcher. The application supplies the dock or auto-hide overlay rectangle and implements
-drag feedback and pointer-driven auto-hide. The dock host can open and reuse a
-floating window and remount the same presentation factory in it. The accessibility
-tree supports keyboard navigation in MiniGui. A Windows UI Automation provider
-for the drawn tree is separate work. Annotations support formatted runs and BMP
-blocks. Loading RTF/XAML notes, editing rich documents, and image alpha
-composition require additional support.
+from workers through the dispatcher. ## Interactive docking
+
+Pass the shell's title-bar rectangles, drop targets and auto-hide tab rectangles
+to `dock_interaction.handleWindow` on each Windows surface poll. The controller
+tracks capture, applies a drag threshold and exposes the current drop target
+through `drawPreview`. A drop on a target docks the pane. A drop away from the
+targets opens a floating pane through `present`. From the same loop, call
+`pollFloating` for mounted floating panes. Dragging their native title bars
+back over a target docks them again.
+
+Use `pin` for a title-bar pin button. Hovering over an unpinned tab reveals its
+overlay after 140 ms. Moving away starts a 250 ms dismissal timer. Pass the
+overlay's current focus state to `handleWindow` so editing inside it keeps it open.
+The application supplies the shell's rectangles and renders its own chrome.
+
+## Windows UI Automation
+
+Build `native/windows/build.ps1` and deploy `minigui_desktop.dll` beside the
+application. Import `MiniGuiLib.automation_windows` in the Windows host, create
+an automation bridge for the surface, and publish the accessibility tree in
+client-pixel coordinates whenever its structure, positions or focus change.
+IDs must be unique within the tree and stable across updates. UI Automation
+clients can enumerate elements, navigate between relatives, inspect roles and
+bounds, set focus, and use the Invoke pattern on actionable elements.
+
+Call `automation.drain` from the UI loop to deliver actions to MiniLang.
+The native provider handles WM_GETOBJECT, owns the published snapshot, and
+posts actions back to the window. Native child HWNDs continue to use Windows'
+own providers. The custom provider covers the owner-drawn semantic tree with
+Invoke and focus. Text and Value patterns for custom nodes are outside this API.
+
+## Rich Text and RTF
+
+Place a standard `RichTextBox` in MSON. From Windows code-behind, import
+`MiniGuiLib.rich_text_windows` and pass the resulting control to `openFile`
+or `loadRtf`. Use `saveFile` or `saveRtf` for export. The document functions
+keep RTF bytes and support streams for the whole document or the selection.
+`RichTextBox` uses the Windows Rich Edit engine.
+
+The editor API exposes selection and replacement, undo and redo, clipboard,
+font, colors, bold, italics, underline, strikethrough, paragraph alignment,
+indentation, spacing and numbering. Selection offsets are native UTF-16
+positions. Font sizes and paragraph distances are in twips. These operations
+can be bound to the app's toolbar or workspace commands. RTF inputs and outputs
+are limited to 16 MiB. The drawing-surface annotations are independent of this
+editor and retain their formatted-run and BMP presentation API.
+
+Run `tests/presentation/run.ps1 -DesktopServices` on Windows after building the
+native backends to include the UI Automation registration and RTF round-trip
+smoke test.

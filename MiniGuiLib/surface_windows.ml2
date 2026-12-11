@@ -16,6 +16,7 @@ extern ptr SetFocus(ptr window) from "user32.dll";
 // GetKeyState returns a SHORT. The pinned compiler has no i16 extern return;
 // read the integer return register and only inspect its defined low 16 bits.
 extern i32 GetKeyState(i32 key) from "user32.dll";
+extern bool GetCursorPos(bytes point) from "user32.dll";
 extern bool ScreenToClient(ptr window, bytes point) from "user32.dll";
 extern bool ClientToScreen(ptr window, bytes point) from "user32.dll";
 extern i32 GetClassNameW(ptr window, bytes output, i32 capacity) from "user32.dll";
@@ -77,6 +78,7 @@ bool startupLogStarted = false;
 bool closePending = false;
 bool redrawPending = false;
 int pendingDpi = 0;
+bool captureLost = false;
 int pumpCalls = 0;
 int pumpMessages = 0;
 int pumpMouseMoves = 0;
@@ -91,7 +93,7 @@ bool firstPointerSeen = false;
 
 dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic lparam)
 {
-    global closePending, redrawPending, pendingDpi;
+    global closePending, redrawPending, pendingDpi, captureLost;
     if (message == 0x0010) { closePending = true; return 0; }
     if (message == 0x000F)
     {
@@ -100,6 +102,7 @@ dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic
         return 0;
     }
     if (message == 0x0014) { return 1; }
+    if (message == 0x0215) { captureLost = true; }
     if (message == 0x02E0)
     {
         pendingDpi = wparam & 65535;
@@ -182,7 +185,7 @@ dynamic updateSize(dynamic window)
 
 dynamic open(string title, int width, int height)
 {
-    global activeWindow, currentApplication, closePending, redrawPending, pendingDpi;
+    global activeWindow, currentApplication, closePending, redrawPending, pendingDpi, captureLost;
     if (activeWindow != 0) { return error(7108, "Desktop backend already has an open window"); }
     if (width < 100 || height < 100 || width > 16384 || height > 16384)
     {
@@ -228,6 +231,7 @@ dynamic open(string title, int width, int height)
     dynamic window = Window(handle, memoryDc, dc, bitmapHandle, oldBitmap, oldFont,
         width, height, false, 0, application, nativeWindow, [], [], 0, 0, true, dpi);
     pendingDpi = 0;
+    captureLost = false;
     activeWindow = handle;
     closePending = false;
     redrawPending = true;
@@ -286,11 +290,26 @@ dynamic close(dynamic window)
     return true;
 }
 
+dynamic pointerPosition(dynamic window)
+{
+    dynamic point = bytes(8, 0);
+    if (!GetCursorPos(point) || !ScreenToClient(window.handle, point)) { return null; }
+    return [signed32(point, 0), signed32(point, 4)];
+}
+
+dynamic screenOrigin(dynamic window)
+{
+    dynamic point = bytes(8, 0);
+    if (!ClientToScreen(window.handle, point)) { return null; }
+    return [signed32(point, 0), signed32(point, 4)];
+}
+
 dynamic pollOnce(dynamic window)
 {
-    global closePending, redrawPending, pendingDpi;
+    global closePending, redrawPending, pendingDpi, captureLost;
     if (window.closed || !IsWindow(window.handle)) { return types.event("close"); }
     if (closePending) { closePending = false; return types.event("close"); }
+    if (captureLost) { captureLost = false; return types.event("captureLost"); }
     if (pendingDpi > 0)
     {
         window.dpi = pendingDpi;

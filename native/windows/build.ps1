@@ -27,3 +27,14 @@ cl /nologo /std:c++17 /EHsc /MT /O2 /LD /DUNICODE /D_UNICODE /I"$sdk/build/nativ
 "@ | Set-Content -LiteralPath $buildCmd -Encoding ascii
 & $env:ComSpec /d /c $buildCmd
 if ($LASTEXITCODE -ne 0) { throw 'MiniGui native Windows build failed.' }
+
+$desktopSource = Join-Path $PSScriptRoot 'minigui_desktop.cpp'
+$desktopCmd = Join-Path $OutputDir 'compile-desktop.cmd'
+@"
+@echo off
+call "$devcmd" -arch=x64 -host_arch=x64 >nul
+if errorlevel 1 exit /b 1
+cl /nologo /std:c++17 /EHsc /MT /O2 /LD /DUNICODE /D_UNICODE "$desktopSource" /Fo"$OutputDir/minigui_desktop.obj" /link /IMPLIB:"$OutputDir/minigui_desktop.lib" /OUT:"$OutputDir/minigui_desktop.dll" user32.lib comctl32.lib oleaut32.lib uiautomationcore.lib
+"@ | Set-Content -LiteralPath $desktopCmd -Encoding ascii
+& $env:ComSpec /d /c $desktopCmd
+if ($LASTEXITCODE -ne 0) { throw 'MiniGui Windows desktop services build failed.' }

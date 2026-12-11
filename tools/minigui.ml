@@ -2942,6 +2942,13 @@ function main(args)
   end if
   copied = fs.copyFile(nativeSource, joinPath(dirname(outExe), nativeName), true)
   if typeof(copied) == "error" then print copied.message; return 1 end if
+  if opt(opts, "target") == "windows-x64" then
+    desktopSource = joinPath(dirname(nativeSource), "minigui_desktop.dll")
+    if fs.isFile(desktopSource) then
+      copied = fs.copyFile(desktopSource, joinPath(dirname(outExe), "minigui_desktop.dll"), true)
+      if typeof(copied) == "error" then print copied.message; return 1 end if
+    end if
+  end if
   rc = runCompiler(opt(opts, "compiler"), generated, outExe, opt(opts, "libraryDir"), opt(opts, "target"))
   if rc < 0 then print "Failed to start MiniLang compiler."; return 1 end if
   if rc != 0 then return rc end if

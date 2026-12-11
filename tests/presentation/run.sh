@@ -8,7 +8,7 @@ if [[ ! -x "$presentation_compiler" || ! -d "$presentation_std/std" ]]; then
     exit 2
 fi
 mkdir -p tests/tmp/presentation
-for presentation_suite in input_unicode layout_commands recording_contract clipboard_contract composition; do
+for presentation_suite in input_unicode layout_commands recording_contract clipboard_contract composition dock_interaction; do
     presentation_output="tests/tmp/presentation/$presentation_suite"
     "$presentation_compiler" "tests/presentation/$presentation_suite.ml2" "$presentation_output" \
         --target linux-x64 -DMINIGUI_SYSTEM_ONLY=1 -I "$presentation_std" -I . >"$presentation_output.build.log" 2>&1
