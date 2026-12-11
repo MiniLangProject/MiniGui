@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 - 2026-12-11
+
+- Accept Modern MiniLang (.ml2) event handlers in MSON applications and
+  reusable control factories.
+- Validate the two-parameter handler signature across line breaks, comments
+  and nested default expressions.
+
 ## 0.2.0 - 2026-12-11
 
 - Generate embeddable MiniLang control factories from existing MSON components.
