@@ -116,7 +116,13 @@ dynamic openWindowsExecutable(string executable,dynamic arguments)
     foreach (argument in arguments)
     {
         if (command != "") { command += " "; }
-        command += quoteWindowsArgument(argument);
+        string quoted = quoteWindowsArgument(argument);
+        // ShellExecute hands the command tail to the application. Some
+        // installers scan unquoted switches before decoding argument values.
+        if (argument == "" || nativeStrings.contains(argument," ") ||
+            nativeStrings.contains(argument,"\t") || nativeStrings.contains(argument,"\""))
+        { command += quoted; }
+        else { command += argument; }
     }
     dynamic result = ShellExecuteW(0,"open",executable,command,0,1);
     if (result <= 32) { return error(PROCESS_ERROR,"Windows could not start the executable (ShellExecute "+str(result)+")"); }
