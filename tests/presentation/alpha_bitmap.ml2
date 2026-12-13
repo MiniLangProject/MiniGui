@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.surface as surface;
+import std.bytes as bin;
+
+extern u32 GetPixel(ptr dc, i32 x, i32 y) from "gdi32.dll";
+
+int main(dynamic args)
+{
+    dynamic bmp = bytes(62, 0);
+    bin.writeU16LE(bmp, 0, 0x4D42);
+    bin.writeU32LE(bmp, 2, 62);
+    bin.writeU32LE(bmp, 10, 54);
+    bin.writeU32LE(bmp, 14, 40);
+    bin.writeU32LE(bmp, 18, 2);
+    bin.writeU32LE(bmp, 22, 1);
+    bin.writeU16LE(bmp, 26, 1);
+    bin.writeU16LE(bmp, 28, 32);
+    bin.writeU32LE(bmp, 34, 8);
+    bin.writeU32LE(bmp, 58, 0x80800000);
+    dynamic window = surface.openTransient("MiniGui bitmap smoke", 200, 150);
+    surface.clear(window, 0x0000FF);
+    if (!surface.alphaBitmap(window, 0, 0, 2, 1, "test", bmp, null)) { return 1; }
+    if (GetPixel(window.dc, 0, 0) != 0xFF0000 || GetPixel(window.dc, 1, 0) != 0x7F0080) { return 2; }
+    if (typeof(try(surface.alphaBitmap(window, 0, 0, 2, 1, "invalid", bytes(64, 0), null))) != "error") { return 3; }
+    surface.close(window);
+    print("MiniGui alpha bitmap passed");
+    return 0;
+}

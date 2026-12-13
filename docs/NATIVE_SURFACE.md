@@ -45,6 +45,7 @@ or `surface_windows.ml2` for the native Windows backend directly.
 | `clip(window,x,y,width,height)` | Push and intersect a clipping rectangle. |
 | `resetClip(window)` | Pop exactly one clipping state. |
 | `bitmap(window,x,y,width,height,path)` | Cached BMP loading and native scaling; asset paths also resolve relative to the executable and its parents. |
+| `alphaBitmap(window,x,y,width,height,key,bmp,original)` | Draw a bottom-up, 32-bit BI_RGB BMP with premultiplied BGRA pixels. The cache key identifies its content for the window lifetime. SVG recording embeds the original PNG or JPEG bytes. |
 | `present(window)` | Copy the backbuffer to the native window. |
 | `pickFile(window,saveMode,initialPath)` | Owned native workspace open/save dialog. |
 | `enableTray(window,title,restoreLabel,exitLabel)` | Adds a Windows notification-area icon and emits `trayRestore` or `trayExit` events. |

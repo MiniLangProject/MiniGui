@@ -36,6 +36,9 @@ extern bool ValidateRect(ptr window, ptr rectangle) from "user32.dll";
 extern i32 FillRect(ptr dc, bytes rectangle, ptr brush) from "user32.dll";
 extern ptr CreateCompatibleDC(ptr dc) from "gdi32.dll";
 extern ptr CreateCompatibleBitmap(ptr dc, i32 width, i32 height) from "gdi32.dll";
+extern ptr CreateDIBSection(ptr dc, bytes info, u32 usage, bytes pixels, ptr section, u32 offset) from "gdi32.dll";
+extern bool GdiAlphaBlend(ptr destination, i32 x, i32 y, i32 width, i32 height, ptr source,
+    i32 sourceX, i32 sourceY, i32 sourceWidth, i32 sourceHeight, u32 blend) from "gdi32.dll";
 extern bool DeleteDC(ptr dc) from "gdi32.dll";
 extern bool BitBlt(ptr destination, i32 x, i32 y, i32 width, i32 height,
     ptr source, i32 sourceX, i32 sourceY, u32 operation) from "gdi32.dll";
@@ -68,7 +71,7 @@ extern bool SetProcessDPIAware() from "user32.dll";
 extern i32 GetDeviceCaps(ptr dc, i32 index) from "gdi32.dll";
 extern bool GetTextExtentPoint32W(ptr dc, wstr text, i32 length, bytes size) from "gdi32.dll";
 extern bool SetWindowPos(ptr hwnd, ptr after, i32 x, i32 y, i32 width, i32 height, u32 flags) from "user32.dll";
-extern void RtlMoveMemory(bytes output, ptr address, u64 size) from "kernel32.dll";
+extern void RtlMoveMemory(ptr output, ptr address, u64 size) from "kernel32.dll";
 
 
 // Single GUI thread/window for this first desktop backend. Native callbacks
@@ -112,7 +115,7 @@ dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic
     {
         pendingDpi = wparam & 65535;
         dynamic rectangle = bytes(16, 0);
-        RtlMoveMemory(rectangle, lparam, 16);
+        RtlMoveMemory(nativeBytesPtr(rectangle), lparam, 16);
         int x = signed32(rectangle, 0);
         int y = signed32(rectangle, 4);
         SetWindowPos(handle, null, x, y, signed32(rectangle, 8) - x, signed32(rectangle, 12) - y, 0x14);
@@ -667,6 +670,22 @@ string resolveAsset(string path)
     return path;
 }
 
+dynamic cacheBitmap(dynamic window, string key, dynamic handle, int width, int height)
+{
+    dynamic dc = CreateCompatibleDC(window.windowDc);
+    if (dc == 0) { DeleteObject(handle); return error(7112, "Could not allocate bitmap context"); }
+    dynamic old = SelectObject(dc, handle);
+    if (old == 0 || old == -1)
+    {
+        DeleteDC(dc);
+        DeleteObject(handle);
+        return error(7112, "Could not select the bitmap");
+    }
+    dynamic entry = [key, handle, dc, old, width, height];
+    window.images = window.images + [entry];
+    return entry;
+}
+
 dynamic loadBitmap(dynamic window, string path)
 {
     foreach (entry in window.images) { if (entry[0] == path) { return entry; } }
@@ -687,12 +706,7 @@ dynamic loadBitmap(dynamic window, string path)
         DeleteObject(handle);
         return error(7112, "Bitmap dimensions are outside the supported range: " + actual);
     }
-    dynamic dc = CreateCompatibleDC(window.windowDc);
-    if (dc == 0) { DeleteObject(handle); return error(7112, "Could not allocate bitmap context"); }
-    dynamic old = SelectObject(dc, handle);
-    dynamic entry = [path, handle, dc, old, width, height];
-    window.images = window.images + [entry];
-    return entry;
+    return cacheBitmap(window, path, handle, width, height);
 }
 
 dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
@@ -704,6 +718,36 @@ dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
     dynamic ok = StretchBlt(window.dc, x, y, width, height, entry[2], 0, 0, entry[4], entry[5], 0x00CC0020);
     if (oldMode != 0) { SetStretchBltMode(window.dc, oldMode); }
     return ok;
+}
+
+dynamic loadAlphaBitmap(dynamic window, string identity, dynamic data)
+{
+    string key = "alpha:" + identity;
+    foreach (entry in window.images) { if (entry[0] == key) { return entry; } }
+    if (len(window.images) >= 512) { return error(7112, "MiniGui bitmap cache limit reached"); }
+    if (typeof(data) != "bytes" || len(data) < 54 || bin.readU16LE(data, 0) != 0x4D42 ||
+        bin.readU32LE(data, 10) != 54 || bin.readU32LE(data, 14) != 40 ||
+        bin.readU16LE(data, 26) != 1 || bin.readU16LE(data, 28) != 32 || bin.readU32LE(data, 30) != 0)
+    { return error(7112, "Expected a premultiplied 32-bit bitmap"); }
+    int width = signed32(data, 18);
+    int height = signed32(data, 22);
+    if (width < 1 || height < 1 || width > 1024 || height > 1024 || len(data) != 54 + width * height * 4)
+    { return error(7112, "Invalid alpha bitmap dimensions"); }
+    dynamic address = bytes(8, 0);
+    dynamic handle = CreateDIBSection(window.windowDc, slice(data, 14, 40), 0, address, null, 0);
+    if (handle == 0) { return error(7112, "Could not create an alpha bitmap"); }
+    dynamic pixels = bin.readU64LE(address, 0);
+    if (pixels == 0) { DeleteObject(handle); return error(7112, "Alpha bitmap has no pixel buffer"); }
+    RtlMoveMemory(pixels, nativeBytesPtr(data) + 54, width * height * 4);
+    return cacheBitmap(window, key, handle, width, height);
+}
+
+dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string key, dynamic bmp)
+{
+    if (window.closed || width <= 0 || height <= 0) { return false; }
+    dynamic entry = loadAlphaBitmap(window, key, bmp);
+    // AC_SRC_OVER, full source opacity and AC_SRC_ALPHA.
+    return GdiAlphaBlend(window.dc, x, y, width, height, entry[2], 0, 0, entry[4], entry[5], 0x01FF0000);
 }
 
 dynamic pickFile(dynamic window, bool saveMode, string initialPath)

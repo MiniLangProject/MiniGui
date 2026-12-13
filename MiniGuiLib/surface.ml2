@@ -238,6 +238,16 @@ dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
 #endif
 }
 
+dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string key, dynamic bmp, dynamic original)
+{
+    if (recordingActive) { return recording.originalBitmap(window, x, y, width, height, original); }
+#if TARGET_OS == "windows"
+    return backend.alphaBitmap(window, x, y, width, height, key, bmp);
+#else
+    return false;
+#endif
+}
+
 dynamic present(dynamic window)
 {
     if (recordingActive) { return true; }
