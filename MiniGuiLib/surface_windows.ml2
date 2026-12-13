@@ -736,7 +736,7 @@ dynamic loadAlphaBitmap(dynamic window, string identity, dynamic data)
     dynamic address = bytes(8, 0);
     dynamic handle = CreateDIBSection(window.windowDc, slice(data, 14, 40), 0, address, null, 0);
     if (handle == 0) { return error(7112, "Could not create an alpha bitmap"); }
-    dynamic pixels = bin.readU64LE(address, 0);
+    int pixels = bin.readU32LE(address, 0) | (bin.readU32LE(address, 4) << 32);
     if (pixels == 0) { DeleteObject(handle); return error(7112, "Alpha bitmap has no pixel buffer"); }
     RtlMoveMemory(pixels, nativeBytesPtr(data) + 54, width * height * 4);
     return cacheBitmap(window, key, handle, width, height);
