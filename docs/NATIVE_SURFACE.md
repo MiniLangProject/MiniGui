@@ -46,6 +46,9 @@ or `surface_windows.ml2` for the native Windows backend directly.
 | `bitmap(window,x,y,width,height,path)` | Cached BMP loading and native scaling; asset paths also resolve relative to the executable and its parents. |
 | `present(window)` | Copy the backbuffer to the native window. |
 | `pickFile(window,saveMode,initialPath)` | Owned native workspace open/save dialog. |
+| `enableTray(window,title,restoreLabel,exitLabel)` | Adds a Windows notification-area icon and emits `trayRestore` or `trayExit` events. |
+| `trayBackground(window)`, `setTrayBackground(window,hidden)` | Query minimized or hidden state, and hide or restore the window. |
+| `trayBalloon(window,title,body,severity,duration)` | Submit a Windows notification and clear it after the requested millisecond interval. Windows controls display policy. |
 | `getClipboardText(window)` | Read Unicode OS clipboard text as UTF-8 with LF newlines; return an empty string when no text is available. |
 | `setClipboardText(window,text)` | Publish Unicode text; return true on success or an explicit error. |
 | `setTitle(window,title)` | Update the native top-level title. |

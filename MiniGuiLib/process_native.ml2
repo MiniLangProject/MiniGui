@@ -60,6 +60,68 @@ extern ptr GetCurrentProcess() from "kernel32.dll";
 extern bool DuplicateHandle(ptr sourceProcess, ptr source, ptr targetProcess, bytes output, u32 access, bool inherit, u32 options) from "kernel32.dll";
 extern ptr CreateFileW(wstr name, u32 access, u32 share, ptr security, u32 creation, u32 attributes, ptr templateFile) from "kernel32.dll";
 extern u32 GetLastError() from "kernel32.dll";
+extern u32 GetSystemDirectoryW(bytes output,u32 units) from "kernel32.dll";
+extern i32 RegGetValueW(ptr root,wstr subkey,wstr name,u32 flags,ptr kind,bytes output,bytes size) from "advapi32.dll";
+extern ptr ShellExecuteW(ptr owner,wstr operation,wstr file,wstr arguments,ptr directory,i32 show) from "shell32.dll";
+
+string systemExecutable(string name)
+{
+    if (name == "" || nativeStrings.contains(name,"/") || nativeStrings.contains(name,"\\") || nativeStrings.contains(name,":"))
+    { return error(PROCESS_ERROR,"Expected a system executable file name"); }
+    dynamic directory = bytes(1024,0);
+    int units = GetSystemDirectoryW(directory,512);
+    if (units < 1 || units >= 512) { return error(PROCESS_ERROR,"Cannot locate the Windows system directory"); }
+    return nativePaths.join(decode16Z(directory),name);
+}
+
+dynamic registryString(bool machine,string key,string name)
+{
+    int root = -2147483647;
+    if (machine) { root = -2147483646; }
+    dynamic size = bytes(4,0);
+    dynamic output = bytes(32768,0);
+    putInteger(size,0,len(output),4);
+    int status = RegGetValueW(root,key,name,0x10002,0,output,size);
+    if (status == 2 || status == 3) { return ""; }
+    if (status != 0) { return error(PROCESS_ERROR,"Cannot read Windows registry value (Win32 "+str(status)+")"); }
+    return decode16Z(output);
+}
+
+int runWindowsTool(string executable,dynamic arguments)
+{
+    if (!nativePaths.isAbsolute(executable)) { return error(PROCESS_ERROR,"Expected an absolute path for the tool"); }
+    string command = quoteWindowsArgument(executable);
+    foreach (argument in arguments) { command += " "+quoteWindowsArgument(argument); }
+    dynamic encoded = wide(command);
+    if (len(encoded) > 65534) { return error(PROCESS_ERROR,"Windows command line exceeds 32767 UTF-16 units"); }
+    dynamic startup = bytes(104,0);
+    dynamic information = bytes(24,0);
+    putInteger(startup,0,104,4);
+    dynamic environment = windowsEnvironment(nativePaths.directoryName(executable));
+    if (!CreateProcessW(executable,encoded,0,0,false,0x08000400,environment,0,startup,information))
+    { return error(PROCESS_ERROR,"Could not start tool (Win32 "+str(GetLastError())+")"); }
+    dynamic handle = getInteger(information,0,8);
+    CloseHandle(getInteger(information,8,8));
+    defer CloseHandle(handle);
+    dynamic code = bytes(4,0);
+    if (WaitForSingleObject(handle,4294967295) != 0 || !GetExitCodeProcess(handle,code))
+    { return error(PROCESS_ERROR,"Cannot read tool completion"); }
+    return getInteger(code,0,4);
+}
+
+dynamic openWindowsExecutable(string executable,dynamic arguments)
+{
+    if (!nativePaths.isAbsolute(executable)) { return error(PROCESS_ERROR,"Expected an absolute path for the executable"); }
+    string command = "";
+    foreach (argument in arguments)
+    {
+        if (command != "") { command += " "; }
+        command += quoteWindowsArgument(argument);
+    }
+    dynamic result = ShellExecuteW(0,"open",executable,command,0,1);
+    if (result <= 32) { return error(PROCESS_ERROR,"Windows could not start the executable (ShellExecute "+str(result)+")"); }
+    return true;
+}
 
 dynamic wide(string value)
 {

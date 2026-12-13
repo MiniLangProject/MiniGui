@@ -6,6 +6,7 @@ import std.bytes as bin;
 import "surface_types.ml2" as types;
 import "minigui.ml" as gui;
 import "clipboard_windows.ml2" as nativeClipboard;
+import "tray_windows.ml2" as nativeTray;
 import std.fs as surfaceFiles;
 import std.process as surfaceProcess;
 import std.path as surfacePaths;
@@ -90,10 +91,13 @@ int pumpHeartbeatAt = 0;
 bool pumpStarted = false;
 bool firstActionSeen = false;
 bool firstPointerSeen = false;
+int trayTaskbarMessage = 0;
+bool trayTaskbarRestarted = false;
 
 dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic lparam)
 {
-    global closePending, redrawPending, pendingDpi, captureLost;
+    global closePending, redrawPending, pendingDpi, captureLost, trayTaskbarMessage, trayTaskbarRestarted;
+    if (trayTaskbarMessage != 0 && message == trayTaskbarMessage) { trayTaskbarRestarted = true; return 0; }
     if (message == 0x0010) { closePending = true; return 0; }
     if (message == 0x000F)
     {
@@ -136,6 +140,7 @@ struct Window
     int pendingHighSurrogate;
     bool firstPresent;
     int dpi;
+    dynamic tray;
 }
 
 int signed32(dynamic buffer, int offset)
@@ -229,7 +234,7 @@ dynamic open(string title, int width, int height)
     int dpi = GetDeviceCaps(dc, 88);
     if (dpi < 1) { dpi = 96; }
     dynamic window = Window(handle, memoryDc, dc, bitmapHandle, oldBitmap, oldFont,
-        width, height, false, 0, application, nativeWindow, [], [], 0, 0, true, dpi);
+        width, height, false, 0, application, nativeWindow, [], [], 0, 0, true, dpi, null);
     pendingDpi = 0;
     captureLost = false;
     activeWindow = handle;
@@ -255,8 +260,12 @@ dynamic open(string title, int width, int height)
 
 dynamic close(dynamic window)
 {
-    global activeWindow, currentApplication, closePending, redrawPending;
+    global activeWindow, currentApplication, closePending, redrawPending, trayTaskbarMessage, trayTaskbarRestarted;
     if (window.closed) { return true; }
+    nativeTray.close(window.tray);
+    window.tray = null;
+    trayTaskbarMessage = 0;
+    trayTaskbarRestarted = false;
     window.closed = true;
     while (window.clipDepth > 0) { RestoreDC(window.dc, -1); window.clipDepth = window.clipDepth - 1; }
     if (window.dc != 0)
@@ -306,8 +315,17 @@ dynamic screenOrigin(dynamic window)
 
 dynamic pollOnce(dynamic window)
 {
-    global closePending, redrawPending, pendingDpi, captureLost;
+    global closePending, redrawPending, pendingDpi, captureLost, trayTaskbarRestarted;
     if (window.closed || !IsWindow(window.handle)) { return types.event("close"); }
+    if (window.tray != null) { nativeTray.expire(window.tray,surfaceClock.ticks()); }
+    if (window.tray != null && trayTaskbarRestarted)
+    {
+        trayTaskbarRestarted = false;
+        dynamic restored = try(nativeTray.add(window.tray));
+        if (typeof(restored) == "error")
+        { nativeTray.setBackground(window.handle,false); window.tray = null; }
+        return types.event("redraw");
+    }
     if (closePending) { closePending = false; return types.event("close"); }
     if (captureLost) { captureLost = false; return types.event("captureLost"); }
     if (pendingDpi > 0)
@@ -344,6 +362,17 @@ dynamic pollOnce(dynamic window)
         return types.event("dispatched");
     }
     if (kind == 0x0010) { return types.event("close"); }
+    if (window.tray != null && kind == nativeTray.CALLBACK_MESSAGE)
+    {
+        string action = nativeTray.action(window.tray,lparam & 65535,wparam);
+        if (action != "") { return types.event(action); }
+        return types.event("dispatched");
+    }
+    if (window.tray != null && kind == window.tray.taskbarCreated)
+    {
+        trayTaskbarRestarted = true;
+        return types.event("dispatched");
+    }
     if (kind == 0x000F)
     {
         ValidateRect(window.handle, null);
@@ -668,6 +697,33 @@ dynamic pickFile(dynamic window, bool saveMode, string initialPath)
         filter = "MiniCrypTool workspace (*.mct2)|*.mct2|CrypTool 2 workspace (*.cwm)|*.cwm|All files (*.*)|*.*";
     }
     return gui.Dialog.fileWithPath(window.application, title, filter, saveMode, initialPath, "mct2");
+}
+
+dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLabel)
+{
+    global trayTaskbarMessage;
+    if (window.closed) { return error(7140,"Cannot attach a notification icon to a closed window"); }
+    if (window.tray == null)
+    {
+        window.tray = nativeTray.open(window.handle,SendMessageW(window.handle,0x007F,0,0),title,restoreLabel,exitLabel);
+        trayTaskbarMessage = window.tray.taskbarCreated;
+    }
+    else { window.tray.restoreLabel = restoreLabel; window.tray.exitLabel = exitLabel; }
+    return true;
+}
+
+bool trayBackground(dynamic window) { return nativeTray.background(window.handle); }
+
+dynamic setTrayBackground(dynamic window,bool hidden)
+{
+    if (window.closed || (hidden && window.tray == null)) { return false; }
+    return nativeTray.setBackground(window.handle,hidden);
+}
+
+dynamic trayBalloon(dynamic window,string title,string body,string severity,int duration)
+{
+    if (window.closed || window.tray == null) { return false; }
+    return nativeTray.balloon(window.tray,title,body,severity,duration);
 }
 
 dynamic getClipboardText(dynamic window)

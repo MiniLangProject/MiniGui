@@ -1,0 +1,27 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+import "../../MiniGuiLib/surface.ml2" as surface;
+import "../../MiniGuiLib/tray_windows.ml2" as tray;
+import "../../MiniGuiLib/process_native.ml2" as native;
+import std.fs as fs;
+
+dynamic require(bool condition,string detail)
+{
+    if (!condition) { return error(7958,"Notification area: "+detail); }
+    return true;
+}
+
+int main(dynamic args)
+{
+    dynamic window = surface.open("MiniGui notification test",480,300);
+    defer surface.close(window);
+    require(surface.enableTray(window,"MiniGui test","Open","Exit"),"Windows registered the tray icon");
+    require(surface.setTrayBackground(window,true) && surface.trayBackground(window),"window hides into the notification area");
+    require(surface.trayBalloon(window,"MiniGui test","Windows notification check","info",250),"Windows accepted a notification");
+    require(tray.action(null,0x401,0) == "trayRestore" && tray.action(null,0x405,0) == "trayRestore","keyboard and balloon activation");
+    require(surface.setTrayBackground(window,false) && !surface.trayBackground(window),"window restores from the notification area");
+    string curl = native.systemExecutable("curl.exe");
+    require(fs.isFile(curl) && native.runWindowsTool(curl,["--disable","--version"]) == 0,"system tool exits successfully");
+    require(native.registryString(true,"Software\\Microsoft\\Windows NT\\CurrentVersion","ProductName") != "","native string registry query");
+    print("MINIGUI WINDOWS TRAY PASS: 7 checks");
+    return 0;
+}

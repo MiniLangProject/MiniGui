@@ -45,3 +45,8 @@ The reproducible echo fixture and process driver are in MiniCrypTool2 under
 `docs/validation-tools/check_native_bootstrap.py`. A native Windows runtime was
 not available; argument/handle/environment behavior on Windows remains
 unverified by execution.
+On Windows, `systemExecutable` resolves a tool in the OS system directory.
+`runWindowsTool` starts an absolute executable without a shell or visible
+console and returns its exit code. `registryString` reads a string from the
+64-bit Windows registry. `openWindowsExecutable` asks the shell to start an
+absolute executable so that Windows can handle its elevation requirements.

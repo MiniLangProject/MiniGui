@@ -52,6 +52,38 @@ dynamic poll(dynamic window)
 #endif
 }
 
+dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLabel)
+{
+#if TARGET_OS == "windows"
+    if (!recordingActive) { return backend.enableTray(window,title,restoreLabel,exitLabel); }
+#endif
+    return false;
+}
+
+bool trayBackground(dynamic window)
+{
+#if TARGET_OS == "windows"
+    if (!recordingActive) { return backend.trayBackground(window); }
+#endif
+    return false;
+}
+
+dynamic setTrayBackground(dynamic window,bool hidden)
+{
+#if TARGET_OS == "windows"
+    if (!recordingActive) { return backend.setTrayBackground(window,hidden); }
+#endif
+    return false;
+}
+
+dynamic trayBalloon(dynamic window,string title,string body,string severity,int duration)
+{
+#if TARGET_OS == "windows"
+    if (!recordingActive) { return backend.trayBalloon(window,title,body,severity,duration); }
+#endif
+    return false;
+}
+
 // Use this in place of poll when a workspace has background UI producers.
 dynamic pollWithDispatcher(dynamic window, dynamic queue, int budget = 32)
 {
