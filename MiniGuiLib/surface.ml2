@@ -42,6 +42,25 @@ dynamic openTransient(string title, int width, int height)
 #endif
 }
 
+dynamic openPlaced(string title, dynamic placement = null, int workAreaPercent = 75)
+{
+#if TARGET_OS == "windows"
+    if (workAreaPercent < 1 || workAreaPercent > 100)
+    { return error(7100,"Window work area percentage must be between 1 and 100"); }
+    return backend.open(title,800,600,false,workAreaPercent,placement);
+#else
+    return error(7101,"Window placement requires the Windows MiniGui backend");
+#endif
+}
+
+dynamic windowPlacement(dynamic window)
+{
+#if TARGET_OS == "windows"
+    if (!recordingActive) { return backend.windowPlacement(window); }
+#endif
+    return null;
+}
+
 dynamic close(dynamic window)
 {
     if (recordingActive) { return true; }

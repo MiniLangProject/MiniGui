@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.surface as surface;
+import std.bytes as bin;
+
+extern bool GetWindowRect(ptr handle, bytes rectangle) from "user32.dll";
+extern ptr MonitorFromWindow(ptr handle, u32 flags) from "user32.dll";
+extern bool GetMonitorInfoW(ptr monitor, bytes info) from "user32.dll";
+extern bool ShowWindow(ptr handle, i32 command) from "user32.dll";
+extern bool IsZoomed(ptr handle) from "user32.dll";
+
+int coordinate(dynamic buffer, int offset)
+{
+    int number = bin.readU32LE(buffer,offset);
+    if (number >= 2147483648) { return number-4294967296; }
+    return number;
+}
+
+int main(dynamic args)
+{
+    dynamic first = surface.openPlaced("MiniGui default placement");
+    dynamic area = bytes(40,0);
+    dynamic outer = bytes(16,0);
+    bin.writeU32LE(area,0,len(area));
+    if (!GetMonitorInfoW(MonitorFromWindow(first.handle,0),area) || !GetWindowRect(first.handle,outer)) { return 1; }
+    int left = coordinate(area,20);
+    int top = coordinate(area,24);
+    int workWidth = coordinate(area,28)-left;
+    int workHeight = coordinate(area,32)-top;
+    int width = workWidth*75 div 100;
+    int height = workHeight*75 div 100;
+    if (coordinate(outer,0) != left+(workWidth-width) div 2 || coordinate(outer,4) != top+(workHeight-height) div 2 ||
+        coordinate(outer,8)-coordinate(outer,0) != width || coordinate(outer,12)-coordinate(outer,4) != height) { return 2; }
+    dynamic saved = surface.windowPlacement(first);
+    if (saved == null || saved[4]) { return 3; }
+    surface.close(first);
+
+    dynamic moved = [saved[0]+16,saved[1]+12,saved[2]-16,saved[3]-12,false];
+    foreach (maximized in [false,true])
+    {
+        moved[4] = maximized;
+        dynamic reopened = surface.openPlaced("MiniGui restored placement",moved);
+        dynamic actual = surface.windowPlacement(reopened);
+        if (actual == null || IsZoomed(reopened.handle) != maximized || actual[4] != maximized) { return 4; }
+        for (int i = 0; i < 4; i++) { if (actual[i] != moved[i]) { return 5; } }
+        ShowWindow(reopened.handle,6);
+        dynamic minimized = surface.windowPlacement(reopened);
+        if (minimized == null || minimized[4] != maximized) { return 6; }
+        surface.close(reopened);
+    }
+
+    dynamic relocated = surface.openPlaced("MiniGui placement after monitor removal",[100000,100000,100400,100300,false]);
+    if (MonitorFromWindow(relocated.handle,0) == 0) { return 7; }
+    surface.close(relocated);
+    print("MiniGui window placement passed");
+    return 0;
+}

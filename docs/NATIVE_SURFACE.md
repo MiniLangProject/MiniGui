@@ -36,6 +36,8 @@ or `surface_windows.ml2` for the native Windows backend directly.
 | Operation | Purpose |
 | --- | --- |
 | `open(title, width, height)` | Create a buffered top-level MiniGui window; dimensions are client pixels. |
+| `openPlaced(title, placement, workAreaPercent)` | Restore a saved placement or open a normal window centered in the work area on the pointer's monitor. The percentage defaults to 75 and applies to both outer dimensions. |
+| `windowPlacement(window)` | Return the position and size of the normal window and whether it is maximized. Return null for recording or unavailable native placement. |
 | `openTransient(title, width, height)` | Open a centered, borderless window with no taskbar button. Close it before opening the main surface on the same thread. |
 | `close(window)` | Dispose the window and owned GDI bitmaps/fonts/contexts. |
 | `poll(window)` | Return one normalized event without blocking. |
@@ -65,6 +67,13 @@ the callback. Mouse capture preserves drag/release events outside the window.
 `WM_CHAR` UTF-16 surrogate pairs are combined into valid UTF-8 input; printable
 AltGr text remains separate from command shortcuts. This is not a full IME
 composition implementation.
+
+Save the placement as a five-element array with four workspace coordinates
+for the normal rectangle and a Boolean for the maximized state. Pass it
+back to `openPlaced` unchanged. The backend preserves the normal rectangle
+when the window is maximized. Closing a minimized window remembers its most
+recent visible mode. Windows relocates a restored window that would lie
+entirely off-screen. [Win32 window placement](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowplacement)
 
 ## Pointer buttons
 
