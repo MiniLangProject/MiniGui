@@ -1,7 +1,7 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Windows x64 notification area support for the native MiniGui surface.
 package MiniGuiLib.tray_windows;
-import "process_native.ml2" as process;
+import "process_native.ml2" as trayProcess;
 import std.string as strings;
 import std.time as clock;
 
@@ -33,7 +33,7 @@ struct Tray
 dynamic utf16Field(dynamic data,int offset,int units,string value)
 {
     // Reserve room for the zero terminator and keep surrogate pairs together.
-    dynamic text = process.wide(strings.replaceAll(value,"\0"," "));
+    dynamic text = trayProcess.wide(strings.replaceAll(value,"\0"," "));
     int count = len(text)-2;
     if (count > (units-1)*2) { count = (units-1)*2; }
     if (count >= 2 && text[count-1] >= 216 && text[count-1] <= 219) { count -= 2; }
@@ -45,12 +45,12 @@ dynamic iconData(dynamic tray,int flags)
 {
     // Offsets and size of NOTIFYICONDATAW with eight-byte Win64 pointers.
     dynamic data = bytes(976,0);
-    process.putInteger(data,0,len(data),4);
-    process.putInteger(data,8,tray.owner,8);
-    process.putInteger(data,16,1,4);
-    process.putInteger(data,20,flags,4);
-    process.putInteger(data,24,CALLBACK_MESSAGE,4);
-    process.putInteger(data,32,tray.icon,8);
+    trayProcess.putInteger(data,0,len(data),4);
+    trayProcess.putInteger(data,8,tray.owner,8);
+    trayProcess.putInteger(data,16,1,4);
+    trayProcess.putInteger(data,20,flags,4);
+    trayProcess.putInteger(data,24,CALLBACK_MESSAGE,4);
+    trayProcess.putInteger(data,32,tray.icon,8);
     return data;
 }
 
@@ -59,7 +59,7 @@ dynamic add(dynamic tray)
     dynamic data = iconData(tray,0x87); // callback, icon, tooltip and show tooltip
     utf16Field(data,40,128,tray.title);
     if (!Shell_NotifyIconW(0,data)) { return error(7140,"Windows could not add the notification icon"); }
-    process.putInteger(data,816,4,4);
+    trayProcess.putInteger(data,816,4,4);
     if (!Shell_NotifyIconW(4,data))
     { Shell_NotifyIconW(2,iconData(tray,0)); return error(7140,"Could not set the notification icon version"); }
     return true;
@@ -87,7 +87,7 @@ dynamic balloon(dynamic tray,string title,string message,string severity,int dur
     int icon = 1;
     if (severity == "warning") { icon = 2; }
     if (severity == "error") { icon = 3; }
-    process.putInteger(data,948,icon,4);
+    trayProcess.putInteger(data,948,icon,4);
     if (!Shell_NotifyIconW(1,data)) { return error(7140,"Could not show the Windows notification"); }
     tray.balloonUntil = clock.ticks()+duration;
     return true;
