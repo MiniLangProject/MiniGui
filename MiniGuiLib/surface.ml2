@@ -33,6 +33,15 @@ dynamic open(string title, int width, int height)
 #endif
 }
 
+dynamic openTransient(string title, int width, int height)
+{
+#if TARGET_OS == "windows"
+    return backend.open(title, width, height, true);
+#else
+    return error(7101, "Transient presentation windows require the Windows MiniGui backend");
+#endif
+}
+
 dynamic close(dynamic window)
 {
     if (recordingActive) { return true; }

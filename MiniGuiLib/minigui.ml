@@ -2001,17 +2001,23 @@ struct Window
   /// @param title Human-readable title presented to the user.
   /// @param width Width in the coordinate or storage units used by the caller.
   /// @param height Height in the coordinate or storage units used by the caller.
-  static function create(app, id, title, width, height, clipChildren = false)
+  /// @param transient Use a borderless tool window that does not own application shutdown.
+  static function create(app, id, title, width, height, clipChildren = false, transient = false, x = 100, y = 100)
     if width <= 0 then width = 640 end if
     if height <= 0 then height = 400 end if
     useRegistered = _registerWindowClass()
     className = "MiniGuiWindow"
     if useRegistered == false then className = "#32770" end if
     style = WS_OVERLAPPEDWINDOW
+    extendedStyle = 0
+    if transient then
+      style = 0x80000000 // WS_POPUP
+      extendedStyle = 0x80 // WS_EX_TOOLWINDOW
+    end if
     if clipChildren then style = style | WS_CLIPCHILDREN end if
-    hwnd = CreateWindowExW(0, className, title, style, 100, 100, width, height, void, void, void, void)
+    hwnd = CreateWindowExW(extendedStyle, className, title, style, x, y, width, height, void, void, void, void)
     if hwnd == 0 and useRegistered then
-      hwnd = CreateWindowExW(0, "#32770", title, style, 100, 100, width, height, void, void, void, void)
+      hwnd = CreateWindowExW(extendedStyle, "#32770", title, style, x, y, width, height, void, void, void, void)
       useRegistered = false
     end if
     if hwnd != 0 then SetWindowLongPtrW(hwnd, GWLP_USERDATA, nativeRawValue(app)) end if
@@ -2027,8 +2033,9 @@ struct Window
     end if
     if clientWidth <= 0 then clientWidth = width end if
     if clientHeight <= 0 then clientHeight = height end if
-    win = NativeControl(id, "Window", hwnd, 0, title, 100, 100, clientWidth, clientHeight, true, true, title, -1, 0, 100, 0, 1, 10, 100, 100, clientWidth, clientHeight, clientWidth, clientHeight, void, clientWidth, clientHeight)
+    win = NativeControl(id, "Window", hwnd, 0, title, x, y, clientWidth, clientHeight, true, true, title, -1, 0, 100, 0, 1, 10, x, y, clientWidth, clientHeight, clientWidth, clientHeight, void, clientWidth, clientHeight)
     Application.addWindow(app, win)
+    if transient and app.startupWindow == win then app.startupWindow = void end if
     return win
   end function
 

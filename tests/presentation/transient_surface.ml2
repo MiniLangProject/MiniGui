@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.surface as surface;
+
+int main(dynamic args)
+{
+    dynamic splash = surface.openTransient("MiniGui transient", 581, 337);
+    if (splash.width != 581 || splash.height != 337 || splash.application.startupWindow != null) { return 1; }
+    surface.clear(splash, 0xB9CEEA);
+    if (!surface.present(splash)) { return 2; }
+    surface.close(splash);
+
+    dynamic mainWindow = surface.open("MiniGui main", 400, 200);
+    for (int i = 0; i < 32; i++)
+    {
+        dynamic event = surface.poll(mainWindow);
+        if (event.kind == "close") { return 3; }
+        if (event.kind == "none") { break; }
+    }
+    surface.close(mainWindow);
+    print("MiniGui transient surface passed");
+    return 0;
+}

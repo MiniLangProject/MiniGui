@@ -36,6 +36,7 @@ or `surface_windows.ml2` for the native Windows backend directly.
 | Operation | Purpose |
 | --- | --- |
 | `open(title, width, height)` | Create a buffered top-level MiniGui window; dimensions are client pixels. |
+| `openTransient(title, width, height)` | Open a centered, borderless window with no taskbar button. Close it before opening the main surface on the same thread. |
 | `close(window)` | Dispose the window and owned GDI bitmaps/fonts/contexts. |
 | `poll(window)` | Return one normalized event without blocking. |
 | `clear`, `rect`, `line` | Basic drawing primitives. |

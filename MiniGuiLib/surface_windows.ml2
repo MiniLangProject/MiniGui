@@ -26,6 +26,7 @@ extern ptr GetFocus() from "user32.dll";
 extern ptr GetDC(ptr window) from "user32.dll";
 extern i32 ReleaseDC(ptr window, ptr dc) from "user32.dll";
 extern bool GetClientRect(ptr window, bytes rectangle) from "user32.dll";
+extern i32 GetSystemMetrics(i32 index) from "user32.dll";
 extern bool AdjustWindowRectEx(bytes rectangle, u32 style, bool hasMenu, u32 extendedStyle) from "user32.dll";
 extern bool PeekMessageW(bytes message, ptr window, u32 minimum, u32 maximum, u32 remove) from "user32.dll";
 extern bool TranslateMessage(bytes message) from "user32.dll";
@@ -188,7 +189,7 @@ dynamic updateSize(dynamic window)
     return true;
 }
 
-dynamic open(string title, int width, int height)
+dynamic open(string title, int width, int height, bool transient = false)
 {
     global activeWindow, currentApplication, closePending, redrawPending, pendingDpi, captureLost;
     if (activeWindow != 0) { return error(7108, "Desktop backend already has an open window"); }
@@ -203,14 +204,33 @@ dynamic open(string title, int width, int height)
     dynamic area = bytes(16, 0);
     bin.writeU32LE(area, 8, width);
     bin.writeU32LE(area, 12, height);
-    int style = 0x00CF0000;
-    if (!AdjustWindowRectEx(area, style, false, 0)) { return error(7104, "Could not calculate Windows frame size"); }
+    if (!transient && !AdjustWindowRectEx(area, 0x00CF0000, false, 0))
+    {
+        gui.Application.dispose(application);
+        currentApplication = null;
+        return error(7104, "Could not calculate Windows frame size");
+    }
     int outerWidth = signed32(area, 8) - signed32(area, 0);
     int outerHeight = signed32(area, 12) - signed32(area, 4);
+    int x = 100;
+    int y = 100;
+    if (transient)
+    {
+        x = (GetSystemMetrics(0) - outerWidth) div 2;
+        y = (GetSystemMetrics(1) - outerHeight) div 2;
+        if (x < 0) { x = 0; }
+        if (y < 0) { y = 0; }
+    }
     traceStartup("MiniGui: creating top-level window");
-    dynamic nativeWindow = gui.Window.create(application, "native-surface", title, outerWidth, outerHeight, true);
+    dynamic nativeWindow = gui.Window.create(application, "native-surface", title, outerWidth, outerHeight, true, transient, x, y);
     dynamic handle = nativeWindow.handle;
-    if (handle == 0) { return error(7104, "MiniGui could not create the desktop window (Win32 " + str(gui.GetLastError()) + ")"); }
+    if (handle == 0)
+    {
+        int failure = gui.GetLastError();
+        gui.Application.dispose(application);
+        currentApplication = null;
+        return error(7104, "MiniGui could not create the desktop window (Win32 " + str(failure) + ")");
+    }
     traceStartup("MiniGui: allocating drawing surface");
     dynamic dc = GetDC(handle);
     if (dc == 0)
