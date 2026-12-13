@@ -124,6 +124,12 @@ bool background(dynamic owner) { return IsIconic(owner) || !IsWindowVisible(owne
 dynamic setBackground(dynamic owner,bool hidden)
 {
     if (hidden) { ShowWindow(owner,0); }
-    else { ShowWindow(owner,9); SetForegroundWindow(owner); }
+    else
+    {
+        // SW_RESTORE unmaximizes a hidden window. Only iconic windows need it.
+        if (IsIconic(owner)) { ShowWindow(owner,9); }
+        else { ShowWindow(owner,5); }
+        SetForegroundWindow(owner);
+    }
     return true;
 }
