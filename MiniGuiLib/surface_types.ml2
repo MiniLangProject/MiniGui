@@ -14,13 +14,14 @@ struct UiEvent
     bool ctrl;
     bool shift;
     bool alt;
+    int clickCount;
 }
 
 dynamic event(string kind, string text = "", int key = 0, int x = 0,
     int y = 0, int width = 0, int height = 0, bool ctrl = false,
-    bool shift = false, bool alt = false)
+    bool shift = false, bool alt = false, int clickCount = 1)
 {
-    return UiEvent(kind, text, key, x, y, width, height, ctrl, shift, alt);
+    return UiEvent(kind, text, key, x, y, width, height, ctrl, shift, alt, clickCount);
 }
 
 // Text and command keys are separate. AltGr may produce ordinary text while

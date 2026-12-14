@@ -71,6 +71,9 @@ extern bool SetBrushOrgEx(ptr dc, i32 x, i32 y, ptr oldOrigin) from "gdi32.dll";
 extern bool StretchBlt(ptr destination, i32 x, i32 y, i32 width, i32 height, ptr source, i32 sourceX, i32 sourceY, i32 sourceWidth, i32 sourceHeight, u32 operation) from "gdi32.dll";
 extern ptr SetCapture(ptr handle) from "user32.dll";
 extern bool ReleaseCapture() from "user32.dll";
+extern ptr GetCapture() from "user32.dll";
+extern ptr LoadCursorW(ptr instance, ptr name) from "user32.dll";
+extern ptr SetCursor(ptr cursor) from "user32.dll";
 extern bool SetProcessDPIAware() from "user32.dll";
 extern i32 GetDeviceCaps(ptr dc, i32 index) from "gdi32.dll";
 extern bool GetTextExtentPoint32W(ptr dc, wstr text, i32 length, bytes size) from "gdi32.dll";
@@ -102,12 +105,20 @@ bool firstActionSeen = false;
 bool firstPointerSeen = false;
 int trayTaskbarMessage = 0;
 bool trayTaskbarRestarted = false;
+dynamic cursorWindow = 0;
+dynamic cursorHandle = 0;
+string cursorShape = "";
 
 dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic lparam)
 {
     global closePending, redrawPending, pendingDpi, captureLost, trayTaskbarMessage, trayTaskbarRestarted, lastMaximized;
     if (trayTaskbarMessage != 0 && message == trayTaskbarMessage) { trayTaskbarRestarted = true; return 0; }
     if (message == 0x0010) { closePending = true; return 0; }
+    if (message == 0x0020 && (lparam & 65535) == 1 && handle == cursorWindow && cursorHandle != 0)
+    {
+        SetCursor(cursorHandle);
+        return 1;
+    }
     if (message == 0x000F)
     {
         ValidateRect(handle, null);
@@ -410,6 +421,30 @@ dynamic pointerPosition(dynamic window)
     return [signed32(point, 0), signed32(point, 4)];
 }
 
+bool setPointer(dynamic window, string shape)
+{
+    global cursorWindow, cursorHandle, cursorShape;
+    if (!(window is Window)) { return false; }
+    if (window.handle == cursorWindow && shape == cursorShape) { return true; }
+    int id = 32512;
+    if (shape == "text") { id = 32513; }
+    else if (shape == "wait") { id = 32514; }
+    else if (shape == "cross") { id = 32515; }
+    else if (shape == "resizeNWSE") { id = 32642; }
+    else if (shape == "resizeWE") { id = 32644; }
+    else if (shape == "resizeNS") { id = 32645; }
+    else if (shape == "pan") { id = 32646; }
+    else if (shape == "hand") { id = 32649; }
+    cursorHandle = LoadCursorW(null, id);
+    if (cursorHandle == 0) { cursorShape = ""; return false; }
+    cursorWindow = window.handle;
+    cursorShape = shape;
+    dynamic point = pointerPosition(window);
+    if (GetCapture() == window.handle || (point != null && point[0] >= 0 && point[0] < window.width && point[1] >= 0 && point[1] < window.height))
+    { SetCursor(cursorHandle); }
+    return true;
+}
+
 dynamic screenOrigin(dynamic window)
 {
     dynamic point = bytes(8, 0);
@@ -487,20 +522,22 @@ dynamic pollOnce(dynamic window)
         updateSize(window);
         return types.event("resize", "", 0, 0, 0, window.width, window.height);
     }
-    if (kind == 0x0201 || kind == 0x0202 || kind == 0x0204 || kind == 0x0205 || kind == 0x0207 || kind == 0x0208 || kind == 0x0200)
+    if (kind >= 0x0200 && kind <= 0x0209)
     {
         bool ctrl = (wparam & 8) != 0;
         bool shift = (wparam & 4) != 0;
         bool alt = keyDown(18);
         string eventKind = "move";
         int button = 0;
-        if (kind == 0x0201) { SetFocus(window.handle); SetCapture(window.handle); eventKind = "mouse"; button = 1; }
+        int clickCount = 1;
+        if (kind == 0x0203 || kind == 0x0206 || kind == 0x0209) { clickCount = 2; }
+        if (kind == 0x0201 || kind == 0x0203) { SetFocus(window.handle); SetCapture(window.handle); eventKind = "mouse"; button = 1; }
         if (kind == 0x0202) { ReleaseCapture(); eventKind = "mouseup"; button = 1; }
-        if (kind == 0x0204) { SetFocus(window.handle); eventKind = "mouse"; button = 3; }
-        if (kind == 0x0205) { eventKind = "mouseup"; button = 3; }
-        if (kind == 0x0207) { SetFocus(window.handle); eventKind = "mouse"; button = 2; }
+        if (kind == 0x0204 || kind == 0x0206) { SetFocus(window.handle); SetCapture(window.handle); eventKind = "mouse"; button = 3; }
+        if (kind == 0x0205) { ReleaseCapture(); eventKind = "mouseup"; button = 3; }
+        if (kind == 0x0207 || kind == 0x0209) { SetFocus(window.handle); eventKind = "mouse"; button = 2; }
         if (kind == 0x0208) { eventKind = "mouseup"; button = 2; }
-        return types.event(eventKind, "", button, signed16(lparam), signed16(lparam >> 16), 0, 0, ctrl, shift, alt);
+        return types.event(eventKind, "", button, signed16(lparam), signed16(lparam >> 16), 0, 0, ctrl, shift, alt, clickCount);
     }
     if (kind == 0x020A)
     {

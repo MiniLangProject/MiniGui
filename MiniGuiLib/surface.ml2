@@ -71,6 +71,14 @@ dynamic close(dynamic window)
 #endif
 }
 
+bool setPointer(dynamic window, string shape)
+{
+#if TARGET_OS == "windows"
+    if (!recordingActive) { return backend.setPointer(window, shape); }
+#endif
+    return false;
+}
+
 dynamic poll(dynamic window)
 {
 #if TARGET_OS == "windows"

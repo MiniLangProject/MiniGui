@@ -1473,7 +1473,7 @@ function _registerWindowClass()
   if namePtr == 0 then return false end if
 
   cls = bytes(72, 0)
-  _writeU32LE(cls, 0, 0)
+  _writeU32LE(cls, 0, 8) // CS_DBLCLKS
   _writePtrLE(cls, 8, cb)
   _writeU32LE(cls, 16, 0)
   _writeU32LE(cls, 20, 0)
