@@ -114,7 +114,7 @@ dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic
     global closePending, redrawPending, pendingDpi, captureLost, trayTaskbarMessage, trayTaskbarRestarted, lastMaximized;
     if (trayTaskbarMessage != 0 && message == trayTaskbarMessage) { trayTaskbarRestarted = true; return 0; }
     if (message == 0x0010) { closePending = true; return 0; }
-    if (message == 0x0020 && (lparam & 65535) == 1 && handle == cursorWindow && cursorHandle != 0)
+    if (message == 0x0020 && (lparam & 65535) == 1 && handle == cursorWindow && wparam == handle && cursorHandle != 0)
     {
         SetCursor(cursorHandle);
         return 1;
@@ -424,7 +424,7 @@ dynamic pointerPosition(dynamic window)
 bool setPointer(dynamic window, string shape)
 {
     global cursorWindow, cursorHandle, cursorShape;
-    if (!(window is Window)) { return false; }
+    if (!(window is Window) || window.closed) { return false; }
     if (window.handle == cursorWindow && shape == cursorShape) { return true; }
     int id = 32512;
     if (shape == "text") { id = 32513; }
@@ -532,9 +532,9 @@ dynamic pollOnce(dynamic window)
         int clickCount = 1;
         if (kind == 0x0203 || kind == 0x0206 || kind == 0x0209) { clickCount = 2; }
         if (kind == 0x0201 || kind == 0x0203) { SetFocus(window.handle); SetCapture(window.handle); eventKind = "mouse"; button = 1; }
-        if (kind == 0x0202) { ReleaseCapture(); eventKind = "mouseup"; button = 1; }
+        if (kind == 0x0202) { if ((wparam & 2) == 0) { ReleaseCapture(); } eventKind = "mouseup"; button = 1; }
         if (kind == 0x0204 || kind == 0x0206) { SetFocus(window.handle); SetCapture(window.handle); eventKind = "mouse"; button = 3; }
-        if (kind == 0x0205) { ReleaseCapture(); eventKind = "mouseup"; button = 3; }
+        if (kind == 0x0205) { if ((wparam & 1) == 0) { ReleaseCapture(); } eventKind = "mouseup"; button = 3; }
         if (kind == 0x0207 || kind == 0x0209) { SetFocus(window.handle); eventKind = "mouse"; button = 2; }
         if (kind == 0x0208) { eventKind = "mouseup"; button = 2; }
         return types.event(eventKind, "", button, signed16(lparam), signed16(lparam >> 16), 0, 0, ctrl, shift, alt, clickCount);
@@ -1001,7 +1001,7 @@ dynamic recordNativeMessage(int kind)
         pumpMouseMoves += 1;
         if (!firstPointerSeen) { firstPointerSeen = true; traceStartup("MiniGui: first native pointer movement received"); }
     }
-    if (kind == 0x0201) { pumpClicks += 1; }
+    if (kind == 0x0201 || kind == 0x0203) { pumpClicks += 1; }
     if (kind == 0x0100 || kind == 0x0104) { pumpKeys += 1; }
     if (kind == 0x020A) { pumpWheels += 1; }
     if (!firstActionSeen && (kind == 0x0201 || kind == 0x0100 || kind == 0x0104 || kind == 0x020A))

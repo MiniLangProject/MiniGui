@@ -41,6 +41,7 @@ or `surface_windows.ml2` for the native Windows backend directly.
 | `openTransient(title, width, height)` | Open a centered, borderless window with no taskbar button. Close it before opening the main surface on the same thread. |
 | `close(window)` | Dispose the window and owned GDI bitmaps/fonts/contexts. |
 | `poll(window)` | Return one normalized event without blocking. |
+| `setPointer(window,shape)` | Select a system cursor for the native client surface. Supported shapes are `arrow`, `text`, `hand`, `cross`, `wait`, `resizeNWSE`, `resizeWE`, `resizeNS` and `pan`. Returns false for a recording target. |
 | `clear`, `rect`, `line` | Basic drawing primitives. |
 | `textFont(window,x,y,text,color,size,bold)` | UTF-16 GDI text using cached Segoe UI fonts; size is pixels. |
 | `roundRect`, `ellipse`, `polygon` | Filled shapes; polygon points are `[[x,y], ...]`. |
@@ -81,9 +82,11 @@ The Windows surface forwards left, middle and right button down/up events as
 `mouse` and `mouseup`. The normalized `key`/button value is 1 for left, 2 for
 middle and 3 for right; movement uses 0. Coordinates stay client-relative and
 Ctrl/Shift/Alt modifier state is preserved. Button down focuses the window.
-Left-button capture preserves dragging/release outside the client area; right
-and middle buttons do not capture. Hosts can use right-button events for a
-context menu without losing their existing left-button gesture behavior.
+Windows recognizes double-clicks with its configured time and distance. The
+second down is a normal `mouse` event with `clickCount` set to 2. Hosts match
+both clicks to the same control when drawing multiple controls on the surface.
+The left and right buttons preserve dragging and release outside the client
+area through capture. The middle button does not capture.
 
 ## Unicode text clipboard
 
