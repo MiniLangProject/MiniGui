@@ -62,19 +62,25 @@ int main(dynamic args)
     dynamic window = gui.Window.create(app, "actions", "MiniGui action bar loading", 480, 240);
     dynamic menu = gui.MenuBar.create(app, window, "menu", "", 8, 8, 340, 28, ["File", "Edit", "View"]);
     dynamic tools = gui.ToolBar.create(app, window, "toolbar", "", 8, 52, 340, 28, ["New", "Open", "Save"]);
+    dynamic beforeLink = gui.Button.create(app, window, "beforeLink", "Start", 8, 144, 120, 25);
     dynamic link = gui.LinkLabel.create(app, window, "link", "Test link", 8, 96, 120, 32, "about:blank");
+    dynamic afterLink = gui.Button.create(app, window, "afterLink", "Next", 140, 144, 120, 25);
     dynamic menuClicks = Clicks(0, "");
     dynamic menuAlias = Clicks(0, "");
     dynamic toolClicks = Clicks(0, "");
     dynamic toolAlias = Clicks(0, "");
     dynamic linkClicks = Clicks(0, false);
     dynamic linkAlias = Clicks(0, false);
+    dynamic linkFocus = Clicks(0, false);
+    dynamic nextFocus = Clicks(0, false);
     gui.Events.bindClick(app, menu, onClick, menuClicks);
     gui.Events.bindClicked(app, menu, onClick, menuAlias);
     gui.Events.bindClick(app, tools, onClick, toolClicks);
     gui.Events.bindClicked(app, tools, onClick, toolAlias);
     gui.Events.bindClick(app, link, onClick, linkClicks);
     gui.Events.bindClicked(app, link, onClick, linkAlias);
+    gui.Events.bindFocus(app, link, onClick, linkFocus);
+    gui.Events.bindFocus(app, afterLink, onClick, nextFocus);
     if (!check(gui.Control.getText(menu) == "  File    Edit    View", "initial menu text")) { return 1; }
     if (!check(gui.Control.getText(tools) == "  New  |  Open  |  Save", "initial toolbar text")) { return 1; }
     gui.Window.show(window);
@@ -102,6 +108,34 @@ int main(dynamic args)
     if (!check(gui.Control.addItem(tools, "Restored") == 0, "first index after caption")) { return 1; }
     if (!expectClick(app, window, toolClicks, toolAlias, "toolbar-restored", "Restored")) { return 1; }
     if (!expectClick(app, window, linkClicks, linkAlias, "link-label", true)) { return 1; }
+    if (!check(gui.Control.focus(beforeLink), "focus the control before the link")) { return 1; }
+    while (gui.Application.pump(app, false)) {}
+    linkFocus.count = 0;
+    gui.Window.setTitle(window, "MiniGui action bar link-tab");
+    int deadline = clock.ticks() + 2500;
+    while (linkFocus.count == 0 && clock.ticks() < deadline)
+    {
+        gui.Application.pump(app, false);
+        clock.sleep(4);
+    }
+    if (!check(linkFocus.count == 1, "Tab must focus the link")) { return 1; }
+    if (!expectClick(app, window, linkClicks, linkAlias, "link-enter", true)) { return 1; }
+    if (!expectClick(app, window, linkClicks, linkAlias, "link-space", true)) { return 1; }
+    if (!check(gui.Control.setText(link, "Ä & <Link>") && gui.Control.getText(link) == "Ä & <Link>",
+               "read back the link caption") ||
+        !check(gui.Control.focus(beforeLink) && gui.Control.setEnabled(link, false),
+               "disable the link from another focused control")) { return 1; }
+    while (gui.Application.pump(app, false)) {}
+    nextFocus.count = 0;
+    gui.Window.setTitle(window, "MiniGui action bar link-tab-disabled");
+    deadline = clock.ticks() + 2500;
+    while (nextFocus.count == 0 && clock.ticks() < deadline)
+    {
+        gui.Application.pump(app, false);
+        clock.sleep(4);
+    }
+    if (!check(nextFocus.count == 1 && linkFocus.count == 1 && linkClicks.count == 1,
+               "Tab must skip the disabled link")) { return 1; }
     print("MiniGui native action bars passed");
     return 0;
 }

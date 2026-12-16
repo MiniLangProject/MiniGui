@@ -177,6 +177,21 @@ int main(dynamic args)
     }
     present(app, window, editor, focus, line + "\n" + line + "\n" + line, phases, "right-aligned");
 
+    string centered = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Courier New;}}"
+                    + "\\pard\\qc\\f0\\fs36 " + line + "\\par " + line + "}";
+    string twoLines = line + "\n" + line;
+    if (!rich.loadRtf(editor, bytes(centered)) || !rich.select(editor, 0, len(twoLines)) ||
+        !rich.formatParagraph(editor, 3, 0, 0, 0, 0)) { return 4; }
+    present(app, window, editor, focus, twoLines, phases, "centered-text");
+    if (!rich.select(editor, 0, len(twoLines)) || !rich.formatParagraph(editor, 3, 0, 0, 0, 1)) { return 5; }
+    present(app, window, editor, focus, twoLines, phases, "centered-bullets");
+    if (!rich.select(editor, 0, len(twoLines)) || !rich.formatParagraph(editor, 1, -1, -1, -1, -1) ||
+        !rich.formatParagraph(editor, 3, -1, -1, -1, -1)) { return 8; }
+    present(app, window, editor, focus, twoLines, phases, "centered-realigned");
+    if (!rich.select(editor, 0, len(twoLines)) || !rich.formatParagraph(editor, 3, 0, 0, 0, 2)) { return 6; }
+    if (!rich.loadRtf(editor, rich.saveRtf(editor))) { return 7; }
+    present(app, window, editor, focus, twoLines, phases, "centered-decimals");
+
     gui.Application.dispose(app);
     print("MiniGui native list markers passed");
     return 0;

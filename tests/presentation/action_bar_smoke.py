@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Test action bars and LinkLabel with native mouse input on Win32 and X11."""
+"""Test action bars and LinkLabel with native input on Win32 and X11."""
 
 import os
 import subprocess
@@ -11,6 +11,28 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "minigui"))
 
 from gui_parity import WindowsClient, X11Client, wait_for
+
+
+def key_input(client, window, phase):
+    keys = {
+        "link-tab": (9, "Tab"),
+        "link-tab-disabled": (9, "Tab"),
+        "link-enter": (13, "Return"),
+        "link-space": (32, "space"),
+    }
+    key, name = keys[phase]
+    if sys.platform == "win32":
+        point = client.types.POINT(32, 155 if key == 9 else 110)
+        target = client.user32.ChildWindowFromPointEx(window, point, 0x7)
+        if not target or target == window:
+            raise RuntimeError(f"No native target for {phase}")
+        if not client.user32.PostMessageW(target, 0x0100, key, 1):
+            raise RuntimeError(f"Could not send key down for {phase}")
+        if not client.user32.PostMessageW(target, 0x0101, key, 0xC0000001):
+            raise RuntimeError(f"Could not send key up for {phase}")
+    else:
+        subprocess.run(["xdotool", "windowfocus", "--sync", str(window), "key", name],
+                       check=True, timeout=5)
 
 
 def main(executable):
@@ -30,6 +52,10 @@ def main(executable):
         ("toolbar-caption", 30, 64),
         ("toolbar-restored", 30, 64),
         ("link-label", 38, 112),
+        ("link-tab", None, None),
+        ("link-enter", None, None),
+        ("link-space", None, None),
+        ("link-tab-disabled", None, None),
     )
     with subprocess.Popen([str(Path(executable).resolve())]) as app:
         try:
@@ -38,7 +64,10 @@ def main(executable):
                 window = wait_for(app, title, lambda: client.find(app.pid, title))
                 if phase == "menu-file":
                     time.sleep(0.15)
-                client.click(window, x * scale, y * scale)
+                if x is None:
+                    key_input(client, window, phase)
+                else:
+                    client.click(window, x * scale, y * scale)
             if app.wait(timeout=8):
                 raise RuntimeError("Action bar callback assertions failed")
         finally:

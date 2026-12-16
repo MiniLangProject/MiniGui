@@ -107,6 +107,13 @@ static void set_paragraph_style(GtkTextTag *tag, const MgRtfStyle *style, gboole
             // Wrapped lines keep the document's continuation indent.
             int marker = mg_rtf_list_marker_margin(style->left, style->first);
             indent = MAX(0, marker + marker_slot - left);
+            if (style->alignment == 3) {
+                // Pango ignores paragraph indentation for centered text. Reserve the
+                // marker width in the margin and keep the marker's offset from the text.
+                int gap = left + indent - marker;
+                left += gap;
+                indent -= gap;
+            }
         } else if (style->alignment == 2) {
             // GTK applies a positive first-line indent from the right edge.
             // Preserve the RTF indent in the tag without shifting that edge.
@@ -441,7 +448,9 @@ int mg_rtf_paragraph(Node *node, int alignment, int indent, int hanging, int spa
         int previous_alignment = 1;
         if (margins || align)
             previous = effective_list_and_margins(&start, &left, &first, &previous_alignment);
-        if (align && alignment != previous_alignment && (alignment == 2 || previous_alignment == 2))
+        gboolean right = alignment == 2 || previous_alignment == 2;
+        gboolean centered_list = previous > 0 && (alignment == 3 || previous_alignment == 3);
+        if (align && alignment != previous_alignment && (right || centered_list))
             margins = TRUE;
         if (margins) {
             int leading = indent >= 0 ? indent : left + first;

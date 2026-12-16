@@ -50,13 +50,29 @@ def marker_shapes(frame, expected_rows, scale):
     return shapes
 
 
-def check_right_edges(frame, scale):
-    box = tuple(pixel * scale for pixel in (12, 8, 433, 218))
+EDITOR_TEXT_BOX = (12, 8, 433, 218)
+
+
+def row_bounds(frame, scale):
+    box = tuple(pixel * scale for pixel in EDITOR_TEXT_BOX)
     ink = frame.crop(box).convert("L").point(lambda value: 255 if value < 100 else 0)
     rows = groups((y for y in range(ink.height) if ink.crop((0, y, ink.width, y + 1)).getbbox()), 3 * scale)
-    edges = [ink.crop((0, top, ink.width, bottom)).getbbox()[2] for top, bottom in rows]
-    if len(edges) != 3 or min(edges) < ink.width * 0.7 or max(edges) - min(edges) > 2 * scale:
+    return [ink.crop((0, top, ink.width, bottom)).getbbox() for top, bottom in rows]
+
+
+def check_right_edges(frame, scale):
+    edges = [row[2] for row in row_bounds(frame, scale)]
+    width = (EDITOR_TEXT_BOX[2] - EDITOR_TEXT_BOX[0]) * scale
+    if len(edges) != 3 or min(edges) < width * 0.7 or max(edges) - min(edges) > 2 * scale:
         raise ValueError(f"right-aligned text ended at different positions {edges}")
+
+
+def check_centered(text, listed, scale):
+    if len(text) != 2 or len(listed) != len(text):
+        raise ValueError(f"expected two centered rows, found {listed}")
+    for (left, _, right, _), (marker, _, end, _) in zip(text, listed):
+        if end - marker <= right - left or abs(marker + end - left - right) > 6 * scale:
+            raise ValueError(f"marker and text should be centered together: {(left, right)} -> {(marker, end)}")
 
 
 def send_key(client, window, text, windows):
@@ -89,6 +105,7 @@ def main(executable):
         with subprocess.Popen([str(executable), directory]) as app:
             try:
                 marker_sets = {}
+                centered = []
                 plain, numbered, empty = (True, False), (True, True), (False, True)
                 phases = {
                     "plain": (plain,) * 4,
@@ -109,6 +126,10 @@ def main(executable):
                     "terminal-formatted": (plain, empty),
                     "terminal-reopened": (plain, empty),
                     "right-aligned": (plain,) * 3,
+                    "centered-text": (plain,) * 2,
+                    "centered-bullets": (numbered,) * 2,
+                    "centered-realigned": (numbered,) * 2,
+                    "centered-decimals": (numbered,) * 2,
                 }
                 for phase, action in phases.items():
                     title = "MiniGui rich lists " + phase
@@ -121,6 +142,10 @@ def main(executable):
                     try:
                         if phase == "right-aligned":
                             check_right_edges(frame, scale)
+                        elif phase == "centered-text":
+                            centered = row_bounds(frame, scale)
+                        elif phase.startswith("centered-"):
+                            check_centered(centered, row_bounds(frame, scale), scale)
                         else:
                             marker_sets[phase] = marker_shapes(frame, action, scale)
                     except ValueError as error:

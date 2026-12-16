@@ -361,6 +361,22 @@ extern function GetStockObject(index as int) from "gdi32.dll" returns ptr
 extern function SelectObject(hdc as ptr, object as ptr) from "gdi32.dll" returns ptr
 /// @internal
 extern function GetTextExtentPoint32W(hdc as ptr, text as ptr, count as int, extent as bytes) from "gdi32.dll" returns bool
+/// @internal
+extern function SaveDC(hdc as ptr) from "gdi32.dll" returns int
+/// @internal
+extern function RestoreDC(hdc as ptr, saved as int) from "gdi32.dll" returns bool
+/// @internal
+extern function SetBkMode(hdc as ptr, mode as int) from "gdi32.dll" returns int
+/// @internal
+extern function GetSysColor(index as int) from "user32.dll" returns u32
+/// @internal
+extern function GetSysColorBrush(index as int) from "user32.dll" returns ptr
+/// @internal
+extern function FillRect(hdc as ptr, rect as bytes, brush as ptr) from "user32.dll" returns int
+/// @internal
+extern function DrawTextW(hdc as ptr, text as wstr, count as int, rect as bytes, flags as u32) from "user32.dll" returns int
+/// @internal
+extern function DrawFocusRect(hdc as ptr, rect as bytes) from "user32.dll" returns bool
 /// Computes the UTF-16 capacity required for a UTF-8 string.
 /// @internal
 extern function MultiByteToWideCharSize(codePage as u32, flags as u32, text as cstr, inputCount as int, output as ptr, outputCount as int) from "kernel32.dll" symbol "MultiByteToWideChar" returns int
@@ -456,6 +472,7 @@ const WM_DESTROY = 2
 const WM_CLOSE = 16
 /// Defines the wm command constant used by the minigui module.
 const WM_COMMAND = 273
+const WM_DRAWITEM = 43
 /// Defines the wm notify constant used by the minigui module.
 const WM_NOTIFY = 78
 /// Defines the wm ctlcoloredit constant used by the minigui module.
@@ -498,6 +515,7 @@ const VK_SHIFT = 16
 const GWL_STYLE = -16
 /// Defines the vk return constant used by the minigui module.
 const VK_RETURN = 13
+const BM_CLICK = 245
 /// Defines the vk escape constant used by the minigui module.
 const VK_ESCAPE = 27
 /// Defines the wm rbuttonup constant used by the minigui module.
@@ -755,6 +773,12 @@ const IMAGE_BITMAP = 0
 const LR_LOADFROMFILE = 16
 /// Defines the bs pushbutton constant used by the minigui module.
 const BS_PUSHBUTTON = 0
+const BS_OWNERDRAW = 11
+const DT_WORDBREAK = 16
+const DT_NOPREFIX = 2048
+const ODS_DISABLED = 4
+const ODS_FOCUS = 16
+const ODS_NOFOCUSRECT = 512
 /// Defines the bs autocheckbox constant used by the minigui module.
 const BS_AUTOCHECKBOX = 3
 /// Defines the bs autoradiobutton constant used by the minigui module.
@@ -825,6 +849,9 @@ const TTM_SETMAXTIPWIDTH = 1048
 const SW_SHOW = 5
 /// Defines the color btnface constant used by the minigui module.
 const COLOR_BTNFACE = 15
+const COLOR_GRAYTEXT = 17
+const COLOR_HOTLIGHT = 26
+const TRANSPARENT = 1
 /// Defines the rdw invalidate constant used by the minigui module.
 const RDW_INVALIDATE = 1
 /// Defines the rdw erase constant used by the minigui module.
@@ -1429,6 +1456,37 @@ function _dispatchWindowMessage(app, message)
   return true
 end function
 
+/// Paints a keyboard-focusable native button with the link label appearance.
+/// @internal
+function _drawLinkLabel(app, item)
+  data = bytes(56, 0)
+  RtlMoveMemory(data, item, 56)
+  hwnd = _readPtrLE(data, 24)
+  control = Events.controlByHandle(app, hwnd)
+  if control is void or control.kind != "LinkLabel" then return false end if
+  state = _readI32LE(data, 16)
+  hdc = _readPtrLE(data, 32)
+  rect = bytes(16, 0)
+  RtlMoveMemory(rect, item + 40, 16)
+  saved = SaveDC(hdc)
+  SetTextColor(hdc, GetSysColor(COLOR_HOTLIGHT))
+  brush = Control.applyCtlColor(app, hwnd, hdc)
+  if brush == 0 then brush = GetSysColorBrush(COLOR_BTNFACE) end if
+  FillRect(hdc, rect, brush)
+  SetBkMode(hdc, TRANSPARENT)
+  if (state & ODS_DISABLED) != 0 then SetTextColor(hdc, GetSysColor(COLOR_GRAYTEXT)) end if
+  font = SendMessageW(hwnd, WM_GETFONT, 0, 0)
+  if font != 0 then SelectObject(hdc, font) end if
+  textRect = bytes(16, 0)
+  RtlMoveMemory(textRect, item + 40, 16)
+  _writeU32LE(textRect, 0, _readI32LE(textRect, 0) + 2)
+  _writeU32LE(textRect, 4, _readI32LE(textRect, 4) + 2)
+  DrawTextW(hdc, _getWindowText(hwnd), -1, textRect, DT_NOPREFIX | DT_WORDBREAK)
+  if (state & ODS_FOCUS) != 0 and (state & ODS_NOFOCUSRECT) == 0 then DrawFocusRect(hdc, rect) end if
+  if saved != 0 then RestoreDC(hdc, saved) end if
+  return true
+end function
+
 /// Performs the _miniGuiWndProc operation for the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
 /// @param msg msg value consumed by this operation.
@@ -1436,6 +1494,11 @@ end function
 /// @param lParam lParam value consumed by this operation.
 function _miniGuiWndProc(hwnd, msg, wParam, lParam)
   global _activeApp
+  if msg == WM_DRAWITEM and lParam != 0 then
+    appDraw = _activeApp
+    if appDraw is void then appDraw = _appForWindow(hwnd) end if
+    if appDraw is void == false and _drawLinkLabel(appDraw, lParam) then return 1 end if
+  end if
   if msg == WM_CTLCOLOREDIT or msg == WM_CTLCOLORSTATIC or msg == WM_CTLCOLORBTN or msg == WM_CTLCOLORLISTBOX then
     appColor = _activeApp
     if appColor is void then appColor = _appForWindow(hwnd) end if
@@ -1471,6 +1534,12 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
         if _moveTabFocus(appKey, hwnd, (GetKeyState(VK_SHIFT) & 32768) != 0) then return 0 end if
       end if
       if wParam == VK_RETURN then
+        if Events.isControlKind(appKey, hwnd, "LinkLabel") then
+          if (lParam & 1073741824) == 0 and GetFocus() == hwnd and IsWindowEnabled(hwnd) then
+            SendMessageW(hwnd, BM_CLICK, 0, 0)
+          end if
+          return 0
+        end if
         if Events.commitDataGridEdit(appKey, hwnd, false) then return 0 end if
         if Events._submitInput(appKey, hwnd) then return 0 end if
       end if
@@ -1484,6 +1553,7 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
   if msg == WM_CHAR and (wParam == 13 or wParam == 10) then
     appChar = _activeApp
     if appChar is void then appChar = _appForWindow(hwnd) end if
+    if Events.isControlKind(appChar, hwnd, "LinkLabel") then return 0 end if
     if Events._inputForReturn(appChar, hwnd) is void == false then return 0 end if
   end if
 
@@ -1543,7 +1613,7 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
       // Dispatching the click here swallowed WM_LBUTTONUP, leaving capture stuck.
       buttonControl = Events.controlByHandle(appClick, hwnd)
       if buttonControl is void == false then
-        if buttonControl.kind == "Button" or buttonControl.kind == "CheckBox" or buttonControl.kind == "ToggleSwitch" or buttonControl.kind == "RadioButton" or buttonControl.kind == "FilePicker" or buttonControl.kind == "FolderPicker" or buttonControl.kind == "ColorPicker" then
+        if buttonControl.kind == "Button" or buttonControl.kind == "LinkLabel" or buttonControl.kind == "CheckBox" or buttonControl.kind == "ToggleSwitch" or buttonControl.kind == "RadioButton" or buttonControl.kind == "FilePicker" or buttonControl.kind == "FolderPicker" or buttonControl.kind == "ColorPicker" then
           return _defaultWndProc(hwnd, msg, wParam, lParam)
         end if
       end if
@@ -3172,7 +3242,7 @@ struct LinkLabel
     app.nextNativeId = app.nextNativeId + 1
     label = text
     if label == "" then label = url end if
-    hwnd = CreateWindowExW(0, "STATIC", label, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOTIFY, x, y, width, height, parent.handle, nid, void, void)
+    hwnd = CreateWindowExW(0, "BUTTON", label, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, x, y, width, height, parent.handle, nid, void, void)
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "LinkLabel", hwnd, nid, label, x, y, width, height, true, true, label, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
     return Application.addControl(app, c)
@@ -6678,7 +6748,7 @@ struct Events
         if c is void == false then
           if c.nativeId == nativeId or c.handle == hwndControl then
             // These static controls dispatch clicks on mouse release.
-            if _isActionBar(c) or c.kind == "LinkLabel" then return true end if
+            if _isActionBar(c) then return true end if
             clickValue = true
             if c.kind == "TrayIcon" then clickValue = mx_property(c.handle, "selectedIndex", "", 0) end if
             if c.kind == "FilePicker" then

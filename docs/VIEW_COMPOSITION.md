@@ -174,9 +174,11 @@ When inserting an RTF stream, unspecified character formatting follows the
 selection or the text immediately before the caret. Explicit RTF character
 formatting takes precedence.
 
-For centered list items, GTK centers the text and places the marker beside it.
-Rich Edit centers the marker and text together. Wrapped and numbered
-right-aligned paragraphs can still differ in their use of indentation.
+For single-line centered list items, both editors center the marker and its
+text together. The native visual test covers `formatParagraph` with alignment
+`3`, bullet and decimal numbering, and reopening the saved RTF.
+Wrapped list items and numbered right-aligned paragraphs can still differ
+in their use of indentation.
 
 At the end of the document, Enter in a numbered item starts a numbered empty
 paragraph. Enter again while that paragraph is empty exits the list.

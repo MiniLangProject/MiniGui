@@ -134,7 +134,10 @@ Menu callbacks remain available on older StatusNotifier setups.
 - A click dispatches both `click` and `clicked` bindings. Image controls load
   PNG, BMP and JPEG and display their label when a source cannot be loaded.
   The `stretch` modes are `none`, `fill`, `uniform` and `uniformToFill`.
-  Link labels run the handler, which can choose how to open the URL.
+  Link labels can be reached with Tab and activated with Enter or Space.
+  The handler can choose how to open the URL. Disabled links are skipped
+  during keyboard navigation. Windows exposes the control to MSAA clients
+  as a named button with a default action.
 - `submit` runs after successful validation on Enter in a single-line input or
   Ctrl+Enter in a multiline input. `validating` can set `event.cancel` to skip
   `validated` and `submit`. Focus loss also runs validation.
