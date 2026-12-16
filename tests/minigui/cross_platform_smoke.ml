@@ -12,6 +12,24 @@ function onDynamicTreeSelection(state, event)
   return true
 end function
 
+function testEntryLength(app, window)
+  field = Gui.TextBox.create(app, window, "entry-length", "A", 0, 0, 180, 30)
+  Gui.Control.setVisible(field, false)
+  if Gui.Control.setMaxLength(field, 4) == false then return false end if
+#if TARGET_OS == "windows"
+  Gui.SendMessageW(field.handle, 0x00b1, 1, 1)
+  Gui.SendMessageW(field.handle, Gui.WM_CHAR, 55357, 1)
+  Gui.SendMessageW(field.handle, Gui.WM_CHAR, 56960, 1)
+  Gui.SendMessageW(field.handle, Gui.WM_CHAR, 66, 1)
+  Gui.SendMessageW(field.handle, Gui.WM_CHAR, 67, 1)
+  if Gui.Control.getText(field) != "A🚀B" then return false end if
+#endif
+  Gui.Control.setText(field, "Long 🚀")
+  if Gui.Control.getText(field) != "Long 🚀" then return false end if
+  if Gui.Control.setMaxLength(field, 2) == false then return false end if
+  return Gui.Control.getText(field) == "Long 🚀"
+end function
+
 function testDynamicControls(app, window)
   tabs = Gui.TabControl.create(app, window, "dynamic-tabs", "", 0, 0, 240, 150, ["One", "Two"], 1)
   Gui.Control.setVisible(tabs, false)
@@ -71,7 +89,13 @@ function testDynamicControls(app, window)
   Gui.Control.setCellText(rows, 1, 1, "Changed")
   if Gui.Control.getSelectedText(rows) != "Second\tChanged" then return false end if
   Gui.Control.setSelectedIndex(rows, 99)
-  return Gui.Control.getSelectedIndex(rows) == -1 and Gui.Control.getSelectedText(rows) == ""
+  if Gui.Control.getSelectedIndex(rows) != -1 or Gui.Control.getSelectedText(rows) != "" then return false end if
+  Gui.Control.setSelectedIndex(rows, 1)
+  if Gui.Control.setColumns(rows, ["Replacement"]) == false then return false end if
+  if Gui.Control.getSelectedIndex(rows) != -1 or rows.lastSelection != -1 then return false end if
+  if Gui.Control.getCellText(rows, 0, 0) != "" then return false end if
+  if Gui.Control.addItem(rows, "New row") != 0 then return false end if
+  return Gui.Control.getCellText(rows, 0, 0) == "New row"
 end function
 #endif
 
@@ -365,6 +389,7 @@ function main(args)
 #endif
 #if TARGET_OS != "minux"
   if testDynamicControls(app, window) == false then print "Dynamic control API parity failed"; return 13 end if
+  if testEntryLength(app, window) == false then print "Entry edit length contract diverged"; return 17 end if
 #endif
 #if TARGET_OS == "windows" or TARGET_OS == "linux"
   if testWindowLoadAndImage(app) == false then print "Window load or image source contract diverged"; return 12 end if

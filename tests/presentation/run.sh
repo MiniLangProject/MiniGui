@@ -21,7 +21,8 @@ done
 if [[ "${TEST_NATIVE_SURFACE:-0}" == 1 || "${TEST_NATIVE_VIEW_HOST:-0}" == 1 ||
       "${TEST_NATIVE_AUTOMATION:-0}" == 1 || "${TEST_NATIVE_FLOATING_DOCK:-0}" == 1 ||
       "${TEST_NATIVE_WAYLAND_DOCK:-0}" == 1 || "${TEST_NATIVE_RICH_TEXT:-0}" == 1 ||
-      "${TEST_NATIVE_RICH_TEXT_VISUAL:-0}" == 1 || "${TEST_NATIVE_CODE_EDITOR:-0}" == 1 ]]; then
+      "${TEST_NATIVE_RICH_TEXT_VISUAL:-0}" == 1 || "${TEST_NATIVE_CODE_EDITOR:-0}" == 1 ||
+      "${TEST_NATIVE_ACTION_BARS:-0}" == 1 ]]; then
     native_output="$PWD/tests/tmp/presentation/native-surface"
     bash native/linux/build.sh "$native_output"
 fi
@@ -85,5 +86,13 @@ if [[ "${TEST_NATIVE_VIEW_HOST:-0}" == 1 ]]; then
     for scale in 1 2; do
         GDK_BACKEND=x11 GDK_SCALE="$scale" xvfb-run -a -s '-screen 0 1600x1000x24' \
             python3 tests/presentation/native_view_host_smoke.py "$native_output/view-host"
+    done
+fi
+if [[ "${TEST_NATIVE_ACTION_BARS:-0}" == 1 ]]; then
+    "$presentation_compiler" tests/presentation/action_bar_smoke.ml2 "$native_output/action-bar" \
+        --target linux-x64 -I "$presentation_std" -I . >"$native_output/action-bar.build.log" 2>&1
+    for scale in 1 2; do
+        GDK_BACKEND=x11 GDK_SCALE="$scale" NO_AT_BRIDGE=1 xvfb-run -a \
+            python3 tests/presentation/action_bar_smoke.py "$native_output/action-bar"
     done
 fi

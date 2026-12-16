@@ -351,6 +351,16 @@ extern function CreateSolidBrush(color as u32) from "gdi32.dll" returns ptr
 /// @param object Native GDI object handle.
 /// @returns Whether the object was released.
 extern function DeleteObject(object as ptr) from "gdi32.dll" returns bool
+/// @internal
+extern function GetDC(hwnd as ptr) from "user32.dll" returns ptr
+/// @internal
+extern function ReleaseDC(hwnd as ptr, hdc as ptr) from "user32.dll" returns int
+/// @internal
+extern function GetStockObject(index as int) from "gdi32.dll" returns ptr
+/// @internal
+extern function SelectObject(hdc as ptr, object as ptr) from "gdi32.dll" returns ptr
+/// @internal
+extern function GetTextExtentPoint32W(hdc as ptr, text as ptr, count as int, extent as bytes) from "gdi32.dll" returns bool
 /// Computes the UTF-16 capacity required for a UTF-8 string.
 /// @internal
 extern function MultiByteToWideCharSize(codePage as u32, flags as u32, text as cstr, inputCount as int, output as ptr, outputCount as int) from "kernel32.dll" symbol "MultiByteToWideChar" returns int
@@ -726,6 +736,9 @@ const ES_NUMBER = 8192
 const ES_READONLY = 2048
 /// Defines the ss left constant used by the minigui module.
 const SS_LEFT = 0
+const SS_NOPREFIX = 128
+const WM_GETFONT = 49
+const SYSTEM_FONT = 13
 /// Defines the ss centerimage constant used by the minigui module.
 const SS_CENTERIMAGE = 512
 /// Defines the ss notify constant used by the minigui module.
@@ -3438,6 +3451,32 @@ struct TabControl
   end function
 end struct
 
+/// @internal
+function _isActionBar(control)
+  return control.kind == "MenuBar" or control.kind == "ToolBar"
+end function
+
+/// @internal
+function _actionBarSeparator(kind)
+  if kind == "ToolBar" then return "  |  " end if
+  return "    "
+end function
+
+/// @internal
+function _actionBarLabel(kind, items)
+  if len(items) == 0 then return "" end if
+  return "  " + _joinText(items, _actionBarSeparator(kind))
+end function
+
+/// @internal
+function _actionBarTextWidth(hdc, text, extent)
+  chars = _utf16Z(text)
+  if GetTextExtentPoint32W(hdc, nativeBytesPtr(chars), (len(chars) - 2) >> 1, extent) then
+    return _readS32LE(extent, 0)
+  end if
+  return 0
+end function
+
 /// Represents the menu bar data used by the minigui module.
 struct MenuBar
   /// Creates menu bar for the minigui menu bar module.
@@ -3454,11 +3493,11 @@ struct MenuBar
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     label = text
-    if label == "" and len(items) > 0 then label = "  " + _joinText(items, "    ") end if
-    hwnd = CreateWindowExW(0, "STATIC", label, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOTIFY, x, y, width, height, parent.handle, nid, void, void)
+    if len(items) > 0 then label = _actionBarLabel("MenuBar", items) end if
+    hwnd = CreateWindowExW(0, "STATIC", label, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOTIFY | SS_NOPREFIX, x, y, width, height, parent.handle, nid, void, void)
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "MenuBar", hwnd, nid, label, x, y, width, height, true, true, label, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
-    c.lastText = _joinText(items, "\n")
+    c.lastText = [] + items
     return Application.addControl(app, c)
   end function
 end struct
@@ -3527,11 +3566,11 @@ struct ToolBar
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     label = text
-    if label == "" and len(items) > 0 then label = "  " + _joinText(items, "  |  ") end if
-    hwnd = CreateWindowExW(0, "STATIC", label, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOTIFY, x, y, width, height, parent.handle, nid, void, void)
+    if len(items) > 0 then label = _actionBarLabel("ToolBar", items) end if
+    hwnd = CreateWindowExW(0, "STATIC", label, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOTIFY | SS_NOPREFIX, x, y, width, height, parent.handle, nid, void, void)
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "ToolBar", hwnd, nid, label, x, y, width, height, true, true, label, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
-    c.lastText = _joinText(items, "\n")
+    c.lastText = [] + items
     return Application.addControl(app, c)
   end function
 end struct
@@ -4657,11 +4696,22 @@ struct Control
     return true
   end function
 
+  /// @internal
+  static function _setActionBarItems(control, items)
+    if control.handle is void or control.handle == 0 then return false end if
+    label = _actionBarLabel(control.kind, items)
+    if SetWindowTextW(control.handle, label) == false then return false end if
+    control.text = label
+    control.lastText = [] + items
+    return true
+  end function
+
   /// Clears items maintained by the minigui module.
   /// @param control control value consumed by this operation.
   static function clearItems(control)
     if control is void then return false end if
     if control.handle is void then return false end if
+    if _isActionBar(control) then return Control._setActionBarItems(control, []) end if
     if control.kind == "ComboBox" or control.kind == "EditableComboBox" then
       SendMessageW(control.handle, CB_RESETCONTENT, 0, 0)
       control.lastSelection = -1
@@ -4699,6 +4749,12 @@ struct Control
   static function addItem(control, text)
     if control is void then return -1 end if
     if control.handle is void then return -1 end if
+    if _isActionBar(control) then
+      items = control.lastText
+      if typeof(items) != "array" then items = [] end if
+      if Control._setActionBarItems(control, items + [text]) then return len(items) end if
+      return -1
+    end if
     if control.kind == "ComboBox" or control.kind == "EditableComboBox" then return SendMessageTextW(control.handle, CB_ADDSTRING, 0, text) end if
     if control.kind == "ListBox" then return SendMessageTextW(control.handle, LB_ADDSTRING, 0, text) end if
     if control.kind == "ListView" or control.kind == "DataGrid" then
@@ -5134,19 +5190,37 @@ struct Control
   /// @param control control value consumed by this operation.
   /// @param x Horizontal coordinate used by the operation.
   static function getItemTextAtClick(control, x)
-    if control is void then return "" end if
-    itemsText = control.lastText
-    if itemsText == "" then return "" end if
-    count = _itemCount(itemsText)
-    if count <= 0 then return "" end if
-    cursor = 8
-    for i = 0 to count - 1
-      item = _itemTextAt(itemsText, i)
-      itemWidth = len(item) * 8 + 28
-      if x <= cursor + itemWidth then return item end if
-      cursor = cursor + itemWidth
+    item = Control._actionBarItemAtClick(control, x)
+    if item is void then return "" end if
+    return item
+  end function
+
+  /// @internal
+  static function _actionBarItemAtClick(control, x)
+    if control is void or _isActionBar(control) == false then return void end if
+    items = control.lastText
+    if typeof(items) != "array" or len(items) == 0 then return void end if
+    hdc = GetDC(control.handle)
+    if hdc == 0 then return void end if
+    font = SendMessageW(control.handle, WM_GETFONT, 0, 0)
+    if font == 0 then font = GetStockObject(SYSTEM_FONT) end if
+    previousFont = SelectObject(hdc, font)
+    extent = bytes(8, 0)
+    padding = _actionBarTextWidth(hdc, "  ", extent)
+    separator = _actionBarTextWidth(hdc, _actionBarSeparator(control.kind), extent)
+    left = padding
+    clicked = void
+    for each item in items
+      right = left + _actionBarTextWidth(hdc, item, extent)
+      if x >= left - padding and x < right + padding then
+        clicked = item
+        break
+      end if
+      left = right + separator
     end for
-    return ""
+    SelectObject(hdc, previousFont)
+    ReleaseDC(control.handle, hdc)
+    return clicked
   end function
 
   /// Returns tree view selected text maintained by the minigui module.
@@ -5203,6 +5277,7 @@ struct Control
   /// @param items Items consumed or updated by the operation.
   static function setItems(control, items)
     if control is void then return false end if
+    if _isActionBar(control) then return Control._setActionBarItems(control, items) end if
     if control.kind == "TreeView" then return Control.setTreeItems(control, items) end if
     if Control.clearItems(control) == false then return false end if
     if control.kind == "ListView" or control.kind == "DataGrid" then
@@ -6409,9 +6484,9 @@ struct Events
       if c is void == false then
         if c.handle == hwndControl then
           clickValue = true
-          if c.kind == "MenuBar" or c.kind == "ToolBar" then
-            itemText = Control.getItemTextAtClick(c, x)
-            if itemText != "" then clickValue = itemText end if
+          if _isActionBar(c) then
+            clickValue = Control._actionBarItemAtClick(c, x)
+            if clickValue is void then return true end if
           else if c.kind == "FilePicker" then
             clickValue = Dialog.pickOpenFile(app, _itemTextAt(c.lastText, 0), _itemTextAt(c.lastText, 1))
           else if c.kind == "FolderPicker" then
@@ -6602,6 +6677,8 @@ struct Events
         c = b.control
         if c is void == false then
           if c.nativeId == nativeId or c.handle == hwndControl then
+            // These static controls dispatch clicks on mouse release.
+            if _isActionBar(c) or c.kind == "LinkLabel" then return true end if
             clickValue = true
             if c.kind == "TrayIcon" then clickValue = mx_property(c.handle, "selectedIndex", "", 0) end if
             if c.kind == "FilePicker" then
@@ -8060,6 +8137,12 @@ struct MenuBar
   /// @param items items supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height, items)
     c = _new(app, parent, id, "MenuBar", text, x, y, width, height)
+#if TARGET_OS == "linux"
+    if len(items) == 0 then
+      Control.setText(c, text)
+      return c
+    end if
+#endif
     Control.setItems(c, items)
     return c
   end function
@@ -8118,6 +8201,12 @@ struct ToolBar
   /// @param items items supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height, items)
     c = _new(app, parent, id, "ToolBar", text, x, y, width, height)
+#if TARGET_OS == "linux"
+    if len(items) == 0 then
+      Control.setText(c, text)
+      return c
+    end if
+#endif
     Control.setItems(c, items)
     return c
   end function
@@ -8634,8 +8723,16 @@ struct Control
   /// @param control control supplied by the caller.
   /// @param columns columns supplied by the caller.
   static function setColumns(control, columns)
+#if TARGET_OS == "linux"
+    if control is void or control.handle is void then return false end if
+    if control.kind != "DataGrid" and control.kind != "ListView" then return false end if
+#endif
     control.lastText = _joinText(columns, "\t")
     mg_columns(control.handle, control.lastText)
+#if TARGET_OS == "linux"
+    control.text = ""
+    control.lastSelection = -1
+#endif
     return true
   end function
 

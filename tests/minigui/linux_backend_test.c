@@ -151,6 +151,33 @@ static void test_time_and_text(Node *window) {
   mg_text(group, "After 🚀");
   assert(!strcmp(mg_get_text(group), "After 🚀"));
 
+  const char *entries[] = {"TextBox", "SearchBox", "PasswordBox"};
+  for (size_t i = 0; i < G_N_ELEMENTS(entries); i++) {
+    Node *entry = mg_create(entries[i], window, 110 + i, "A", 20, 120, 180, 30);
+    GtkEditable *editable = GTK_EDITABLE(entry->widget);
+    int position = 1;
+    assert(mg_property(entry, "maxLength", "", 4));
+    gtk_editable_insert_text(editable, "🚀BC", -1, &position);
+    assert(!strcmp(mg_get_text(entry), "A🚀B"));
+
+    gtk_editable_delete_text(editable, 1, 2);
+    position = 2;
+    gtk_editable_insert_text(editable, "🚀X", -1, &position);
+    assert(!strcmp(mg_get_text(entry), "AB🚀"));
+
+    assert(mg_property(entry, "maxLength", "", 2));
+    assert(!strcmp(mg_get_text(entry), "AB🚀"));
+    mg_text(entry, "Programmatic 🚀");
+    assert(!strcmp(mg_get_text(entry), "Programmatic 🚀"));
+    position = gtk_entry_get_text_length(GTK_ENTRY(editable));
+    gtk_editable_insert_text(editable, "!", -1, &position);
+    assert(!strcmp(mg_get_text(entry), "Programmatic 🚀"));
+    assert(mg_property(entry, "maxLength", "", 0));
+    gtk_editable_insert_text(editable, "!", -1, &position);
+    assert(!strcmp(mg_get_text(entry), "Programmatic 🚀!"));
+    mg_destroy(entry);
+  }
+
   const char *kinds[] = {"TextArea", "RichTextBox", "CodeEditor"};
   for (size_t i = 0; i < G_N_ELEMENTS(kinds); i++) {
     Node *area = mg_create(kinds[i], window, 61 + i, "A", 20, 120, 180, 90);
@@ -415,6 +442,75 @@ static void test_image_stretch(Node *image) {
   cairo_surface_destroy(result);
 }
 
+static void test_table_edits(Node *window) {
+  Node *grid = mg_create("DataGrid", window, 115, "", 200, 80, 240, 90);
+  mg_columns(grid, "Key\tValue");
+  mg_add(grid, "Name\tAda");
+  assert(mg_property(grid, "editable", "", 1));
+  GtkTreeViewColumn *column = gtk_tree_view_get_column(GTK_TREE_VIEW(grid->widget), 1);
+  GList *cells = gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(column));
+  GtkCellRenderer *cell = cells->data;
+  g_list_free(cells);
+  drain();
+
+  g_signal_emit_by_name(cell, "edited", "0", "Ada");
+  for (int kind; (kind = mg_poll(0));)
+    assert(kind != 9 || mg_event(0) != grid->id);
+
+  g_signal_emit_by_name(cell, "edited", "0", "Grace");
+  expect_event(9, grid->id);
+  assert(mg_event(1) == 0 && mg_event(2) == 1);
+  assert(!strcmp(mg_event_text(), "Grace"));
+  assert(!strcmp(mg_cell(grid, 0, 1, "", 0), "Grace"));
+  for (int kind; (kind = mg_poll(0));)
+    assert(kind != 9 || mg_event(0) != grid->id);
+  mg_destroy(grid);
+}
+
+static void test_rich_text_clipboard_actions(Node *window) {
+  Node *source = mg_create("RichTextBox", window, 106, "Bold", 0, 0, 120, 60);
+  Node *destination = mg_create("RichTextBox", window, 107, "", 130, 0, 120, 60);
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(source->widget));
+  GtkTextIter start, end;
+  gtk_text_buffer_get_bounds(buffer, &start, &end);
+  GtkTextTag *bold = gtk_text_buffer_create_tag(buffer, NULL, "weight", PANGO_WEIGHT_BOLD, NULL);
+  gtk_text_buffer_apply_tag(buffer, bold, &start, &end);
+  gtk_text_buffer_select_range(buffer, &start, &end);
+  drain();
+
+  g_signal_emit_by_name(source->widget, "copy-clipboard");
+  assert(!strcmp(mg_get_text(source), "Bold"));
+  GtkClipboard *clipboard = gtk_widget_get_clipboard(source->widget, GDK_SELECTION_CLIPBOARD);
+  assert(gtk_clipboard_wait_is_target_available(clipboard, gdk_atom_intern_static_string("text/rtf")));
+  g_signal_emit_by_name(destination->widget, "paste-clipboard");
+  assert(!strcmp(mg_get_text(destination), "Bold"));
+  GtkTextBuffer *pasted = gtk_text_view_get_buffer(GTK_TEXT_VIEW(destination->widget));
+  gtk_text_buffer_get_start_iter(pasted, &start);
+  MgRtfStyle style = mg_rtf_style_at(pasted, &start);
+  assert(style.effects & MG_RTF_BOLD);
+  g_free((char *)style.font);
+
+  g_signal_emit_by_name(source->widget, "cut-clipboard");
+  assert(!strcmp(mg_get_text(source), ""));
+  g_signal_emit_by_name(source->widget, "paste-clipboard");
+  assert(!strcmp(mg_get_text(source), "Bold"));
+  gtk_text_buffer_get_start_iter(buffer, &start);
+  style = mg_rtf_style_at(buffer, &start);
+  assert(style.effects & MG_RTF_BOLD);
+  g_free((char *)style.font);
+
+  gtk_clipboard_set_text(clipboard, " plain", -1);
+  gtk_text_view_set_editable(GTK_TEXT_VIEW(source->widget), FALSE);
+  g_signal_emit_by_name(source->widget, "paste-clipboard");
+  assert(!strcmp(mg_get_text(source), "Bold"));
+  gtk_text_view_set_editable(GTK_TEXT_VIEW(source->widget), TRUE);
+  g_signal_emit_by_name(source->widget, "paste-clipboard");
+  assert(!strcmp(mg_get_text(source), "Bold plain"));
+  gtk_clipboard_clear(clipboard);
+  mg_destroy(destination);
+  mg_destroy(source);
+}
+
 static void test_image_tray_and_color(Node *window) {
   Node *image = mg_create("Image", window, 75, "Placeholder", 5, 5, 120, 20);
   assert(!strcmp(mg_get_text(image), "Placeholder"));
@@ -574,6 +670,8 @@ int main(void) {
   test_tool_window();
   test_native_styles(window);
   test_image_tray_and_color(window);
+  test_rich_text_clipboard_actions(window);
+  test_table_edits(window);
   drain();
   test_geometry(window);
   test_time_and_text(window);

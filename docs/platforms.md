@@ -138,6 +138,12 @@ Menu callbacks remain available on older StatusNotifier setups.
 - `submit` runs after successful validation on Enter in a single-line input or
   Ctrl+Enter in a multiline input. `validating` can set `event.cancel` to skip
   `validated` and `submit`. Focus loss also runs validation.
+- Single-line inputs count interactive edits in UTF-16 units for `maxLength`.
+  Changing the limit leaves existing text intact. `Control.setText` can set
+  text longer than the interactive limit.
+- A confirmed DataGrid edit emits a change callback only when the cell value
+  changes. Replacing table columns clears rows and selection. Selecting the
+  first row after repopulating the table emits a selection change.
 - DatePicker and Calendar read and write `YYYY-MM-DD`. TimePicker uses
   `HH:MM:SS` in 24-hour time, and DateTimePicker uses
   `YYYY-MM-DD HH:MM:SS`. Invalid values leave the current value in place.

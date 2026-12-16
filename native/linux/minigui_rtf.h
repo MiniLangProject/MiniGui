@@ -64,7 +64,7 @@ GString *mg_rtf_export(GtkTextBuffer *buffer, gboolean selection);
 /* The returned style's font string belongs to the caller. */
 MgRtfStyle mg_rtf_style_at(GtkTextBuffer *buffer, const GtkTextIter *at);
 GtkTextTag *mg_rtf_terminal_tag(GtkTextBuffer *buffer);
-void mg_rtf_install(GtkTextView *view);
+void mg_rtf_install(GtkTextView *view, Node *node);
 void mg_rtf_lists_install(GtkTextView *view);
 void mg_rtf_number_label(char label[32], int numbering, int counter);
 

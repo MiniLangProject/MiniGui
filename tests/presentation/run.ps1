@@ -6,7 +6,8 @@ param(
     [switch]$DesktopServices,
     [switch]$NativeViewHost,
     [switch]$NativeRichTextVisual,
-    [switch]$NativeCodeEditor
+    [switch]$NativeCodeEditor,
+    [switch]$NativeActionBars
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -71,6 +72,15 @@ try {
         if (!$BuildOnly) {
             & python "tests/presentation/native_view_host_smoke.py" $Output
             if ($LASTEXITCODE -ne 0) { throw "Native view host integration failed." }
+        }
+    }
+    if ($NativeActionBars) {
+        $Output = Join-Path $OutputDirectory "action_bar_smoke.exe"
+        & $Compiler "tests/presentation/action_bar_smoke.ml2" $Output --target windows-x64 -DMINIGUI_SYSTEM_ONLY=1 -I $StandardLibrary -I $Root *> (Join-Path $OutputDirectory "action_bar_smoke.build.log")
+        if ($LASTEXITCODE -ne 0) { throw "Compilation failed for action_bar_smoke." }
+        if (!$BuildOnly) {
+            & python "tests/presentation/action_bar_smoke.py" $Output
+            if ($LASTEXITCODE -ne 0) { throw "Native action bar integration failed." }
         }
     }
     $EditorSuites = @()

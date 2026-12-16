@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.minigui as gui;
+import std.time as clock;
+
+struct Clicks
+{
+    int count;
+    dynamic value;
+}
+
+void onClick(dynamic clicks, dynamic event)
+{
+    clicks.count = clicks.count + 1;
+    clicks.value = event.newValue;
+}
+
+bool check(bool condition, string detail)
+{
+    if (!condition) { print("Action bar: " + detail); }
+    return condition;
+}
+
+void pollUntil(dynamic app, int deadline)
+{
+    while (clock.ticks() < deadline)
+    {
+        gui.Application.pump(app, false);
+        clock.sleep(4);
+    }
+}
+
+bool expectClick(dynamic app, dynamic window, dynamic direct, dynamic alias, string phase, dynamic expected)
+{
+    direct.count = 0;
+    alias.count = 0;
+    gui.Window.setTitle(window, "MiniGui action bar " + phase);
+    int deadline = clock.ticks() + 5000;
+    while (direct.count == 0 && clock.ticks() < deadline)
+    {
+        gui.Application.pump(app, false);
+        clock.sleep(4);
+    }
+    pollUntil(app, clock.ticks() + 65);
+    if (!check(direct.count == 1 && alias.count == 1, phase + " must dispatch once to each binding"))
+    {
+        return false;
+    }
+    return check(direct.value == expected && alias.value == expected, phase + " must dispatch " + expected);
+}
+
+bool expectNoClick(dynamic app, dynamic window, dynamic clicks, string phase)
+{
+    clicks.count = 0;
+    gui.Window.setTitle(window, "MiniGui action bar " + phase);
+    pollUntil(app, clock.ticks() + 550);
+    return check(clicks.count == 0, phase + " must not dispatch an action");
+}
+
+int main(dynamic args)
+{
+    dynamic app = gui.Application.create();
+    dynamic window = gui.Window.create(app, "actions", "MiniGui action bar loading", 480, 240);
+    dynamic menu = gui.MenuBar.create(app, window, "menu", "", 8, 8, 340, 28, ["File", "Edit", "View"]);
+    dynamic tools = gui.ToolBar.create(app, window, "toolbar", "", 8, 52, 340, 28, ["New", "Open", "Save"]);
+    dynamic link = gui.LinkLabel.create(app, window, "link", "Test link", 8, 96, 120, 32, "about:blank");
+    dynamic menuClicks = Clicks(0, "");
+    dynamic menuAlias = Clicks(0, "");
+    dynamic toolClicks = Clicks(0, "");
+    dynamic toolAlias = Clicks(0, "");
+    dynamic linkClicks = Clicks(0, false);
+    dynamic linkAlias = Clicks(0, false);
+    gui.Events.bindClick(app, menu, onClick, menuClicks);
+    gui.Events.bindClicked(app, menu, onClick, menuAlias);
+    gui.Events.bindClick(app, tools, onClick, toolClicks);
+    gui.Events.bindClicked(app, tools, onClick, toolAlias);
+    gui.Events.bindClick(app, link, onClick, linkClicks);
+    gui.Events.bindClicked(app, link, onClick, linkAlias);
+    if (!check(gui.Control.getText(menu) == "  File    Edit    View", "initial menu text")) { return 1; }
+    if (!check(gui.Control.getText(tools) == "  New  |  Open  |  Save", "initial toolbar text")) { return 1; }
+    gui.Window.show(window);
+
+    if (!expectClick(app, window, menuClicks, menuAlias, "menu-file", "File")) { return 1; }
+    if (!expectClick(app, window, menuClicks, menuAlias, "menu-edit", "Edit")) { return 1; }
+    if (!expectClick(app, window, toolClicks, toolAlias, "toolbar-new", "New")) { return 1; }
+    if (!expectClick(app, window, toolClicks, toolAlias, "toolbar-open", "Open")) { return 1; }
+    if (!expectNoClick(app, window, toolClicks, "toolbar-background")) { return 1; }
+
+    if (!check(gui.Control.setItems(tools, ["Ä & Update", "Render"]), "replace items")) { return 1; }
+    if (!expectClick(app, window, toolClicks, toolAlias, "toolbar-update", "Ä & Update")) { return 1; }
+    if (!check(gui.Control.getText(tools) == "  Ä & Update  |  Render", "replacement toolbar text")) { return 1; }
+    if (!check(gui.Control.clearItems(tools), "clear items")) { return 1; }
+    if (!check(gui.Control.getText(tools) == "", "cleared toolbar text")) { return 1; }
+    if (!expectNoClick(app, window, toolClicks, "toolbar-cleared")) { return 1; }
+    if (!check(gui.Control.addItem(tools, "Again") == 0, "first index after clear")) { return 1; }
+    if (!expectClick(app, window, toolClicks, toolAlias, "toolbar-again", "Again")) { return 1; }
+    gui.Control.setEnabled(tools, false);
+    if (!expectNoClick(app, window, toolClicks, "toolbar-disabled")) { return 1; }
+    gui.Control.setEnabled(tools, true);
+    if (!check(gui.Control.setText(tools, "No actions"), "replace actions with a caption")) { return 1; }
+    if (!check(gui.Control.getText(tools) == "No actions", "toolbar caption")) { return 1; }
+    if (!expectNoClick(app, window, toolClicks, "toolbar-caption")) { return 1; }
+    if (!check(gui.Control.addItem(tools, "Restored") == 0, "first index after caption")) { return 1; }
+    if (!expectClick(app, window, toolClicks, toolAlias, "toolbar-restored", "Restored")) { return 1; }
+    if (!expectClick(app, window, linkClicks, linkAlias, "link-label", true)) { return 1; }
+    print("MiniGui native action bars passed");
+    return 0;
+}

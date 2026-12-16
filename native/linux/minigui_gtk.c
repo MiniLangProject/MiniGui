@@ -323,11 +323,17 @@ static void apply_reference_style(GtkWidget *widget, const char *role) {
         "  border: 1px solid #a0a0a0; box-shadow: none;"
         "}"
         ".minigui-choice check { border-radius: 0; }"
-        "menubar.minigui-menu { background: #f0f0f0; box-shadow: none; }"
-        "menubar.minigui-menu > menuitem {"
-        "  font-size: 13px; font-weight: bold;"
+        ".minigui-action-bar { background: #f0f0f0; }"
+        ".minigui-action-bar button, .minigui-action-bar label {"
+        "  color: #000; font-size: 13px; font-weight: bold;"
         "  font-family: System, 'Liberation Sans', sans-serif;"
         "}"
+        ".minigui-action-bar button {"
+        "  min-width: 0; min-height: 0; padding: 1px 7px 0; margin: 0;"
+        "  border: 0; border-radius: 0; outline: 0; background: transparent;"
+        "  box-shadow: none; text-shadow: none;"
+        "}"
+        ".minigui-action-bar button:disabled, .minigui-action-bar button:disabled label { color: #6d6d6d; }"
         "spinbutton.minigui-spin, spinbutton.minigui-spin > entry,"
         "spinbutton.minigui-spin > button {"
         "  min-width: 0; min-height: 0; padding: 0 2px; margin: 0;"
@@ -372,6 +378,7 @@ static int allocation_height(Node *n, int height) {
     return 22;
   return MAX(1, height);
 }
+void mg_clear(Node *n);
 const char *mg_get_text(Node *n);
 const char *mg_selected_text(Node *n);
 
@@ -818,27 +825,58 @@ static int64_t text_buffer_units(GtkTextBuffer *buffer, const GtkTextIter *start
   return units;
 }
 
+static const char *limited_utf16_prefix(const char *text, const char *end,
+                                        int64_t available, gboolean crlf,
+                                        int64_t *units) {
+  *units = 0;
+  const char *p = text;
+  for (; p < end; p = g_utf8_next_char(p)) {
+    int next = utf16_units(p, crlf);
+    if (next > available - *units)
+      break;
+    *units += next;
+  }
+  return p;
+}
+
 static void limit_buffer_insert(GtkTextBuffer *buffer, GtkTextIter *location,
                                 const char *text, gint length, Node *n) {
   gboolean crlf = is(n, "TextArea");
   int64_t available = n->muted || !n->text_limit
                           ? G_MAXINT64
                           : MAX(0, n->text_limit - n->text_units);
-  int64_t units = 0;
-  const char *end = text + length, *p = text;
-  for (; p < end; p = g_utf8_next_char(p)) {
-    int next = utf16_units(p, crlf);
-    if (units + next > available)
-      break;
-    units += next;
-  }
-  if (p == end) {
+  int64_t units;
+  const char *end = text + length;
+  const char *accepted = limited_utf16_prefix(text, end, available, crlf, &units);
+  if (accepted == end) {
     n->text_units += units;
     return;
   }
   g_signal_stop_emission_by_name(buffer, "insert-text");
-  if (p > text)
-    gtk_text_buffer_insert(buffer, location, text, p - text);
+  if (accepted > text)
+    gtk_text_buffer_insert(buffer, location, text, accepted - text);
+}
+
+static void limit_entry_insert(GtkEditable *editable, const char *text, gint length,
+                               gint *position, Node *n) {
+  if (n->muted || !n->text_limit)
+    return;
+  GtkEntry *entry = GTK_ENTRY(editable);
+  int64_t available = n->text_limit - gtk_entry_get_text_length(entry);
+  // GtkEntry counts characters. Supplementary characters occupy two UTF-16 units.
+  for (const unsigned char *p = (const unsigned char *)gtk_entry_get_text(entry);
+       available > 0 && *p; p++) {
+    if (*p >= 0xf0)
+      available--;
+  }
+  const char *end = text + (length < 0 ? strlen(text) : (size_t)length);
+  int64_t units;
+  const char *accepted = limited_utf16_prefix(text, end, MAX(0, available), FALSE, &units);
+  if (accepted == end)
+    return;
+  g_signal_stop_emission_by_name(editable, "insert-text");
+  if (accepted > text)
+    gtk_editable_insert_text(editable, text, accepted - text, position);
 }
 
 static void limit_buffer_delete(GtkTextBuffer *buffer, GtkTextIter *start,
@@ -1149,6 +1187,13 @@ static void menu_clicked(GtkWidget *w, Node *n) {
   push(n, 1, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w), "index")), 0,
        gtk_menu_item_get_label(GTK_MENU_ITEM(w)));
 }
+static gboolean is_action_bar(Node *n) {
+  return is(n, "MenuBar") || is(n, "ToolBar");
+}
+static void action_clicked(GtkButton *button, Node *n) {
+  push(n, 1, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "index")), 0,
+       gtk_button_get_label(button));
+}
 
 typedef struct { AppIndicator parent; } MiniGuiTrayIndicator;
 typedef struct { AppIndicatorClass parent; } MiniGuiTrayIndicatorClass;
@@ -1278,12 +1323,23 @@ static void tree_selected(GtkTreeSelection *s, Node *n) {
 }
 static void edited(GtkCellRendererText *r, char *path, char *text, Node *n) {
   int col = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(r), "column"));
+  if (!n->editable || !n->store || col >= n->columns)
+    return;
+
+  GtkTreeModel *model = GTK_TREE_MODEL(n->store);
   GtkTreeIter it;
-  if (gtk_tree_model_get_iter_from_string(GTK_TREE_MODEL(n->store), &it,
-                                          path)) {
-    gtk_list_store_set(n->store, &it, col, text, -1);
-    push(n, 9, atoi(path), col, text);
-  }
+  if (!gtk_tree_model_get_iter_from_string(model, &it, path))
+    return;
+
+  char *previous = NULL;
+  gtk_tree_model_get(model, &it, col, &previous, -1);
+  gboolean changed = g_strcmp0(previous ? previous : "", text) != 0;
+  g_free(previous);
+  if (!changed)
+    return;
+
+  gtk_list_store_set(n->store, &it, col, text, -1);
+  push(n, 9, atoi(path), col, text);
 }
 typedef struct {
   int op;
@@ -1631,7 +1687,7 @@ Node *mg_create_scoped(Node *root, const char *kind, Node *parent, int64_t id,
       mg_rtf_history_install(history);
       gtk_text_view_set_buffer(GTK_TEXT_VIEW(w), GTK_TEXT_BUFFER(history));
       g_object_unref(history);
-      mg_rtf_install(GTK_TEXT_VIEW(w));
+      mg_rtf_install(GTK_TEXT_VIEW(w), n);
       g_signal_connect(w, "key-press-event", G_CALLBACK(rich_text_undo_key), n);
     }
     GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w));
@@ -1699,9 +1755,9 @@ Node *mg_create_scoped(Node *root, const char *kind, Node *parent, int64_t id,
       if (is(n, "TreeView"))
         gtk_tree_view_set_enable_tree_lines(GTK_TREE_VIEW(w), TRUE);
     }
-  } else if (is(n, "MenuBar") || is(n, "ToolBar")) {
-    w = gtk_menu_bar_new();
-    apply_reference_style(w, "minigui-menu");
+  } else if (is_action_bar(n)) {
+    w = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    apply_reference_style(w, "minigui-action-bar");
   } else if (is(n, "ContextMenu") || is(n, "TrayIcon")) {
     w = gtk_menu_new();
     if (is(n, "TrayIcon")) {
@@ -1969,7 +2025,15 @@ void mg_text(Node *n, const char *s) {
   GtkWidget *entry = entry_widget(n->widget);
   if (n->image_label)
     gtk_label_set_text(GTK_LABEL(n->image_label), s);
-  else if (is(n, "TimePicker") || uses_date_entry(n) || GTK_IS_CALENDAR(n->widget))
+  else if (is_action_bar(n)) {
+    mg_clear(n);
+    if (*s) {
+      GtkWidget *label = gtk_label_new(s);
+      gtk_widget_set_valign(label, GTK_ALIGN_START);
+      gtk_box_pack_start(GTK_BOX(n->widget), label, FALSE, FALSE, 0);
+      gtk_widget_show(label);
+    }
+  } else if (is(n, "TimePicker") || uses_date_entry(n) || GTK_IS_CALENDAR(n->widget))
     set_picker_text(n, s);
   else if (entry)
     gtk_entry_set_text(GTK_ENTRY(entry), s);
@@ -1994,6 +2058,26 @@ const char *mg_get_text(Node *n) {
   n->cache = NULL;
   if (n->image_label)
     return gtk_label_get_text(GTK_LABEL(n->image_label));
+  if (is_action_bar(n)) {
+    GList *children = gtk_container_get_children(GTK_CONTAINER(n->widget));
+    GString *text = g_string_new(NULL);
+    if (n->menu_count > 0) {
+      const char *separator = is(n, "ToolBar") ? "  |  " : "    ";
+      const char *prefix = "  ";
+      for (GList *item = children; item; item = item->next) {
+        if (!GTK_IS_BUTTON(item->data))
+          continue;
+        g_string_append(text, prefix);
+        g_string_append(text, gtk_button_get_label(GTK_BUTTON(item->data)));
+        prefix = separator;
+      }
+    } else if (children) {
+      g_string_append(text, gtk_label_get_text(GTK_LABEL(children->data)));
+    }
+    g_list_free(children);
+    n->cache = g_string_free(text, FALSE);
+    return n->cache;
+  }
   if (uses_date_entry(n))
     return g_object_get_data(G_OBJECT(n->widget), "minigui-date");
   if (is(n, "TimePicker")) {
@@ -2160,7 +2244,7 @@ void mg_clear(Node *n) {
   }
   if (GTK_IS_COMBO_BOX_TEXT(n->widget))
     gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(n->widget));
-  if (GTK_IS_MENU_SHELL(n->widget)) {
+  if (GTK_IS_MENU_SHELL(n->widget) || is_action_bar(n)) {
     GList *children = gtk_container_get_children(GTK_CONTAINER(n->widget));
     for (GList *item = children; item; item = item->next)
       gtk_widget_destroy(GTK_WIDGET(item->data));
@@ -2239,6 +2323,24 @@ int64_t mg_add(Node *n, const char *row) {
     g_strfreev(fields);
   } else if (GTK_IS_NOTEBOOK(n->widget)) {
     index = insert_tab(GTK_NOTEBOOK(n->widget), row, -1);
+  } else if (is_action_bar(n)) {
+    if (n->menu_count == 0)
+      mg_clear(n);
+    index = n->menu_count++;
+    GtkBox *bar = GTK_BOX(n->widget);
+    if (index && is(n, "ToolBar")) {
+      GtkWidget *separator = gtk_label_new("|");
+      gtk_widget_set_valign(separator, GTK_ALIGN_START);
+      gtk_box_pack_start(bar, separator, FALSE, FALSE, 0);
+      gtk_widget_show(separator);
+    }
+    GtkWidget *button = gtk_button_new_with_label(row);
+    gtk_widget_set_can_focus(button, FALSE);
+    gtk_widget_set_valign(gtk_bin_get_child(GTK_BIN(button)), GTK_ALIGN_START);
+    g_object_set_data(G_OBJECT(button), "index", GINT_TO_POINTER(index));
+    g_signal_connect(button, "clicked", G_CALLBACK(action_clicked), n);
+    gtk_box_pack_start(bar, button, FALSE, FALSE, 0);
+    gtk_widget_show_all(button);
   } else if (GTK_IS_MENU_SHELL(n->widget)) {
     GtkWidget *item = gtk_menu_item_new_with_label(row);
     index = n->menu_count++;
@@ -2553,9 +2655,13 @@ int64_t mg_property(Node *n, const char *key, const char *text, int64_t value) {
       g_signal_connect(buffer, "delete-range", G_CALLBACK(limit_buffer_delete), n);
     }
     n->text_limit = MAX(0, value);
-  } else if (!strcmp(key, "maxLength") && entry_widget(n->widget))
-    gtk_entry_set_max_length(GTK_ENTRY(entry_widget(n->widget)), CLAMP(value, 0, G_MAXUSHORT));
-  else if (!strcmp(key, "orientation") && is(n, "Splitter")) {
+  } else if (!strcmp(key, "maxLength") && entry_widget(n->widget)) {
+    GtkWidget *entry = entry_widget(n->widget);
+    if (!g_signal_handler_find(entry, G_SIGNAL_MATCH_FUNC, 0, 0, NULL,
+                               limit_entry_insert, NULL))
+      g_signal_connect(entry, "insert-text", G_CALLBACK(limit_entry_insert), n);
+    n->text_limit = MAX(0, value);
+  } else if (!strcmp(key, "orientation") && is(n, "Splitter")) {
     g_object_set_data_full(G_OBJECT(n->widget), "minigui-axis", g_strdup(text),
                            g_free);
   } else if (!strcmp(key, "orientation") && GTK_IS_ORIENTABLE(n->widget))

@@ -203,14 +203,6 @@ static void delete_at_tail(GtkTextBuffer *buffer, GtkTextIter *start, GtkTextIte
     mg_rtf_set_terminal_tag(buffer, tag);
 }
 
-void mg_rtf_install(GtkTextView *view)
-{
-    GtkTextBuffer *buffer = gtk_text_view_get_buffer(view);
-    g_signal_connect_object(buffer, "insert-text", G_CALLBACK(insert_at_tail), view, G_CONNECT_AFTER);
-    g_signal_connect_object(buffer, "delete-range", G_CALLBACK(delete_at_tail), view, 0);
-    mg_rtf_lists_install(view);
-}
-
 static void apply_runs(GtkTextView *view, GtkTextBuffer *buffer, const MgRtfDocument *document, GtkTextIter position)
 {
     const char *text = document->text->str;
@@ -557,14 +549,48 @@ int mg_rtf_edit(Node *node, int action, const char *text)
     if (!gtk_text_view_get_editable(view)) return 1;
     GtkSelectionData *content = gtk_clipboard_wait_for_contents(clipboard, gdk_atom_intern_static_string("text/rtf"));
     if (content) {
-        gboolean loaded = mg_rtf_load(node, gtk_selection_data_get_data(content), gtk_selection_data_get_length(content), true);
+        // Waiting for clipboard data can dispatch close and read-only changes.
+        view = mg_rtf_view(node);
+        gboolean editable = view && gtk_text_view_get_editable(view);
+        gboolean loaded = editable && mg_rtf_load(node, gtk_selection_data_get_data(content), gtk_selection_data_get_length(content), true);
         gtk_selection_data_free(content);
-        if (loaded) return 1;
+        if (loaded || !editable) return 1;
     }
     char *plain = gtk_clipboard_wait_for_text(clipboard);
     if (plain) {
-        replace_text(node, buffer, plain);
+        view = mg_rtf_view(node);
+        if (view && gtk_text_view_get_editable(view))
+            replace_text(node, gtk_text_view_get_buffer(view), plain);
         g_free(plain);
     }
     return 1;
+}
+
+static void cut_clipboard(GtkTextView *view, Node *node)
+{
+    g_signal_stop_emission_by_name(view, "cut-clipboard");
+    mg_rtf_edit(node, 4, NULL);
+}
+
+static void copy_clipboard(GtkTextView *view, Node *node)
+{
+    g_signal_stop_emission_by_name(view, "copy-clipboard");
+    mg_rtf_edit(node, 5, NULL);
+}
+
+static void paste_clipboard(GtkTextView *view, Node *node)
+{
+    g_signal_stop_emission_by_name(view, "paste-clipboard");
+    mg_rtf_edit(node, 6, NULL);
+}
+
+void mg_rtf_install(GtkTextView *view, Node *node)
+{
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(view);
+    g_signal_connect_object(buffer, "insert-text", G_CALLBACK(insert_at_tail), view, G_CONNECT_AFTER);
+    g_signal_connect_object(buffer, "delete-range", G_CALLBACK(delete_at_tail), view, 0);
+    g_signal_connect(view, "cut-clipboard", G_CALLBACK(cut_clipboard), node);
+    g_signal_connect(view, "copy-clipboard", G_CALLBACK(copy_clipboard), node);
+    g_signal_connect(view, "paste-clipboard", G_CALLBACK(paste_clipboard), node);
+    mg_rtf_lists_install(view);
 }
