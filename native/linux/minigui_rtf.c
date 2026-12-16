@@ -17,6 +17,7 @@ static void release_document(MgRtfDocument *document)
 {
     if (document->text) g_string_free(document->text, TRUE);
     if (document->runs) g_array_unref(document->runs);
+    if (document->pictures) g_array_unref(document->pictures);
     if (document->fonts) g_string_chunk_free(document->fonts);
 }
 
@@ -106,6 +107,10 @@ static void set_paragraph_style(GtkTextTag *tag, const MgRtfStyle *style, gboole
             // Wrapped lines keep the document's continuation indent.
             int marker = mg_rtf_list_marker_margin(style->left, style->first);
             indent = MAX(0, marker + marker_slot - left);
+        } else if (style->alignment == 2) {
+            // GTK applies a positive first-line indent from the right edge.
+            // Preserve the RTF indent in the tag without shifting that edge.
+            indent = MIN(0, indent);
         }
         g_object_set(tag, "left-margin", left, "indent", indent, NULL);
         store_twips(tag, MG_RTF_LEFT_TWIPS, style->left);
@@ -237,7 +242,7 @@ static void insert_document(Node *node, GtkTextBuffer *buffer, const MgRtfDocume
     g_object_set_data(G_OBJECT(buffer), loading_key, GINT_TO_POINTER(1));
     if (gtk_text_iter_is_end(&end)) mg_rtf_set_terminal_tag(buffer, NULL);
     gtk_text_buffer_delete(buffer, &start, &end);
-    gtk_text_buffer_insert(buffer, &start, document->text->str, document->text->len);
+    mg_rtf_insert_payload(buffer, &start, document->text->str, document->text->len, document->pictures);
     gtk_text_buffer_get_iter_at_offset(buffer, &end, offset);
     gtk_text_buffer_remove_all_tags(buffer, &end, &start);
     apply_runs(view, buffer, document, end);
@@ -254,10 +259,19 @@ int mg_rtf_load(Node *node, const unsigned char *data, int size, bool selection)
 {
     GtkTextBuffer *buffer = rich_buffer(node);
     if (!buffer || size < 0 || (unsigned)size > MG_RTF_MAX_BYTES) return 0;
+    MgRtfStyle inherited = {0};
+    if (selection) {
+        GtkTextIter start, end;
+        selection_bounds(buffer, &start, &end);
+        if (gtk_text_iter_equal(&start, &end) && !gtk_text_iter_starts_line(&start))
+            gtk_text_iter_backward_char(&start);
+        inherited = mg_rtf_style_at(buffer, &start);
+    }
     MgRtfDocument document = { 0 };
-    gboolean valid = mg_rtf_parse(data, size, selection, &document);
+    gboolean valid = mg_rtf_parse(data, size, selection ? &inherited : NULL, &document);
     if (valid) insert_document(node, buffer, &document, selection);
     release_document(&document);
+    g_free((char *)inherited.font);
     return valid;
 }
 
@@ -365,18 +379,24 @@ int mg_rtf_character(Node *node, const char *font, int twips, int foreground, in
     return 1;
 }
 
-static int effective_list_and_margins(const GtkTextIter *start, int *left, int *first)
+static int effective_list_and_margins(const GtkTextIter *start, int *left, int *first, int *alignment)
 {
     int numbering = 0;
     GSList *tags = gtk_text_iter_get_tags(start);
     for (GSList *link = tags; link; link = link->next) {
         GtkTextTag *tag = link->data;
-        gboolean has_left, has_first;
+        gboolean has_left, has_first, has_alignment;
         gint left_pixels, first_pixels;
+        GtkJustification justification;
         g_object_get(tag, "left-margin-set", &has_left, "left-margin", &left_pixels,
-            "indent-set", &has_first, "indent", &first_pixels, NULL);
+            "indent-set", &has_first, "indent", &first_pixels,
+            "justification-set", &has_alignment, "justification", &justification, NULL);
         if (has_left) *left = mg_rtf_tag_twips(tag, MG_RTF_LEFT_TWIPS, left_pixels);
         if (has_first) *first = mg_rtf_tag_twips(tag, MG_RTF_FIRST_TWIPS, first_pixels);
+        if (has_alignment) {
+            const int alignments[] = {1, 2, 3, 4};
+            *alignment = alignments[justification];
+        }
         gpointer kind = g_object_get_data(G_OBJECT(tag), MG_RTF_NUMBERING);
         if (kind) numbering = GPOINTER_TO_INT(kind) - 1;
     }
@@ -416,14 +436,20 @@ int mg_rtf_paragraph(Node *node, int alignment, int indent, int hanging, int spa
         gtk_text_iter_forward_line(&next);
         int left = 0, first = 0;
         gboolean margins = indent >= 0 || hanging >= 0 || numbering >= 0;
+        gboolean align = alignment >= 1 && alignment <= 4;
         int previous = 0;
+        int previous_alignment = 1;
+        if (margins || align)
+            previous = effective_list_and_margins(&start, &left, &first, &previous_alignment);
+        if (align && alignment != previous_alignment && (alignment == 2 || previous_alignment == 2))
+            margins = TRUE;
         if (margins) {
-            previous = effective_list_and_margins(&start, &left, &first);
             int leading = indent >= 0 ? indent : left + first;
             if (hanging >= 0) first = -hanging;
             left = leading - first;
         }
-        MgRtfStyle style = { .alignment = alignment, .left = left, .first = first,
+        MgRtfStyle style = { .alignment = align ? alignment : margins ? previous_alignment : alignment,
+            .left = left, .first = first,
             .after = spacing, .numbering = numbering };
         GtkTextTag *tag = gtk_text_buffer_create_tag(buffer, NULL, NULL);
         int kind = numbering < 0 ? previous : numbering;
@@ -466,7 +492,7 @@ static gboolean copy_text(GtkTextBuffer *buffer, GtkClipboard *clipboard)
     GtkTextIter start, end;
     if (!gtk_text_buffer_get_selection_bounds(buffer, &start, &end)) return TRUE;
     ClipboardText *text = g_new0(ClipboardText, 1);
-    text->text = gtk_text_buffer_get_text(buffer, &start, &end, FALSE);
+    text->text = mg_rtf_plain_text(&start, &end, FALSE);
     text->rtf = mg_rtf_export(buffer, TRUE);
     GtkTargetList *list = gtk_target_list_new(NULL, 0);
     gtk_target_list_add_text_targets(list, 0);

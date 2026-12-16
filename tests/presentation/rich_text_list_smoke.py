@@ -50,6 +50,15 @@ def marker_shapes(frame, expected_rows, scale):
     return shapes
 
 
+def check_right_edges(frame, scale):
+    box = tuple(pixel * scale for pixel in (12, 8, 433, 218))
+    ink = frame.crop(box).convert("L").point(lambda value: 255 if value < 100 else 0)
+    rows = groups((y for y in range(ink.height) if ink.crop((0, y, ink.width, y + 1)).getbbox()), 3 * scale)
+    edges = [ink.crop((0, top, ink.width, bottom)).getbbox()[2] for top, bottom in rows]
+    if len(edges) != 3 or min(edges) < ink.width * 0.7 or max(edges) - min(edges) > 2 * scale:
+        raise ValueError(f"right-aligned text ended at different positions {edges}")
+
+
 def send_key(client, window, text, windows):
     if windows:
         editor = client.user32.ChildWindowFromPointEx(window, client.types.POINT(16, 16), 0x7)
@@ -99,6 +108,7 @@ def main(executable):
                     "terminal-redo": (numbered, numbered),
                     "terminal-formatted": (plain, empty),
                     "terminal-reopened": (plain, empty),
+                    "right-aligned": (plain,) * 3,
                 }
                 for phase, action in phases.items():
                     title = "MiniGui rich lists " + phase
@@ -109,7 +119,10 @@ def main(executable):
                     time.sleep(0.15)
                     frame = client.capture(window)
                     try:
-                        marker_sets[phase] = marker_shapes(frame, action, scale)
+                        if phase == "right-aligned":
+                            check_right_edges(frame, scale)
+                        else:
+                            marker_sets[phase] = marker_shapes(frame, action, scale)
                     except ValueError as error:
                         output = executable.with_name(f"rich-lists-{phase}.png")
                         frame.save(output)

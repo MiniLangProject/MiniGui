@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.minigui as gui;
+import std.fs as fs;
+import std.time as clock;
+
+struct Changes { int count; }
+
+void onChange(dynamic changes, dynamic event)
+{
+    changes.count = changes.count + 1;
+}
+
+bool showStage(dynamic app, dynamic window, string stages, string name)
+{
+    gui.Window.setTitle(window, "MiniGui CodeEditor languages " + name);
+    int deadline = clock.ticks() + 6000;
+    while (!fs.isFile(stages + "/" + name))
+    {
+        if (clock.ticks() >= deadline) { return false; }
+        gui.Application.pump(app, false);
+        clock.sleep(4);
+    }
+    return true;
+}
+
+bool checkLanguage(dynamic app, dynamic window, dynamic editor, dynamic changes,
+                   string stages, string language, string source)
+{
+    gui.Control.setText(editor, source);
+    while (gui.Application.pump(app, false)) {}
+    changes.count = 0;
+    if (!gui.CodeEditor.setLanguage(editor, language)) { return false; }
+    string original = gui.Control.getText(editor);
+    return showStage(app, window, stages, language) &&
+        changes.count == 0 && gui.Control.getText(editor) == original;
+}
+
+int main(dynamic args)
+{
+    if (len(args) != 1) { return 2; }
+    string stages = args[0];
+    dynamic app = gui.Application.create();
+    dynamic window = gui.Window.create(app, "languages", "MiniGui CodeEditor languages loading", 520, 335);
+    dynamic editor = gui.CodeEditor.create(app, window, "code", "", 8, 8, 492, 265);
+    dynamic other = gui.Button.create(app, window, "focus", "Other focus", 8, 278, 115, 25);
+    dynamic changes = Changes(0);
+    gui.Events.bindChanged(app, editor, onChange, changes);
+    gui.Window.show(window);
+    gui.Control.focus(other);
+
+    string python = "# blue comment\nimport pathlib\ndef calculate(size):\n"
+                  + "    answer = int(42)\n    value = size // 2\n    field = \"\"\"first\nsecond\"\"\"";
+    if (!checkLanguage(app, window, editor, changes, stages, "python", python)) { return 3; }
+    string c = "#include <stdio.h>\n/* blue block\nstill a comment */\n"
+             + "int count = 0x2a;\nchar marker = '\\n'; puts(\"line\\n\\t\");\nclass Widget;";
+    if (!checkLanguage(app, window, editor, changes, stages, "c", c)) { return 4; }
+    string cpp = "namespace sample {\nclass Widget {};\n"
+               + "const char *name = R\"(raw // text)\";\nbool ready = true;\n} // end";
+    if (!checkLanguage(app, window, editor, changes, stages, "cpp", cpp)) { return 5; }
+    if (!gui.CodeEditor.setLanguage(editor, "") || !showStage(app, window, stages, "plain") ||
+        changes.count != 0) { return 6; }
+    print("MiniGui native source languages passed");
+    return 0;
+}

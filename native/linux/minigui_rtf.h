@@ -6,6 +6,7 @@
 
 #define MG_RTF_MAX_BYTES (16U * 1024U * 1024U)
 #define MG_RTF_MAX_RUNS 65536U
+#define MG_RTF_OBJECT_MARKER "\xef\xbf\xbc"
 #define MG_RTF_NUMBERING "minigui-rtf-numbering"
 #define MG_RTF_LEFT_TWIPS "minigui-rtf-left-twips"
 #define MG_RTF_FIRST_TWIPS "minigui-rtf-first-twips"
@@ -48,9 +49,23 @@ typedef struct {
     MgRtfStyle style;
 } MgRtfRun;
 
+typedef enum { MG_RTF_PNG, MG_RTF_JPEG } MgRtfPictureType;
+
+typedef struct {
+    gsize offset;
+    GdkPixbuf *pixbuf;
+} MgRtfPicture;
+
+typedef struct {
+    MgRtfPictureType type;
+    GBytes *data;
+    int width, height, goal_width, goal_height, scale_x, scale_y;
+} MgRtfImage;
+
 typedef struct {
     GString *text;
     GArray *runs;
+    GArray *pictures;
     GStringChunk *fonts;
     MgRtfStyle terminal;
     gboolean has_terminal;
@@ -59,8 +74,16 @@ typedef struct {
 /* RTF font size and paragraph measurements use twips. Colors are RGB or -1.
  * Alignment values follow Rich Edit (1 left, 2 right, 3 center, 4 justify).
  * A null font and zero size inherit the editor default. */
-gboolean mg_rtf_parse(const unsigned char *data, gsize size, gboolean selection, MgRtfDocument *document);
+gboolean mg_rtf_parse(const unsigned char *data, gsize size, const MgRtfStyle *inherited,
+                      MgRtfDocument *document);
 GString *mg_rtf_export(GtkTextBuffer *buffer, gboolean selection);
+GdkPixbuf *mg_rtf_decode_picture(const MgRtfImage *image, gsize budget, gsize *decoded_bytes);
+const MgRtfImage *mg_rtf_picture_image(GdkPixbuf *pixbuf);
+gsize mg_rtf_picture_bytes(GdkPixbuf *pixbuf);
+void mg_rtf_picture_clear(gpointer item);
+void mg_rtf_insert_payload(GtkTextBuffer *buffer, GtkTextIter *at, const char *text, gsize length,
+                           const GArray *pictures);
+char *mg_rtf_plain_text(const GtkTextIter *start, const GtkTextIter *end, gboolean include_hidden);
 /* The returned style's font string belongs to the caller. */
 MgRtfStyle mg_rtf_style_at(GtkTextBuffer *buffer, const GtkTextIter *at);
 GtkTextTag *mg_rtf_terminal_tag(GtkTextBuffer *buffer);

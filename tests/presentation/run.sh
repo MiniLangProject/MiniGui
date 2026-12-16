@@ -71,7 +71,7 @@ if [[ "${TEST_NATIVE_RICH_TEXT_VISUAL:-0}" == 1 ]]; then
     done
 fi
 if [[ "${TEST_NATIVE_CODE_EDITOR:-0}" == 1 ]]; then
-    for editor_suite in code_editor_indent code_editor_gutter code_editor_json; do
+    for editor_suite in code_editor_indent code_editor_gutter code_editor_json code_editor_languages; do
         "$presentation_compiler" "tests/presentation/$editor_suite.ml2" "$native_output/$editor_suite" \
             --target linux-x64 -I "$presentation_std" -I . >"$native_output/$editor_suite.build.log" 2>&1
         for scale in 1 2; do

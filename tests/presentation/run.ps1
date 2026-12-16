@@ -85,7 +85,7 @@ try {
     }
     $EditorSuites = @()
     if ($NativeRichTextVisual) { $EditorSuites += "rich_text_list_smoke" }
-    if ($NativeCodeEditor) { $EditorSuites += @("code_editor_indent", "code_editor_gutter", "code_editor_json") }
+    if ($NativeCodeEditor) { $EditorSuites += @("code_editor_indent", "code_editor_gutter", "code_editor_json", "code_editor_languages") }
     foreach ($Suite in $EditorSuites) {
         $Output = Join-Path $OutputDirectory "$Suite.exe"
         & $Compiler "tests/presentation/$Suite.ml2" $Output --target windows-x64 -I $StandardLibrary -I $Root *> (Join-Path $OutputDirectory "$Suite.build.log")

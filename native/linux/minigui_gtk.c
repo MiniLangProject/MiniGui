@@ -19,6 +19,7 @@
 
 typedef struct {
   GtkWidget *(*create)(void);
+  WebKitSettings *(*get_settings)(WebKitWebView *);
   const char *(*get_uri)(WebKitWebView *);
   void (*load_uri)(WebKitWebView *, const char *);
   void (*load_html)(WebKitWebView *, const char *, const char *);
@@ -39,6 +40,7 @@ static gboolean load_webkit(void) {
   }
   WebKitApi api;
   if (!g_module_symbol(module, "webkit_web_view_new", (gpointer *)&api.create) ||
+      !g_module_symbol(module, "webkit_web_view_get_settings", (gpointer *)&api.get_settings) ||
       !g_module_symbol(module, "webkit_web_view_get_uri", (gpointer *)&api.get_uri) ||
       !g_module_symbol(module, "webkit_web_view_load_uri", (gpointer *)&api.load_uri) ||
       !g_module_symbol(module, "webkit_web_view_load_html", (gpointer *)&api.load_html)) {
@@ -817,7 +819,7 @@ static int utf16_units(const char *text, gboolean crlf) {
 
 static int64_t text_buffer_units(GtkTextBuffer *buffer, const GtkTextIter *start,
                                   const GtkTextIter *end, gboolean crlf) {
-  char *text = gtk_text_buffer_get_text(buffer, start, end, TRUE);
+  char *text = gtk_text_buffer_get_slice(buffer, start, end, TRUE);
   int64_t units = 0;
   for (const char *p = text; *p; p = g_utf8_next_char(p))
     units += utf16_units(p, crlf);
@@ -882,6 +884,11 @@ static void limit_entry_insert(GtkEditable *editable, const char *text, gint len
 static void limit_buffer_delete(GtkTextBuffer *buffer, GtkTextIter *start,
                                 GtkTextIter *end, Node *n) {
   n->text_units -= text_buffer_units(buffer, start, end, is(n, "TextArea"));
+}
+
+static void count_buffer_picture(GtkTextBuffer *buffer, GtkTextIter *at,
+                                 GdkPixbuf *pixbuf, Node *n) {
+  n->text_units++;
 }
 
 static void set_multiline_text(GtkTextBuffer *buffer, const char *text, gboolean reset_history) {
@@ -1816,8 +1823,11 @@ Node *mg_create_scoped(Node *root, const char *kind, Node *parent, int64_t id,
     g_signal_connect(w, "clicked", G_CALLBACK(clicked), n);
     g_signal_connect(w, "activate-link", G_CALLBACK(link_handled), NULL);
   } else if (is(n, "WebView")) {
-    if (load_webkit())
+    if (load_webkit()) {
       w = webkit.create();
+      if (w)
+        g_object_set(webkit.get_settings((WebKitWebView *)w), "sans-serif-font-family", "Arial", NULL);
+    }
     n->web_status = w ? 1 : -1;
     if (!w)
       w = gtk_drawing_area_new();
@@ -2093,7 +2103,8 @@ const char *mg_get_text(Node *n) {
     GtkTextIter a, b;
     GtkTextBuffer *t = gtk_text_view_get_buffer(GTK_TEXT_VIEW(n->widget));
     gtk_text_buffer_get_bounds(t, &a, &b);
-    n->cache = gtk_text_buffer_get_text(t, &a, &b, TRUE);
+    n->cache = is(n, "RichTextBox") ? mg_rtf_plain_text(&a, &b, TRUE)
+                                    : gtk_text_buffer_get_text(t, &a, &b, TRUE);
     if (strchr(n->cache, '\n')) {
       GString *normalized = g_string_sized_new(strlen(n->cache));
       for (const char *p = n->cache; *p; p++) {
@@ -2653,6 +2664,7 @@ int64_t mg_property(Node *n, const char *key, const char *text, int64_t value) {
       n->text_units = text_buffer_units(buffer, &start, &end, is(n, "TextArea"));
       g_signal_connect(buffer, "insert-text", G_CALLBACK(limit_buffer_insert), n);
       g_signal_connect(buffer, "delete-range", G_CALLBACK(limit_buffer_delete), n);
+      g_signal_connect_after(buffer, "insert-pixbuf", G_CALLBACK(count_buffer_picture), n);
     }
     n->text_limit = MAX(0, value);
   } else if (!strcmp(key, "maxLength") && entry_widget(n->widget)) {

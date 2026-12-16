@@ -4,8 +4,10 @@
 #include <string.h>
 
 enum { MAX_DEPTH = 256, MAX_TABLE = 4096, MAX_FONT_BYTES = 512 };
+#define MAX_DECODED_PICTURES (64U * 1024U * 1024U)
 typedef enum {
-    BODY, IGNORE, FONT_TABLE, COLOR_TABLE, NUMBERING, LIST_TABLE, LIST_OVERRIDES, UNICODE_ALTERNATIVE
+    BODY, IGNORE, FONT_TABLE, COLOR_TABLE, NUMBERING, LIST_TABLE, LIST_OVERRIDES,
+    UNICODE_ALTERNATIVE, PICTURE, PICTURE_WRAPPER, OBJECT
 } Destination;
 
 typedef struct {
@@ -23,22 +25,28 @@ typedef struct {
     Destination destination;
     int uc, font, font_page, font_charset, color, background;
     int list, level, override_id, override_list;
-    gboolean starred, own_numbering, own_override;
+    gboolean starred, own_numbering, own_override, own_picture, preferred_picture, plain;
 } Group;
 
 typedef struct {
     const unsigned char *data;
     gsize length, position;
     MgRtfDocument *document;
+    const MgRtfStyle *inherited;
     Group stack[MAX_DEPTH];
     guint depth, paragraph_run;
     GHashTable *font_table, *overrides, *list_ids;
     GArray *colors, *lists;
     GByteArray *encoded;
+    GByteArray *picture_bytes;
     GString *font_name;
     int default_font, encoding, red, green, blue, fallback;
     gunichar high_surrogate;
-    gboolean color_defined, valid_header, after_cr;
+    gboolean color_defined, valid_header, after_cr, has_default_font;
+    MgRtfImage picture;
+    int picture_nibble;
+    gboolean picture_type_known, picture_invalid;
+    gsize picture_pixels, preferred_picture_end;
 } Reader;
 
 static Group *current(Reader *r) { return &r->stack[r->depth - 1]; }
@@ -77,6 +85,11 @@ static MgRtfStyle body_style(Reader *r, Group *g)
     style.font = font ? font->name : NULL;
     style.foreground = color_for(r, g->color);
     style.background = color_for(r, g->background);
+    if (r->inherited && !g->plain) {
+        if (g->font < 0 && !r->has_default_font) style.font = r->inherited->font;
+        if (g->color < 0 || (guint)g->color >= r->colors->len) style.foreground = r->inherited->foreground;
+        if (g->background < 0 || (guint)g->background >= r->colors->len) style.background = r->inherited->background;
+    }
     return style;
 }
 
@@ -140,6 +153,80 @@ static gboolean append_character(Reader *r, gunichar character)
     if (!character) character = 0xfffd;
     int size = g_unichar_to_utf8(character, text);
     return append_utf8(r, text, size);
+}
+
+static void begin_picture(Reader *r, Group *group)
+{
+    group->destination = PICTURE;
+    group->own_picture = TRUE;
+    r->picture = (MgRtfImage){.scale_x = 100, .scale_y = 100};
+    r->picture_nibble = -1;
+    r->picture_type_known = r->picture_invalid = FALSE;
+    g_byte_array_set_size(r->picture_bytes, 0);
+}
+
+static void picture_word(Reader *r, const char *word, int value)
+{
+    if (!strcmp(word, "pngblip") || !strcmp(word, "jpegblip")) {
+        r->picture.type = !strcmp(word, "pngblip") ? MG_RTF_PNG : MG_RTF_JPEG;
+        r->picture_type_known = TRUE;
+    } else if (value > 0) {
+        if (!strcmp(word, "picw")) r->picture.width = value;
+        else if (!strcmp(word, "pich")) r->picture.height = value;
+        else if (!strcmp(word, "picwgoal")) r->picture.goal_width = value;
+        else if (!strcmp(word, "pichgoal")) r->picture.goal_height = value;
+        else if (!strcmp(word, "picscalex")) r->picture.scale_x = value;
+        else if (!strcmp(word, "picscaley")) r->picture.scale_y = value;
+    }
+}
+
+static void picture_hex(Reader *r, unsigned char byte)
+{
+    if (r->picture_invalid || g_ascii_isspace(byte)) return;
+    int nibble = g_ascii_xdigit_value(byte);
+    if (nibble < 0) {
+        r->picture_invalid = TRUE;
+    } else if (r->picture_nibble < 0) {
+        r->picture_nibble = nibble;
+    } else {
+        unsigned char encoded = (r->picture_nibble << 4) | nibble;
+        g_byte_array_append(r->picture_bytes, &encoded, 1);
+        r->picture_nibble = -1;
+    }
+}
+
+static gboolean finish_picture(Reader *r, gboolean preferred)
+{
+    if (!r->picture_type_known || r->picture_invalid || r->picture_nibble >= 0 ||
+        !r->picture_bytes->len || r->picture_pixels >= MAX_DECODED_PICTURES)
+        return TRUE;
+
+    r->picture.data = g_byte_array_free_to_bytes(r->picture_bytes);
+    r->picture_bytes = g_byte_array_new();
+    gsize bytes = 0;
+    GdkPixbuf *pixbuf = mg_rtf_decode_picture(&r->picture, MAX_DECODED_PICTURES - r->picture_pixels, &bytes);
+    g_clear_pointer(&r->picture.data, g_bytes_unref);
+    if (!pixbuf) return TRUE;
+
+    MgRtfDocument *doc = r->document;
+    MgRtfPicture picture = {doc->text->len, pixbuf};
+    Group *parent = current(r);
+    Destination destination = parent->destination;
+    parent->destination = BODY;
+    gboolean accepted = append_character(r, 0xfffc);
+    parent->destination = destination;
+    if (!accepted) {
+        g_object_unref(pixbuf);
+        return FALSE;
+    }
+    if (!doc->pictures) {
+        doc->pictures = g_array_new(FALSE, FALSE, sizeof(MgRtfPicture));
+        g_array_set_clear_func(doc->pictures, mg_rtf_picture_clear);
+    }
+    g_array_append_val(doc->pictures, picture);
+    r->picture_pixels += bytes;
+    if (preferred) r->preferred_picture_end = doc->text->len;
+    return TRUE;
 }
 
 static gboolean flush_surrogate(Reader *r)
@@ -419,6 +506,10 @@ static gboolean control_word(Reader *r, const char *word, gboolean has_value, in
     Group *g = current(r);
     if (!strcmp(word, "bin")) {
         if (!has_value || value < 0 || (gsize)value > r->length - r->position) return FALSE;
+        if (g->destination == PICTURE && !r->picture_invalid) {
+            if (r->picture_nibble >= 0) r->picture_invalid = TRUE;
+            else g_byte_array_append(r->picture_bytes, r->data + r->position, value);
+        }
         r->position += value;
     }
     if (r->fallback) {
@@ -426,11 +517,41 @@ static gboolean control_word(Reader *r, const char *word, gboolean has_value, in
         return TRUE;
     }
     if (g->destination == IGNORE) return TRUE;
+    if (g->destination == PICTURE) {
+        picture_word(r, word, value);
+        return TRUE;
+    }
+    if (g->destination == OBJECT) {
+        if (!strcmp(word, "result")) {
+            g->destination = BODY;
+            g->starred = FALSE;
+        }
+        return TRUE;
+    }
     if ((!strcmp(word, "u")) && (g->destination == BODY || g->destination == FONT_TABLE))
         return has_value && emit_unicode(r, value);
     if (!flush_text(r)) return FALSE;
     gboolean starred = g->starred;
     g->starred = FALSE;
+    if (r->depth > 1 && g->destination == BODY && !strcmp(word, "object")) {
+        // Rich Edit can publish a regular picture as the object's stored result.
+        // Only that result enters the document. Object class and data stay opaque.
+        g->destination = OBJECT;
+        return TRUE;
+    }
+    if (r->depth > 1 && g->destination == BODY &&
+        (!strcmp(word, "shppict") || !strcmp(word, "nonshppict"))) {
+        g->preferred_picture = !strcmp(word, "shppict");
+        gboolean duplicate = !g->preferred_picture && r->preferred_picture_end &&
+            r->preferred_picture_end == r->document->text->len;
+        g->destination = duplicate ? IGNORE : PICTURE_WRAPPER;
+        return TRUE;
+    }
+    if (r->depth > 1 && (g->destination == BODY || g->destination == PICTURE_WRAPPER) &&
+        !strcmp(word, "pict")) {
+        begin_picture(r, g);
+        return TRUE;
+    }
     if (enter_destination(g, word)) return TRUE;
     if (starred) { g->destination = IGNORE; return TRUE; }
     if (!strcmp(word, "uc") && has_value) {
@@ -483,9 +604,15 @@ static gboolean control_word(Reader *r, const char *word, gboolean has_value, in
     else if (!strcmp(word, "ansicpg")) {
         if (!has_value || value < 1 || value > 65535) return FALSE;
         r->encoding = value;
-    } else if (!strcmp(word, "deff")) r->default_font = value;
-    else if (!strcmp(word, "pard")) reset_paragraph(g);
-    else if (!strcmp(word, "plain")) reset_character(g);
+    } else if (!strcmp(word, "deff")) {
+        r->default_font = value;
+        r->has_default_font = TRUE;
+    } else if (!strcmp(word, "pard")) reset_paragraph(g);
+    else if (!strcmp(word, "plain")) {
+        reset_character(g);
+        g->plain = TRUE;
+        if (r->inherited) g->style.twips = r->inherited->twips;
+    }
     else if (!strcmp(word, "f")) g->font = value;
     else if (!strcmp(word, "fs")) g->style.twips = CLAMP(value, 0, 3276) * 10;
     else if (!strcmp(word, "cf")) g->color = value;
@@ -586,6 +713,10 @@ static gboolean read_document(Reader *r)
     Group initial = { .destination = BODY, .uc = 1 };
     reset_character(&initial);
     reset_paragraph(&initial);
+    if (r->inherited) {
+        initial.style.twips = r->inherited->twips;
+        initial.style.effects = r->inherited->effects;
+    }
     r->stack[0] = initial;
     r->depth = 1;
     r->position = 1;
@@ -597,6 +728,8 @@ static gboolean read_document(Reader *r)
             r->fallback = 0;
             Group child = *g;
             child.own_numbering = child.own_override = FALSE;
+            child.own_picture = FALSE;
+            if (g->destination == PICTURE) child.destination = IGNORE;
             r->stack[r->depth++] = child;
         } else if (byte == '}') {
             if (!flush_text(r)) return FALSE;
@@ -616,11 +749,15 @@ static gboolean read_document(Reader *r)
                     !g_hash_table_contains(r->overrides, GINT_TO_POINTER(g->override_id))) return FALSE;
                 g_hash_table_insert(r->overrides, GINT_TO_POINTER(g->override_id), GINT_TO_POINTER(g->override_list));
             }
+            gboolean picture = g->own_picture;
+            gboolean preferred = g->preferred_picture;
             r->depth--;
+            if (picture && !finish_picture(r, preferred)) return FALSE;
         } else if (byte == '\\') {
             if (!read_control(r)) return FALSE;
         } else if (byte != '\r' && byte != '\n') {
             if (r->fallback) r->fallback--;
+            else if (g->destination == PICTURE) picture_hex(r, byte);
             else if (g->starred && g_ascii_isspace(byte)) continue;
             else if (g->starred) g->destination = IGNORE;
             else if (byte == ';' && g->destination == FONT_TABLE) {
@@ -633,7 +770,8 @@ static gboolean read_document(Reader *r)
     return FALSE;
 }
 
-gboolean mg_rtf_parse(const unsigned char *data, gsize size, gboolean selection, MgRtfDocument *document)
+gboolean mg_rtf_parse(const unsigned char *data, gsize size, const MgRtfStyle *inherited,
+                      MgRtfDocument *document)
 {
     if (!document || !data || size < 7 || size > MG_RTF_MAX_BYTES || memcmp(data, "{\\rtf", 5))
         return FALSE;
@@ -641,6 +779,7 @@ gboolean mg_rtf_parse(const unsigned char *data, gsize size, gboolean selection,
     r->data = data;
     r->length = size;
     r->document = document;
+    r->inherited = inherited;
     document->text = g_string_new(NULL);
     document->runs = g_array_new(FALSE, FALSE, sizeof(MgRtfRun));
     document->fonts = g_string_chunk_new(4096);
@@ -651,10 +790,11 @@ gboolean mg_rtf_parse(const unsigned char *data, gsize size, gboolean selection,
     r->colors = g_array_new(FALSE, FALSE, sizeof(int));
     r->lists = g_array_new(FALSE, FALSE, sizeof(List));
     r->encoded = g_byte_array_new();
+    r->picture_bytes = g_byte_array_new();
     r->font_name = g_string_new(NULL);
     r->encoding = 1252;
     gboolean accepted = read_document(r);
-    if (accepted && !selection) {
+    if (accepted && !inherited) {
         Group *body = current(r);
         MgRtfStyle terminal = body_style(r, body);
         terminal.numbering = paragraph_numbering(r, body);
@@ -670,6 +810,7 @@ gboolean mg_rtf_parse(const unsigned char *data, gsize size, gboolean selection,
         }
     }
     g_string_free(r->font_name, TRUE);
+    g_byte_array_unref(r->picture_bytes);
     g_byte_array_unref(r->encoded);
     g_array_unref(r->lists);
     g_array_unref(r->colors);

@@ -34,13 +34,15 @@ JSON mode colors keys, strings, numbers, Boolean values, `null`, and escapes
 using the Classic scheme on both targets. Set the language to an empty string
 to clear syntax colors. Both targets use a red background for unexpected
 tokens in `{"value": ++1}` and invalid escapes such as `"bad\q"`. GtkSourceView
-also uses bold text for these marks. Windows uses a common lexer for the other
-modes. GtkSourceView supplies individual grammars for Python, C, and C++.
+also uses bold text for these marks. Windows applies language-specific rules
+for Python, C, and C++, using the Classic colors for keywords, types, comments,
+strings, escapes, numbers and preprocessor directives. GtkSourceView supplies
+the Linux grammars. Token coverage can still differ in nested constructs.
 
 Run `tests/presentation/run.ps1 -NativeCodeEditor` on Windows or
 `TEST_NATIVE_CODE_EDITOR=1 bash tests/presentation/run.sh` on Linux to test
-native keys, change callbacks, line-number rendering, gutter clicks, and JSON
-color updates after fixing a token.
+native keys, change callbacks, line-number rendering, gutter clicks and syntax
+colors in JSON, Python, C, and C++.
 
 Tab inserts a tab at the caret or replaces a partial selection on one line.
 It indents the selection by one level when it covers a whole line or crosses
@@ -73,6 +75,9 @@ or validation rules from an object model.
 
 `WebView` embeds WebView2 on Windows and WebKitGTK on Linux. Use either `url`
 or `html` in MSON. If both are specified, HTML is applied last.
+Linux requests Arial for the generic sans-serif family to match the usual
+Windows metrics. Page styles and the installed fallback fonts still determine
+the final text layout.
 
 ```ml
 Gui.WebView.navigate(ui.browser, "https://example.org")

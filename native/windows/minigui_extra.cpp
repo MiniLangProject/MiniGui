@@ -2,6 +2,7 @@
 // Additional native controls. Their HWNDs are ordinary MiniGui child windows.
 #define NOMINMAX
 #include "../image_layout.h"
+#include "minigui_code_highlight.h"
 #include "minigui_json_highlight.h"
 #include <WebView2.h>
 #include <algorithm>
@@ -31,7 +32,7 @@ struct Draw {
 struct State {
   HWND hwnd{};
   std::wstring kind, pending;
-  bool html{}, alive{true}, highlighting{}, syntaxColored{}, jsonErrors{};
+  bool html{}, alive{true}, highlighting{}, syntaxColored{}, jsonErrors{}, sourceEmphasis{};
   std::wstring language;
   NOTIFYICONDATAW tray{};
   HICON ownedTrayIcon{};
@@ -434,7 +435,18 @@ static void highlight(const std::shared_ptr<State> &s) {
     if (auto font = fontAt(start, end))
       font->SetForeColor(color);
   };
-  paint(0, length, s->language.empty() || s->language == L"json" ? tomAutoColor : RGB(32, 32, 32));
+  bool sourceLanguage = s->language == L"python" || s->language == L"c" || s->language == L"cpp";
+  paint(0, length, s->language.empty() || s->language == L"json" || sourceLanguage
+                       ? tomAutoColor : RGB(32, 32, 32));
+  if (sourceLanguage || s->sourceEmphasis) {
+    LOGFONTW baseFont{};
+    auto handle = reinterpret_cast<HFONT>(SendMessageW(h, WM_GETFONT, 0, 0));
+    bool bold = handle && GetObjectW(handle, sizeof(baseFont), &baseFont) &&
+                baseFont.lfWeight >= FW_BOLD;
+    if (auto font = fontAt(0, length))
+      font->SetBold(bold ? tomTrue : tomFalse);
+    s->sourceEmphasis = sourceLanguage;
+  }
   if (s->jsonErrors) {
     if (auto font = fontAt(0, length))
       font->SetBackColor(tomAutoColor);
@@ -451,6 +463,20 @@ static void highlight(const std::shared_ptr<State> &s) {
       } else {
         font->SetForeColor(kind == minigui::JsonColor::Escape ? RGB(106, 90, 205) : RGB(255, 0, 255));
       }
+    });
+  } else if (sourceLanguage) {
+    auto language = s->language == L"python" ? minigui::CodeLanguage::Python
+                  : s->language == L"c" ? minigui::CodeLanguage::C : minigui::CodeLanguage::Cpp;
+    minigui::highlightSource(text, language, [&](size_t start, size_t end, minigui::CodeColor kind) {
+      static const LONG classic[] = {tomAutoColor, RGB(0, 0, 255), RGB(255, 0, 255),
+                                      RGB(106, 90, 205), RGB(0, 138, 140), RGB(165, 42, 42),
+                                      RGB(46, 139, 87), RGB(160, 32, 240)};
+      auto font = fontAt(static_cast<LONG>(start), static_cast<LONG>(end));
+      if (!font)
+        return;
+      font->SetForeColor(classic[static_cast<size_t>(kind)]);
+      if (kind == minigui::CodeColor::Keyword || kind == minigui::CodeColor::Type)
+        font->SetBold(tomTrue);
     });
   } else if (!s->language.empty()) {
     const std::wstring keywords =

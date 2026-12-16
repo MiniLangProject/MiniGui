@@ -165,6 +165,18 @@ int main(dynamic args)
 
     checkTerminalList(app, window, editor, focus, phases, prefix, line);
 
+    string sample = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Courier New;}}"
+                  + "\\pard\\qr\\fi0\\f0\\fs36 " + line + "\\par"
+                  + "\\pard\\qr\\fi480 " + line + "\\par"
+                  + "\\pard\\ql\\fi480 " + line + "}";
+    int last = (len(line) + 1) * 2;
+    if (!rich.loadRtf(editor, bytes(sample)) || !rich.select(editor, last, last + len(line)) ||
+        !rich.formatParagraph(editor, 2, -1, -1, -1, -1))
+    {
+        return 3;
+    }
+    present(app, window, editor, focus, line + "\n" + line + "\n" + line, phases, "right-aligned");
+
     gui.Application.dispose(app);
     print("MiniGui native list markers passed");
     return 0;

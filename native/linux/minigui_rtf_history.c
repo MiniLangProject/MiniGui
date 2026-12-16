@@ -262,10 +262,20 @@ static void charge_pending(PendingEdit *pending, Edit *edit)
     if (pending->history) pending->history->pending_bytes += pending->bytes;
 }
 
-static void before_insert(GtkTextBuffer *buffer, GtkTextIter *where, const char *text, int length, MgRtfHistory *h)
+static void remember_insert(GtkTextBuffer *buffer, GtkTextIter *where, MgRtfHistory *h)
 {
     PendingEdit *pending = prepare_edit(h, buffer);
     if (pending) pending->offset = gtk_text_iter_get_offset(where);
+}
+
+static void before_insert(GtkTextBuffer *buffer, GtkTextIter *where, const char *text, int length, MgRtfHistory *h)
+{
+    remember_insert(buffer, where, h);
+}
+
+static void before_picture(GtkTextBuffer *buffer, GtkTextIter *where, GdkPixbuf *pixbuf, MgRtfHistory *h)
+{
+    remember_insert(buffer, where, h);
 }
 
 static void capture_text(MgRtfHistory *h, PendingEdit *pending, EditKind kind,
@@ -285,11 +295,11 @@ static void capture_text(MgRtfHistory *h, PendingEdit *pending, EditKind kind,
     charge_pending(pending, edit);
 }
 
-static void after_insert(GtkTextBuffer *buffer, GtkTextIter *end, const char *text, int length, MgRtfHistory *h)
+static void finish_insert(GtkTextBuffer *buffer, GtkTextIter *end, int characters, MgRtfHistory *h)
 {
     PendingEdit *pending = take_pending(h, buffer);
     if (pending && recording(h)) {
-        int start_offset = gtk_text_iter_get_offset(end) - g_utf8_strlen(text, length);
+        int start_offset = gtk_text_iter_get_offset(end) - characters;
         if (start_offset != pending->offset) {
             pending->lost = TRUE;
         } else {
@@ -300,6 +310,16 @@ static void after_insert(GtkTextBuffer *buffer, GtkTextIter *end, const char *te
     }
     record_edit(h, buffer, pending);
     free_pending(pending);
+}
+
+static void after_insert(GtkTextBuffer *buffer, GtkTextIter *end, const char *text, int length, MgRtfHistory *h)
+{
+    finish_insert(buffer, end, g_utf8_strlen(text, length), h);
+}
+
+static void after_picture(GtkTextBuffer *buffer, GtkTextIter *end, GdkPixbuf *pixbuf, MgRtfHistory *h)
+{
+    finish_insert(buffer, end, 1, h);
 }
 
 static void before_delete(GtkTextBuffer *buffer, GtkTextIter *start, GtkTextIter *end, MgRtfHistory *h)
@@ -511,7 +531,8 @@ void mg_rtf_history_install(GtkSourceBuffer *source)
     g_signal_connect_object(buffer, "apply-tag", G_CALLBACK(after_tag), h, G_CONNECT_AFTER);
     g_signal_connect_object(buffer, "remove-tag", G_CALLBACK(before_remove), h, 0);
     g_signal_connect_object(buffer, "remove-tag", G_CALLBACK(after_tag), h, G_CONNECT_AFTER);
-    g_signal_connect_object(buffer, "insert-pixbuf", G_CALLBACK(unsupported_insert), h, G_CONNECT_AFTER);
+    g_signal_connect_object(buffer, "insert-pixbuf", G_CALLBACK(before_picture), h, 0);
+    g_signal_connect_object(buffer, "insert-pixbuf", G_CALLBACK(after_picture), h, G_CONNECT_AFTER);
     g_signal_connect_object(buffer, "insert-child-anchor", G_CALLBACK(unsupported_insert), h, G_CONNECT_AFTER);
     g_signal_connect_object(gtk_text_buffer_get_tag_table(buffer), "tag-removed", G_CALLBACK(removed_tag), h, 0);
     gtk_source_buffer_set_undo_manager(source, GTK_SOURCE_UNDO_MANAGER(h));

@@ -289,6 +289,40 @@ static void paragraph(RtfWriter *writer, const MgRtfStyle *style, gboolean chang
     }
 }
 
+static void write_picture(RtfWriter *writer, const MgRtfImage *image)
+{
+    GString *body = writer->body;
+    write_format(writer, body, "{\\pict\\%s\\picw%d\\pich%d",
+                 image->type == MG_RTF_PNG ? "pngblip" : "jpegblip",
+                 image->width, image->height);
+    if (image->goal_width > 0) write_format(writer, body, "\\picwgoal%d", image->goal_width);
+    if (image->goal_height > 0) write_format(writer, body, "\\pichgoal%d", image->goal_height);
+    if (image->scale_x != 100) write_format(writer, body, "\\picscalex%d", image->scale_x);
+    if (image->scale_y != 100) write_format(writer, body, "\\picscaley%d", image->scale_y);
+
+    gsize length;
+    const unsigned char *data = g_bytes_get_data(image->data, &length);
+    if (length >= (MG_RTF_MAX_BYTES - writer->length) / 2) {
+        write_format(writer, body, "\\bin%zu ", length);
+        write_bytes(writer, body, (const char *)data, length);
+    } else {
+        write_text(writer, body, " ");
+        static const char digits[] = "0123456789abcdef";
+        char hex[1024];
+        for (gsize offset = 0; writer->valid && offset < length;) {
+            gsize chunk = MIN(length - offset, sizeof(hex) / 2);
+            for (gsize index = 0; index < chunk; index++) {
+                unsigned char byte = data[offset + index];
+                hex[2 * index] = digits[byte >> 4];
+                hex[2 * index + 1] = digits[byte & 15];
+            }
+            write_bytes(writer, body, hex, 2 * chunk);
+            offset += chunk;
+        }
+    }
+    write_text(writer, body, "}");
+}
+
 static void write_run(RtfWriter *writer, const GtkTextIter *start, const GtkTextIter *end)
 {
     // A run never crosses a GtkTextBuffer line. Its raw UTF-8 bytes form a
@@ -299,7 +333,20 @@ static void write_run(RtfWriter *writer, const GtkTextIter *start, const GtkText
         return;
     }
     char *text = gtk_text_iter_get_slice(start, end);
-    write_escaped(writer, writer->body, text, FALSE);
+    char *from = text;
+    GtkTextIter at = *start;
+    for (char *marker = strstr(from, MG_RTF_OBJECT_MARKER); writer->valid && marker;
+         marker = strstr(from, MG_RTF_OBJECT_MARKER)) {
+        gtk_text_iter_forward_chars(&at, g_utf8_pointer_to_offset(from, marker));
+        *marker = 0;
+        write_escaped(writer, writer->body, from, FALSE);
+        const MgRtfImage *image = mg_rtf_picture_image(gtk_text_iter_get_pixbuf(&at));
+        if (image) write_picture(writer, image);
+        else write_character(writer, writer->body, 0xfffc, FALSE);
+        gtk_text_iter_forward_char(&at);
+        from = marker + sizeof(MG_RTF_OBJECT_MARKER) - 1;
+    }
+    write_escaped(writer, writer->body, from, FALSE);
     g_free(text);
 }
 

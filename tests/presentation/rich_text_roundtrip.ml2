@@ -138,6 +138,110 @@ void checkRichTransactions(dynamic control)
     require(hasStyle(document, "i") && !hasStyle(document, "b"), "insertion redo restores the explicitly assigned styles");
 }
 
+bool containsPicture(dynamic stream)
+{
+    return strings.contains(decode(stream), "\\pngblip");
+}
+
+bool checkInheritedStyle(dynamic control)
+{
+    dynamic original = bytes("{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Segoe UI;}{\\f1 Courier New;}}"
+                             + "{\\colortbl;\\red17\\green34\\blue51;}a{\\b\\i\\ul\\cf1\\f1\\fs36 B}c}");
+    dynamic variants = ["", "\\b0 ", "\\fs24\\plain ", "{\\colortbl;}\\cf0 "];
+    for (int i = 0; i < len(variants); i++)
+    {
+        dynamic fragment = bytes("{\\rtf1\\ansi " + variants[i] + "X}");
+        if (!rich.loadRtf(control, original) || !rich.select(control, 1, 2) ||
+            !rich.loadRtf(control, fragment, true) || normalizedText(control) != "aXc" ||
+            !rich.select(control, 1, 2))
+        {
+            return false;
+        }
+        string output = decode(rich.saveRtf(control, true));
+        if (!strings.contains(output, "\\fs36") || hasStyle(output, "b") != (i == 0 || i == 3) ||
+            hasStyle(output, "i") != (i != 2) || hasStyle(output, "ul") != (i != 2) ||
+            strings.contains(output, "Courier New") != (i != 2) ||
+            strings.contains(output, "\\red17\\green34\\blue51") != (i < 2))
+        {
+            print("Wrong character defaults for RTF insertion " + i);
+            return false;
+        }
+    }
+
+    if (!rich.loadRtf(control, original) || !rich.select(control, 2, 2) ||
+        !rich.loadRtf(control, bytes("{\\rtf1\\ansi X}"), true) || !rich.select(control, 2, 3))
+    {
+        return false;
+    }
+    return normalizedText(control) == "aBXc" && hasStyle(decode(rich.saveRtf(control, true)), "b");
+}
+
+bool checkPictures(dynamic editor, dynamic second, bool clipboard)
+{
+    string png = "89504e470d0a1a0a0000000d49484452000000100000000a080200000032dc49cb00000020"
+               + "49444154789c633c672ac1800d8458eec62acec44022601ad54004a07d28010083910277f"
+               + "5b89f3f0000000049454e44ae426082";
+    string pictureGroup = "{\\pict\\pngblip\\picw16\\pich10\\picwgoal480\\pichgoal300 " + png + "}";
+    dynamic input = bytes("{\\rtf1\\ansi A" + pictureGroup + "B}");
+    if (!rich.loadRtf(editor, input) || normalizedText(editor) != "A B" ||
+        !containsPicture(rich.saveRtf(editor)))
+    {
+        print("Native RTF picture failed to load or export");
+        return false;
+    }
+
+    if (!rich.select(editor, 1, 2)) { return false; }
+    dynamic range = rich.selection(editor);
+    dynamic picture = rich.saveRtf(editor, true);
+    if (range[0] != 1 || range[1] != 2 || !containsPicture(picture))
+    {
+        print("Native RTF picture did not occupy one UTF-16 position");
+        return false;
+    }
+    gui.Control.setText(second, "LR");
+    if (!rich.select(second, 1, 1) || !rich.loadRtf(second, picture, true) ||
+        normalizedText(second) != "L R" || !containsPicture(rich.saveRtf(second)))
+    {
+        print("Native RTF picture failed to insert from a saved selection");
+        return false;
+    }
+    if (!rich.undo(second) || normalizedText(second) != "LR" ||
+        !rich.redo(second) || normalizedText(second) != "L R" ||
+        !containsPicture(rich.saveRtf(second)))
+    {
+        print("Native RTF picture insertion failed to undo and redo");
+        return false;
+    }
+    if (!rich.select(second, 1, 2) || !rich.replace(second, "") || normalizedText(second) != "LR" ||
+        !rich.undo(second) || normalizedText(second) != "L R" ||
+        !containsPicture(rich.saveRtf(second)))
+    {
+        print("Native RTF picture deletion failed to restore the picture");
+        return false;
+    }
+    if (clipboard)
+    {
+        gui.Control.setText(second, "");
+        if (!rich.select(editor, 1, 2) || !rich.copy(editor) ||
+            !rich.paste(second) || normalizedText(second) != " " ||
+            !containsPicture(rich.saveRtf(second)))
+        {
+            print("Native RTF clipboard lost the selected picture");
+            return false;
+        }
+    }
+    dynamic object = bytes("{\\rtf1\\ansi A{\\object\\objemb{\\*\\objclass Package}"
+                           + "{\\*\\objdata 0102}{\\result" + pictureGroup + "}}B}");
+    if (!rich.loadRtf(second, object) || normalizedText(second) != "A B") { return false; }
+    dynamic preview = rich.saveRtf(second);
+    if (!containsPicture(preview) || strings.contains(decode(preview), "\\objdata"))
+    {
+        print("Native RTF object preview failed to round-trip as a picture");
+        return false;
+    }
+    return true;
+}
+
 int main(dynamic args)
 {
     if (len(args) < 1) { return 2; }
@@ -222,6 +326,8 @@ int main(dynamic args)
     }
 #endif
 
+    if (!checkInheritedStyle(second)) { return 24; }
+    if (!checkPictures(editor, second, len(args) == 2 && args[1] == "--clipboard")) { return 25; }
     gui.Application.dispose(app);
     print("MiniGui native RTF round-trip passed");
     return 0;

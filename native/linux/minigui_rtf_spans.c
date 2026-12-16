@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "minigui_rtf_history.h"
+#include "minigui_rtf.h"
 #include <string.h>
 
 typedef struct {
@@ -10,7 +11,8 @@ typedef struct {
 struct MgRtfSpan {
     char *text;
     GArray *tags;
-    gsize bytes;
+    GArray *pictures;
+    gsize bytes, picture_bytes;
     int length;
 };
 
@@ -35,19 +37,30 @@ static gboolean fits_text(const GtkTextIter *start, const GtkTextIter *end, gsiz
     return (gsize)(gtk_text_iter_get_line_index(end) - gtk_text_iter_get_line_index(&cursor)) <= budget;
 }
 
-/* A literal U+FFFC can be replayed as text. A widget or image at that
-   character offset would need a different undo operation. */
-static gboolean contains_object(const char *text, const GtkTextIter *start)
+static gboolean capture_pictures(MgRtfSpan *span, const GtkTextIter *start, gsize budget)
 {
-    const char *from = text;
+    const char *from = span->text;
     GtkTextIter iter = *start;
-    for (const char *marker = strstr(from, "\xef\xbf\xbc"); marker;
-         marker = strstr(from + 3, "\xef\xbf\xbc")) {
+    for (const char *marker = strstr(from, MG_RTF_OBJECT_MARKER); marker;
+         marker = strstr(from + sizeof(MG_RTF_OBJECT_MARKER) - 1, MG_RTF_OBJECT_MARKER)) {
         gtk_text_iter_forward_chars(&iter, g_utf8_pointer_to_offset(from, marker));
-        if (gtk_text_iter_get_pixbuf(&iter) || gtk_text_iter_get_child_anchor(&iter)) return TRUE;
+        if (gtk_text_iter_get_child_anchor(&iter)) return FALSE;
+        GdkPixbuf *pixbuf = gtk_text_iter_get_pixbuf(&iter);
+        if (pixbuf) {
+            gsize bytes = mg_rtf_picture_bytes(pixbuf) + sizeof(MgRtfPicture);
+            if (!span->pictures) bytes += sizeof(GArray);
+            if (bytes > budget - span->picture_bytes) return FALSE;
+            if (!span->pictures) {
+                span->pictures = g_array_new(FALSE, FALSE, sizeof(MgRtfPicture));
+                g_array_set_clear_func(span->pictures, mg_rtf_picture_clear);
+            }
+            MgRtfPicture picture = {marker - span->text, g_object_ref(pixbuf)};
+            g_array_append_val(span->pictures, picture);
+            span->picture_bytes += bytes;
+        }
         from = marker;
     }
-    return FALSE;
+    return TRUE;
 }
 
 static void release_saved_tag(gpointer data)
@@ -130,14 +143,17 @@ MgRtfSpan *mg_rtf_span_capture(const GtkTextIter *start, const GtkTextIter *end,
         return NULL;
     char *text = gtk_text_iter_get_slice(start, end);
     gsize bytes = strlen(text);
-    if (bytes > text_budget || contains_object(text, start)) {
+    if (bytes > text_budget) {
         g_free(text);
         return NULL;
     }
     MgRtfSpan *span = g_new(MgRtfSpan, 1);
-    *span = (MgRtfSpan){text, g_array_new(FALSE, FALSE, sizeof(SavedTag)), bytes, length};
+    *span = (MgRtfSpan){.text = text, .tags = g_array_new(FALSE, FALSE, sizeof(SavedTag)),
+                        .bytes = bytes, .length = length};
     g_array_set_clear_func(span->tags, release_saved_tag);
-    if (!capture_tags(span->tags, start, end, length, (budget - overhead - bytes) / sizeof(SavedTag))) {
+    gsize remaining = budget - overhead - bytes;
+    if (!capture_pictures(span, start, remaining) ||
+        !capture_tags(span->tags, start, end, length, (remaining - span->picture_bytes) / sizeof(SavedTag))) {
         mg_rtf_span_free(span);
         return NULL;
     }
@@ -146,7 +162,7 @@ MgRtfSpan *mg_rtf_span_capture(const GtkTextIter *start, const GtkTextIter *end,
 
 gsize mg_rtf_span_size(const MgRtfSpan *span)
 {
-    return span ? sizeof(*span) + sizeof(GArray) + span->bytes + 1 +
+    return span ? sizeof(*span) + sizeof(GArray) + span->bytes + 1 + span->picture_bytes +
         (gsize)span->tags->len * sizeof(SavedTag) : 0;
 }
 
@@ -162,7 +178,7 @@ void mg_rtf_span_insert(GtkTextBuffer *buffer, int offset, const MgRtfSpan *span
     if (offset > before || span->length > G_MAXINT - before) return;
     GtkTextIter start, end;
     gtk_text_buffer_get_iter_at_offset(buffer, &end, offset);
-    gtk_text_buffer_insert(buffer, &end, span->text, (int)span->bytes);
+    mg_rtf_insert_payload(buffer, &end, span->text, span->bytes, span->pictures);
     int inserted = MIN(span->length, gtk_text_buffer_get_char_count(buffer) - before);
     if (inserted <= 0) return;
     gtk_text_buffer_get_iter_at_offset(buffer, &start, offset);
@@ -181,6 +197,7 @@ void mg_rtf_span_free(MgRtfSpan *span)
 {
     if (!span) return;
     g_array_unref(span->tags);
+    g_clear_pointer(&span->pictures, g_array_unref);
     g_free(span->text);
     g_free(span);
 }

@@ -162,14 +162,21 @@ clears the editing history.
 
 The GTK editor renders bullets and numbering beside the paragraph text.
 Markers appear in exported RTF as paragraph formatting and leave the text
-and UTF-16 offsets intact. Embedded pictures and objects are outside the
-GTK editor's supported RTF subset. When inserting an RTF stream into a
-selection, GTK uses the stream's defaults for unspecified styles. Rich Edit
-can inherit existing formatting for those attributes.
+and UTF-16 offsets intact.
+
+Inline PNG and JPEG pictures survive RTF import, export, clipboard transfers,
+and undo and redo. Each picture occupies one UTF-16 position and appears as a
+space in plain-text reads. GTK loads the saved result of an embedded object
+as static content, such as a picture preview. OLE activation and metafile
+rendering require platform support outside the GTK editor.
+
+When inserting an RTF stream, unspecified character formatting follows the
+selection or the text immediately before the caret. Explicit RTF character
+formatting takes precedence.
 
 For centered list items, GTK centers the text and places the marker beside it.
-Rich Edit centers the marker and text together. The two editors also apply
-first-line indentation from opposite sides for right-aligned paragraphs.
+Rich Edit centers the marker and text together. Wrapped and numbered
+right-aligned paragraphs can still differ in their use of indentation.
 
 At the end of the document, Enter in a numbered item starts a numbered empty
 paragraph. Enter again while that paragraph is empty exits the list.
