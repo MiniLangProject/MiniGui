@@ -75,6 +75,28 @@ def check_centered(text, listed, scale):
             raise ValueError(f"marker and text should be centered together: {(left, right)} -> {(marker, end)}")
 
 
+def check_centered_terminal(text, listed, scale):
+    if len(listed) != 3:
+        raise ValueError(f"expected a visible third, empty list item, found {listed}")
+    check_centered(text, listed[:2], scale)
+    left, _, right, _ = text[-1]
+    marker, _, end, _ = listed[-1]
+    if end - marker >= (right - left) / 2 or abs(marker + end - left - right) > 24 * scale:
+        raise ValueError(f"terminal marker should be centered: {(left, right)} -> {(marker, end)}")
+    return end - marker
+
+
+def check_right_terminal(text, listed, scale):
+    if len(listed) != 3:
+        raise ValueError(f"expected a visible third, empty list item, found {listed}")
+    check_centered(text, listed[:2], scale)
+    left, _, right, _ = text[-1]
+    marker, _, end, _ = listed[-1]
+    width = (EDITOR_TEXT_BOX[2] - EDITOR_TEXT_BOX[0]) * scale
+    if marker < width * 0.9 or end - marker >= (right - left) / 2:
+        raise ValueError(f"terminal marker should be right-aligned: {(marker, end)}")
+
+
 def send_key(client, window, text, windows):
     if windows:
         editor = client.user32.ChildWindowFromPointEx(window, client.types.POINT(16, 16), 0x7)
@@ -130,6 +152,12 @@ def main(executable):
                     "centered-bullets": (numbered,) * 2,
                     "centered-realigned": (numbered,) * 2,
                     "centered-decimals": (numbered,) * 2,
+                    "centered-enter-terminal": "\r",
+                    "centered-terminal": (numbered, numbered, empty),
+                    "centered-terminal-reopened": (numbered, numbered, empty),
+                    "centered-terminal-bullet": (numbered, numbered, empty),
+                    "right-terminal-bullet": (numbered, numbered, empty),
+                    "right-terminal-reopened": (numbered, numbered, empty),
                 }
                 for phase, action in phases.items():
                     title = "MiniGui rich lists " + phase
@@ -144,6 +172,14 @@ def main(executable):
                             check_right_edges(frame, scale)
                         elif phase == "centered-text":
                             centered = row_bounds(frame, scale)
+                        elif phase.startswith("centered-terminal"):
+                            width = check_centered_terminal(centered, row_bounds(frame, scale), scale)
+                            if phase == "centered-terminal-reopened":
+                                reopened_marker_width = width
+                            elif phase == "centered-terminal-bullet" and width >= reopened_marker_width:
+                                raise ValueError("the bullet marker should be narrower than the decimal marker")
+                        elif phase.startswith("right-terminal"):
+                            check_right_terminal(centered, row_bounds(frame, scale), scale)
                         elif phase.startswith("centered-"):
                             check_centered(centered, row_bounds(frame, scale), scale)
                         else:

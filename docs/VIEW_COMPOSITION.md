@@ -182,10 +182,10 @@ in their use of indentation.
 
 At the end of the document, Enter in a numbered item starts a numbered empty
 paragraph. Enter again while that paragraph is empty exits the list.
-`formatParagraph` can set the final empty item's format, and whole-document
-RTF streams preserve it. In a GTK empty final paragraph, the caret uses the
-native empty-line position until text is entered. Rich Edit places the caret
-after the marker.
+`formatParagraph` can set the final empty item's format, including the
+marker's alignment. Whole-document RTF streams preserve it. In a GTK empty
+final paragraph, the caret uses the native empty-line position until text
+is entered. Rich Edit places the caret after the marker.
 
 Run `tests/presentation/run.ps1 -DesktopServices` on Windows after building the
 native backends, or `TEST_NATIVE_RICH_TEXT=1 bash tests/presentation/run.sh` on
@@ -197,6 +197,7 @@ Run `tests/presentation/run.ps1 -NativeRichTextVisual` on Windows or
 `TEST_NATIVE_RICH_TEXT_VISUAL=1 bash tests/presentation/run.sh` on Linux to
 check list markers in captured client pixels. The probe verifies imported
 bullets, consecutive decimal labels, restarting after a plain paragraph,
-native editing of a final list item, and repainting after undo and redo. It
+native editing of a final list item, empty marker alignment after reopening
+an RTF stream, and repainting after undo and redo. It
 uses Python 3 with Pillow. The Linux run uses Xvfb, XTest and `xdotool` at
 normal and double display scaling.

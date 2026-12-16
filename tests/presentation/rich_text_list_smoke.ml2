@@ -192,6 +192,20 @@ int main(dynamic args)
     if (!rich.loadRtf(editor, rich.saveRtf(editor))) { return 7; }
     present(app, window, editor, focus, twoLines, phases, "centered-decimals");
 
+    string trailing = twoLines + "\n";
+    nativeInput(app, window, editor, trailing, "centered-enter-terminal");
+    if (documentText(editor) != trailing) { return 9; }
+    present(app, window, editor, focus, trailing, phases, "centered-terminal");
+    if (!rich.loadRtf(editor, rich.saveRtf(editor)) || documentText(editor) != trailing) { return 10; }
+    present(app, window, editor, focus, trailing, phases, "centered-terminal-reopened");
+    int finish = len(trailing);
+    if (!rich.select(editor, finish, finish) || !rich.formatParagraph(editor, 3, 0, 0, 0, 1)) { return 11; }
+    present(app, window, editor, focus, trailing, phases, "centered-terminal-bullet");
+    if (!rich.select(editor, finish, finish) || !rich.formatParagraph(editor, 2, 0, 0, 0, 1)) { return 12; }
+    present(app, window, editor, focus, trailing, phases, "right-terminal-bullet");
+    if (!rich.loadRtf(editor, rich.saveRtf(editor)) || documentText(editor) != trailing) { return 13; }
+    present(app, window, editor, focus, trailing, phases, "right-terminal-reopened");
+
     gui.Application.dispose(app);
     print("MiniGui native list markers passed");
     return 0;

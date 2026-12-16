@@ -186,7 +186,7 @@ static void tag_marker_style(GtkTextTag *tag, int *left, int *first, GdkRGBA *co
 
 static void paint_label(GtkTextView *view, cairo_t *cr, PangoLayout *layout, GdkRectangle location,
                         Number number, GdkRGBA color, const PangoFontDescription *font,
-                        int origin, int64_t width_limit)
+                        int origin, GtkJustification justification, int64_t width_limit)
 {
     char label[32], marker[34];
     mg_rtf_number_label(label, number.kind, number.ordinal);
@@ -195,6 +195,8 @@ static void paint_label(GtkTextView *view, cairo_t *cr, PangoLayout *layout, Gdk
     pango_layout_set_font_description(layout, font);
     int width, height;
     pango_layout_get_pixel_size(layout, &width, &height);
+    if (justification == GTK_JUSTIFY_CENTER) origin -= width / 2;
+    else if (justification == GTK_JUSTIFY_RIGHT) origin -= width;
     int x, y;
     gtk_text_view_buffer_to_window_coords(view, GTK_TEXT_WINDOW_TEXT, origin,
         location.y + MAX(0, (location.height - height) / 2), &x, &y);
@@ -218,7 +220,7 @@ static void draw_marker(GtkTextView *view, cairo_t *cr, PangoLayout *layout, con
     int64_t gap = (int64_t)attributes->left_margin + attributes->indent - mg_rtf_list_marker_margin(left, first);
     if (gap > 2 && !attributes->invisible)
         paint_label(view, cr, layout, location, number, color, attributes->font,
-            CLAMP((int64_t)location.x - gap, G_MININT, G_MAXINT), gap - 2);
+            CLAMP((int64_t)location.x - gap, G_MININT, G_MAXINT), GTK_JUSTIFY_LEFT, gap - 2);
     gtk_text_attributes_unref(attributes);
 }
 
@@ -241,10 +243,17 @@ static void draw_terminal(Lists *lists, cairo_t *cr, PangoLayout **layout, GtkTe
     if (!*layout) *layout = gtk_widget_create_pango_layout(GTK_WIDGET(lists->view), NULL);
     GtkTextAttributes *attributes = gtk_text_view_get_default_attributes(lists->view);
     PangoFontDescription *font = NULL;
-    g_object_get(tag, "font-desc", &font, NULL);
+    GtkJustification justification;
+    g_object_get(tag, "font-desc", &font, "justification", &justification, NULL);
     if (font && attributes->font) pango_font_description_merge(font, attributes->font, FALSE);
+    int64_t right = (int64_t)visible.width - attributes->right_margin;
+    if (justification == GTK_JUSTIFY_CENTER) {
+        int64_t start = (int64_t)location.x + MAX(0, mg_rtf_pixels(left));
+        origin = CLAMP((start + right) / 2, G_MININT, G_MAXINT);
+    } else if (justification == GTK_JUSTIFY_RIGHT)
+        origin = CLAMP(right, G_MININT, G_MAXINT);
     paint_label(lists->view, cr, *layout, location, following_number(kind, previous), color,
-        font ? font : attributes->font, origin, 0);
+        font ? font : attributes->font, origin, justification, 0);
     if (font) pango_font_description_free(font);
     gtk_text_attributes_unref(attributes);
 }
