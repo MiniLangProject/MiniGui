@@ -174,11 +174,12 @@ When inserting an RTF stream, unspecified character formatting follows the
 selection or the text immediately before the caret. Explicit RTF character
 formatting takes precedence.
 
-For single-line centered list items, both editors center the marker and its
-text together. The native visual test covers `formatParagraph` with alignment
-`3`, bullet and decimal numbering, and reopening the saved RTF.
-Wrapped list items and numbered right-aligned paragraphs can still differ
-in their use of indentation.
+In single-line list items, both editors center the marker and text together.
+With right alignment, the marker sits to the left of the text, and the text
+ends at the same right edge as unnumbered text. The native visual test covers
+`formatParagraph` with alignment `2` and `3`, bullet and decimal numbering,
+changing alignment, and reopening the saved RTF.
+Wrapped list items can still differ in their use of indentation.
 
 At the end of the document, Enter in a numbered item starts a numbered empty
 paragraph. Enter again while that paragraph is empty exits the list.

@@ -61,10 +61,20 @@ def row_bounds(frame, scale):
 
 
 def check_right_edges(frame, scale):
-    edges = [row[2] for row in row_bounds(frame, scale)]
+    rows = row_bounds(frame, scale)
+    edges = [row[2] for row in rows]
     width = (EDITOR_TEXT_BOX[2] - EDITOR_TEXT_BOX[0]) * scale
     if len(edges) != 3 or min(edges) < width * 0.7 or max(edges) - min(edges) > 2 * scale:
         raise ValueError(f"right-aligned text ended at different positions {edges}")
+    return rows
+
+
+def check_right_list(text, listed, scale):
+    if len(listed) != len(text):
+        raise ValueError(f"expected three right-aligned list items, found {listed}")
+    for (left, _, right, _), (marker, _, end, _) in zip(text, listed):
+        if marker >= left - 12 * scale or abs(end - right) > 2 * scale:
+            raise ValueError(f"list marker should extend left from right-aligned text: {(left, right)} -> {(marker, end)}")
 
 
 def check_centered(text, listed, scale):
@@ -148,6 +158,9 @@ def main(executable):
                     "terminal-formatted": (plain, empty),
                     "terminal-reopened": (plain, empty),
                     "right-aligned": (plain,) * 3,
+                    "right-decimals": (numbered,) * 3,
+                    "right-decimals-reopened": (numbered,) * 3,
+                    "right-decimals-realigned": (numbered,) * 3,
                     "centered-text": (plain,) * 2,
                     "centered-bullets": (numbered,) * 2,
                     "centered-realigned": (numbered,) * 2,
@@ -169,7 +182,9 @@ def main(executable):
                     frame = client.capture(window)
                     try:
                         if phase == "right-aligned":
-                            check_right_edges(frame, scale)
+                            right_aligned = check_right_edges(frame, scale)
+                        elif phase.startswith("right-decimals"):
+                            check_right_list(right_aligned, row_bounds(frame, scale), scale)
                         elif phase == "centered-text":
                             centered = row_bounds(frame, scale)
                         elif phase.startswith("centered-terminal"):

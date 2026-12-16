@@ -176,6 +176,18 @@ int main(dynamic args)
         return 3;
     }
     present(app, window, editor, focus, line + "\n" + line + "\n" + line, phases, "right-aligned");
+    string rightText = line + "\n" + line + "\n" + line;
+    require(rich.select(editor, 0, len(rightText)) && rich.formatParagraph(editor, 2, -1, -1, -1, 2),
+        "add decimal markers to the right-aligned paragraphs");
+    checkOrdinals(editor, 3);
+    present(app, window, editor, focus, rightText, phases, "right-decimals");
+    require(rich.loadRtf(editor, rich.saveRtf(editor)), "reopen the right-aligned decimal list");
+    checkOrdinals(editor, 3);
+    present(app, window, editor, focus, rightText, phases, "right-decimals-reopened");
+    require(rich.select(editor, 0, len(rightText)) && rich.formatParagraph(editor, 1, -1, -1, -1, -1)
+        && rich.formatParagraph(editor, 2, -1, -1, -1, -1), "realign the list without changing numbering");
+    checkOrdinals(editor, 3);
+    present(app, window, editor, focus, rightText, phases, "right-decimals-realigned");
 
     string centered = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Courier New;}}"
                     + "\\pard\\qc\\f0\\fs36 " + line + "\\par " + line + "}";

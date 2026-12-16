@@ -104,10 +104,14 @@ static void set_paragraph_style(GtkTextTag *tag, const MgRtfStyle *style, gboole
         int left = MAX(0, mg_rtf_pixels(style->left));
         int indent = mg_rtf_pixels(style->first);
         if (marker_slot > 0) {
-            // Wrapped lines keep the document's continuation indent.
             int marker = mg_rtf_list_marker_margin(style->left, style->first);
             indent = MAX(0, marker + marker_slot - left);
-            if (style->alignment == 3) {
+            if (style->alignment == 2) {
+                // Reserve the first-line marker space on the left. A positive
+                // Pango indent would shift right-aligned text off the right edge.
+                left += indent;
+                indent = 0;
+            } else if (style->alignment == 3) {
                 // Pango ignores paragraph indentation for centered text. Reserve the
                 // marker width in the margin and keep the marker's offset from the text.
                 int gap = left + indent - marker;
