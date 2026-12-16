@@ -30,9 +30,8 @@ conversion is bounded and shared with a deterministic recording clipboard for
 controller tests. Native clipboard support is Windows-only; see the native
 surface guide for ownership, newline and failure contracts.
 
-The new code requires MiniLang **1.3.21** for the verified build. Windows is the
-primary desktop target for this extension; Linux can run its layout/input tests
-and record the same drawing commands as SVG.
+The native presentation surface runs the same MiniLang controllers on Windows
+and Linux. Both targets can also record the drawing commands as SVG.
 
 - [Presentation guide and supported subset](docs/PRESENTATION.md)
 - [Workspace view composition and native content hosts](docs/VIEW_COMPOSITION.md)
@@ -42,11 +41,10 @@ and record the same drawing commands as SVG.
 - [Source and validation provenance](docs/presentation-provenance.json)
 - [Clipboard extension and 1.3.22 validation](docs/clipboard-provenance.json)
 
-Build the Windows example with `examples/presentation-surface/build.ps1`, or
-cross-build with `examples/presentation-surface/build.sh windows-x64`. These
-scripts set `MINIGUI_SYSTEM_ONLY` so the example does not need the optional
-`minigui_extra.dll`. Generated MiniDoc pages have not yet been refreshed for
-these unreleased APIs; use the manual guide and MiniLang source for them.
+Build the example with `examples/presentation-surface/build.ps1` on Windows or
+`examples/presentation-surface/build.sh linux-x64` on Linux. The Windows build
+uses system controls. The Linux build places `libminigui_gtk.so` beside the
+executable. The manual guide and MiniLang source document the presentation API.
 
 ## API documentation
 
@@ -382,8 +380,12 @@ These properties can be used on controls:
 - `tabIndex`: keyboard navigation order.
 - `row`, `column`, `rowSpan`, `columnSpan`: reserved for richer grid placement.
 - `foreground`, `background`: native text/background styling for standard Win32 controls.
-- `fontFamily`, `fontSize`: native font selection. `fontWeight` remains platform-dependent.
-- `borderColor`, `borderWidth`: GTK CSS borders; Windows border rendering remains reserved.
+- `fontFamily`, `fontSize`, and `fontWeight` select the native font. Set
+  `fontWeight` to `"normal"`, `"bold"`, or a weight from `"100"` through
+  `"900"` in steps of 100.
+- `borderColor` and `borderWidth` draw a border inside the control's bounds.
+  Use RGB hex colors such as `"#336699"` on both targets and a width of zero
+  to remove the border.
 
 Example:
 
@@ -463,7 +465,7 @@ control-specific events in addition to those common focus events.
 | `Splitter` | Draggable horizontal or vertical split marker | `orientation`, `targetBefore`, `targetAfter` | `valueChanged`, `changed`, `change` |
 | `LinkLabel` | Clickable text link | `text`, `url`, `visited` | `click`, `clicked` |
 | `Panel` | Borderless container | `padding`, `spacing`, `children` | - |
-| `ScrollViewer` | Scrollable container host | `horizontalScroll`, `verticalScroll`, `padding`, `spacing`, `children` | - |
+| `ScrollViewer` | Scrollable container host | `horizontalScroll`, `verticalScroll`, `padding`, `spacing`, `children` | `scrollChanged`, `valueChanged`, `changed`, `change` |
 | `GroupBox` | Labeled container | `text`, `padding`, `spacing`, `children` | - |
 | `ComboBox` | Drop-down selection | `items`, `selectedIndex` | `selectionChanged`, `selected`, `changed`, `change` |
 | `EditableComboBox` | Editable drop-down selection | `items`, `selectedIndex`, `text` | `selectionChanged`, `selected`, `changed`, `change` |

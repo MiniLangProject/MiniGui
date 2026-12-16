@@ -23,13 +23,22 @@ function main(args)
 #if TARGET_OS == "windows"
   if MiniGui.Events.dispatchClickByHandle(app, leftButton.handle, 0) == false then return 8 end if
 #else
-  MiniGui.Events._emit(leftButton, "click", false, true)
+  MiniGui.Events._emit(app, leftButton, "click", false, true)
 #endif
   if MiniGui.Control.getText(leftButton) != "1" then return 9 end if
   if MiniGui.Control.getText(rightButton) != "0" then return 10 end if
   caption = CounterCaption.create(app, win, "caption", 15, 150)
   if caption is void then return 11 end if
   if caption.kind != "Label" or MiniGui.Control.getText(caption) != "Reusable counter" then return 12 end if
+  beforeRemoval = len(app.controls)
+  if MiniGui.Control.destroyTree(app, left) == false then return 13 end if
+  if left.handle != 0 or leftButton.handle != 0 or len(app.controls) != beforeRemoval - 3 then return 14 end if
+#if TARGET_OS == "windows"
+  if MiniGui.Events.dispatchClickByHandle(app, rightButton.handle, 0) == false then return 15 end if
+#else
+  MiniGui.Events._emit(app, rightButton, "click", false, true)
+#endif
+  if MiniGui.Control.getText(rightButton) != "1" then return 16 end if
   MiniGui.Window.close(win)
   MiniGui.Application.dispose(app)
   return 0

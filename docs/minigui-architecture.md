@@ -145,14 +145,18 @@ so queued IDs remain valid even after widget destruction. The event queue carrie
 IDs, event kinds, numeric payloads and copied UTF-8 text. MiniLang looks up the
 matching control and dispatches ordinary code-behind handlers.
 
-Fixed-coordinate hosts suppress preferred-size feedback into top-level windows.
-ScrollViewer keeps GTK's normal content-size behavior so content can scroll.
-Native notebook pages retain their actual mount parents. TreeView uses a
+Fixed-coordinate hosts give each child its MiniGui bounds. ScrollViewer uses
+the child bounds to compute the scrollable extent. Native notebook pages retain
+their actual mount parents. Resize traverses each window's own child tree and
+skips native moves when the integer bounds are unchanged. TreeView uses a
 GtkTreeStore and tables use a GtkListStore with editable renderers.
 
-WebView uses WebKitGTK on Linux and asynchronously initialized WebView2 on Windows.
+WebView loads WebKitGTK on first use on Linux and initializes WebView2
+asynchronously on Windows.
 RichTextBox uses GtkTextView or RichEdit; CodeEditor adds GtkSourceView or a small
-native highlighter. DrawingCanvas and Chart retain commands for Cairo/GDI repaint.
+native highlighter. DrawingCanvas and Chart retain commands on both platforms.
+Linux rasterizes new commands into a cached Cairo image and rebuilds it after a
+resize. Integer lines and rectangles follow the Windows GDI pixel rules.
 TrayIcon uses AppIndicator or Shell_NotifyIcon.
 
 `Application.dispose` destroys windows and releases owned resources.

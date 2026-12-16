@@ -152,10 +152,10 @@ policies are not implicitly supplied by these helpers.
 
 ## Native surface and recording
 
-Use `surface.open(title,width,height)`, `poll(window)` and `close(window)` for a
-Windows window. Draw into its backbuffer and call `present(window)`. The drawing
-API includes rectangles, rounded rectangles, ellipses, polygons, lines, cached
-Segoe UI fonts, BMP images, and nested `clip`/`resetClip` operations.
+Use `surface.open(title,width,height)`, `poll(window)` and `close(window)` on
+Windows and Linux. Draw into the backbuffer and call `present(window)`. The API
+includes filled shapes, lines, native text measurement and drawing, bitmaps,
+and nested `clip`/`resetClip` operations.
 
 The new Windows surface uses the existing MiniGui `Application`, `Window`, and
 `Dialog` classes. Build with **`-DMINIGUI_SYSTEM_ONLY=1`** when optional extension
@@ -163,15 +163,16 @@ controls are not needed. This removes a mandatory `minigui_extra.dll` loader
 dependency from applications using only standard Windows facilities. An attempt
 to use an unavailable extension control returns error 701. The default MiniGui
 profile retains those extension controls and their normal native DLL dependency.
+On Linux, package `libminigui_gtk.so` alongside the executable. Define
+`MINIGUI_SYSTEM_ONLY` on Linux to build an executable for SVG recording without
+the GTK bridge.
 
 `beginRecording(width,height)` explicitly redirects the same draw calls into an
 SVG document. Call `clear` first and `finishRecording(window,path)` last. Recording
-is process-wide and intended for one surface at a time; it does not simulate
-Windows messages or create an operating-system window. The resulting SVG embeds
-that limitation in its metadata. Font rendering, window chrome, focus and actual
-input delivery require separate Windows checks.
+is process-wide and intended for one surface at a time. Font rendering, window
+decorations, focus and input delivery are properties of the native target.
 
-See [Native Windows surface](NATIVE_SURFACE.md) for all primitives, diagnostics,
+See [Native surface](NATIVE_SURFACE.md) for all primitives, diagnostics,
 file-dialog behavior, Unicode input/clipboard access, and native validation boundaries.
 
 ## Working example and reproduction
@@ -179,7 +180,7 @@ file-dialog behavior, Unicode input/clipboard access, and native validation boun
 The [presentation-surface example](../examples/presentation-surface/main.ml2)
 uses these modules directly. Its ribbon, counter action, document-tab selection,
 closable sample tab, Details pane and F5 shortcut have actual handlers. The
-example has no CrypTool dependency, no image files and no C/C# helper runtime.
+example has no CrypTool dependency or image files.
 
 From the MiniGui repository on Windows:
 
@@ -196,16 +197,16 @@ standard-library root, then:
 
 ```bash
 ./tests/presentation/run.sh
+TEST_NATIVE_SURFACE=1 ./tests/presentation/run.sh
 ./examples/presentation-surface/build.sh windows-x64
 ./examples/presentation-surface/build.sh linux-x64
+./examples/presentation-surface/build/presentation-surface
 ./examples/presentation-surface/build/presentation-surface \
     --render examples/presentation-surface/build/presentation.svg
 ```
 
-The Linux executable is a recording/checking helper; launching its native
-desktop mode returns an explicit unsupported-target error. Cross-compiling the
-Windows executable is not a Windows runtime test. Test counts, source hashes and
-compiler provenance are recorded in [presentation-provenance.json](presentation-provenance.json).
-That file records the initial presentation milestone; the subsequent clipboard
-extension and its 1.3.22 validation are recorded separately in
-[clipboard-provenance.json](clipboard-provenance.json).
+For a recording-only Linux host, prefix the example build command with
+`MINIGUI_SYSTEM_ONLY=1`. Installation requirements for a native Linux build
+are listed in the [platform guide](platforms.md). The initial presentation and
+clipboard milestones have separate [presentation](presentation-provenance.json)
+and [clipboard](clipboard-provenance.json) validation records.

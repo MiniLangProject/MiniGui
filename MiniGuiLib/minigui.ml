@@ -22,6 +22,17 @@ package MiniGuiLib.minigui
 import std.string_builder as sb
 import std.string as str
 import std.array as arrays
+import std.ds.list as list
+#if TARGET_OS == "windows"
+import std.sort as sorting
+#endif
+#if TARGET_OS != "windows"
+import std.math as math
+#endif
+
+#if TARGET_OS != "windows"
+import std.ds.hashmap as hashmap
+#endif
 
 /// Tests the logical parent chain, including tab pages backed by sibling HWNDs.
 /// @internal
@@ -50,6 +61,51 @@ function _ownsControl(app, control)
     if item == control then return true end if
   end for
   return false
+end function
+
+/// @internal
+function _inputNumber(text)
+  // An empty or invalid integer field has value zero on either backend.
+  position = str.indexOf(text, ".", 0)
+  if position >= 0 then text = str.substr(text, 0, position) end if
+  if text == "" or text == "-" then return 0 end if
+  value = toNumber(text)
+  if typeof(value) == "int" then return value end if
+  return 0
+end function
+
+/// Encodes a font's pixel size and numeric weight for the native backends.
+/// @internal
+function _portableFontSpec(size, weight)
+  if typeof(size) != "int" or size < 1 then size = 12 end if
+  if size > 32767 then size = 32767 end if
+  if typeof(weight) == "string" then
+    weight = str.toLowerAscii(str.trim(weight))
+    if weight == "bold" or weight == "bolder" then weight = 700
+    else if weight == "semibold" then weight = 600
+    else if weight == "medium" then weight = 500
+    else if weight == "light" or weight == "lighter" then weight = 300
+    else weight = toNumber(weight)
+    end if
+  end if
+  if typeof(weight) != "int" then weight = 400 end if
+  if weight < 100 or weight > 900 or weight % 100 != 0 then weight = 400 end if
+  return size * 1000 + weight
+end function
+
+/// Resolves an opaque application border color.
+/// @internal
+function _portableBorderColor(color)
+  if typeof(color) != "string" then return void end if
+  color = str.trim(color)
+  if color == "" then return "#000000" end if
+  if len(color) != 4 and len(color) != 7 then return void end if
+  if color[0] != "#" then return void end if
+  for i = 1 to len(color) - 1
+    if str.contains("0123456789abcdefABCDEF", color[i]) == false then return void end if
+  end for
+  if len(color) == 4 then return "#" + color[1] + color[1] + color[2] + color[2] + color[3] + color[3] end if
+  return color
 end function
 
 #if TARGET_OS == "windows"
@@ -117,6 +173,8 @@ extern function DestroyMenu(menu as ptr) from "user32.dll" returns bool
 /// @param hwnd hwnd value consumed by this operation.
 /// @returns Native bool result produced by the call.
 extern function IsWindow(hwnd as ptr) from "user32.dll" returns bool
+/// @internal
+extern function IsWindowEnabled(hwnd as ptr) from "user32.dll" returns bool
 /// Invokes the native EnableWindow entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
 /// @param enable enable value consumed by this operation.
@@ -142,6 +200,11 @@ extern function GetWindowTextLengthW(hwnd as ptr) from "user32.dll" returns int
 /// @param rect rect value consumed by this operation.
 /// @returns Native bool result produced by the call.
 extern function GetClientRect(hwnd as ptr, rect as bytes) from "user32.dll" returns bool
+/// Reads the native window frame, including its non-client area.
+/// @param hwnd Native window handle.
+/// @param rect Output buffer for the four screen coordinates.
+/// @returns True when the frame coordinates were read.
+extern function GetWindowRect(hwnd as ptr, rect as bytes) from "user32.dll" returns bool
 /// Invokes the native MoveWindow entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
 /// @param x Horizontal coordinate used by the operation.
@@ -174,6 +237,20 @@ extern function ReleaseCapture() from "user32.dll" returns bool
 /// @param hwnd hwnd value consumed by this operation.
 /// @returns Native ptr result produced by the call.
 extern function SetFocus(hwnd as ptr) from "user32.dll" returns ptr
+/// @internal
+extern function GetFocus() from "user32.dll" returns ptr
+/// @internal
+extern function GetKeyState(key as i32) from "user32.dll" returns i32
+/// @internal
+extern function GetAncestor(hwnd as ptr, flags as u32) from "user32.dll" returns ptr
+/// @internal
+extern function IsChild(parent as ptr, child as ptr) from "user32.dll" returns bool
+/// @internal
+extern function IsWindowVisible(hwnd as ptr) from "user32.dll" returns bool
+/// @internal
+extern function GetPropW(hwnd as ptr, name as wstr) from "user32.dll" returns ptr
+/// @internal
+extern function SetPropW(hwnd as ptr, name as wstr, data as ptr) from "user32.dll" returns bool
 /// Invokes the native SetScrollRange entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
 /// @param bar bar value consumed by this operation.
@@ -389,12 +466,26 @@ const WM_MOUSEMOVE = 512
 const WM_LBUTTONDOWN = 513
 /// Defines the wm mousewheel constant used by the minigui module.
 const WM_MOUSEWHEEL = 522
+/// Handles scrolling on a mouse's horizontal axis.
+const WM_MOUSEHWHEEL = 526
 /// Defines the wm lbuttonup constant used by the minigui module.
 const WM_LBUTTONUP = 514
 /// Defines the wm lbuttondblclk constant used by the minigui module.
 const WM_LBUTTONDBLCLK = 515
 /// Defines the wm keydown constant used by the minigui module.
 const WM_KEYDOWN = 256
+/// @internal
+const WM_QUIT = 18
+/// @internal
+const WM_CHAR = 258
+/// @internal
+const VK_CONTROL = 17
+/// @internal
+const VK_TAB = 9
+/// @internal
+const VK_SHIFT = 16
+/// @internal
+const GWL_STYLE = -16
 /// Defines the vk return constant used by the minigui module.
 const VK_RETURN = 13
 /// Defines the vk escape constant used by the minigui module.
@@ -429,6 +520,14 @@ const CB_RESETCONTENT = 331
 const CB_SETCURSEL = 334
 /// Defines the cbn selchange constant used by the minigui module.
 const CBN_SELCHANGE = 1
+/// @internal
+const CBN_SETFOCUS = 3
+/// @internal
+const CBN_KILLFOCUS = 4
+/// @internal
+const CBN_EDITCHANGE = 5
+/// @internal
+const CB_GETDROPPEDSTATE = 343
 /// Defines the lb addstring constant used by the minigui module.
 const LB_ADDSTRING = 384
 /// Defines the lb setcursel constant used by the minigui module.
@@ -459,6 +558,10 @@ const LVM_SUBITEMHITTEST = 4153
 const LVM_INSERTITEMW = 4173
 /// Defines the lvm insertcolumnw constant used by the minigui module.
 const LVM_INSERTCOLUMNW = 4193
+/// Removes a report-list column.
+const LVM_DELETECOLUMN = 4124
+/// Sets the cue banner of a single-line Edit control.
+const EM_SETCUEBANNER = 5377
 /// Defines the lvm setitemtextw constant used by the minigui module.
 const LVM_SETITEMTEXTW = 4212
 /// Defines the lvn itemchanged constant used by the minigui module.
@@ -493,6 +596,8 @@ const SBM_GETPOS = 225
 const SBM_SETRANGE = 226
 /// Defines the tcm insertitemw constant used by the minigui module.
 const TCM_INSERTITEMW = 4926
+/// Reads the native tab label.
+const TCM_GETITEMW = 4924
 /// Defines the tcm getitemcount constant used by the minigui module.
 const TCM_GETITEMCOUNT = 4868
 /// Defines the tcm getitemrect constant used by the minigui module.
@@ -533,6 +638,22 @@ const UDN_DELTAPOS = -722
 const TVM_DELETEITEM = 4353
 /// Defines the tvm getnextitem constant used by the minigui module.
 const TVM_GETNEXTITEM = 4362
+/// @internal
+const TVM_SELECTITEM = 4363
+/// @internal
+const TVGN_ROOT = 0
+/// @internal
+const TVGN_NEXT = 1
+/// @internal
+const TVGN_PREVIOUS = 2
+/// @internal
+const TVGN_PARENT = 3
+/// @internal
+const LVM_GETITEMTEXTW = 4211
+/// @internal
+const LVM_SETEXTENDEDLISTVIEWSTYLE = 4150
+/// @internal
+const LVS_EX_FULLROWSELECT = 32
 /// Defines the tvm getitemw constant used by the minigui module.
 const TVM_GETITEMW = 4414
 /// Defines the tvm insertitemw constant used by the minigui module.
@@ -544,9 +665,9 @@ const TVIF_TEXT = 1
 /// Defines the tvgn caret constant used by the minigui module.
 const TVGN_CARET = 9
 /// Defines the tvi root constant used by the minigui module.
-const TVI_ROOT = 4294901760
+const TVI_ROOT = -65536
 /// Defines the tvi last constant used by the minigui module.
-const TVI_LAST = 4294901762
+const TVI_LAST = -65534
 /// Defines the sb settextw constant used by the minigui module.
 const SB_SETTEXTW = 1035
 /// Defines the sb gettextw constant used by the minigui module.
@@ -567,6 +688,8 @@ const SB_THUMBTRACK = 5
 const SB_TOP = 6
 /// Defines the sb bottom constant used by the minigui module.
 const SB_BOTTOM = 7
+/// Identifies the horizontal window scrollbar.
+const SB_HORZ = 0
 /// Defines the sb vert constant used by the minigui module.
 const SB_VERT = 1
 /// Defines the idc arrow constant used by the minigui module.
@@ -599,6 +722,8 @@ const ES_WANTRETURN = 4096
 const ES_PASSWORD = 32
 /// Defines the es number constant used by the minigui module.
 const ES_NUMBER = 8192
+/// @internal
+const ES_READONLY = 2048
 /// Defines the ss left constant used by the minigui module.
 const SS_LEFT = 0
 /// Defines the ss centerimage constant used by the minigui module.
@@ -663,6 +788,16 @@ const DTS_SHORTDATEFORMAT = 0
 const DTS_UPDOWN = 1
 /// Defines the dts timeformat constant used by the minigui module.
 const DTS_TIMEFORMAT = 9
+/// @internal
+const DTM_GETSYSTEMTIME = 4097
+/// @internal
+const DTM_SETSYSTEMTIME = 4098
+/// @internal
+const DTM_SETFORMATW = 4146
+/// @internal
+const DTN_DATETIMECHANGE = -759
+/// @internal
+const MCN_SELCHANGE = -749
 /// Defines the tts alwaystip constant used by the minigui module.
 const TTS_ALWAYSTIP = 1
 /// Defines the ttf idishwnd constant used by the minigui module.
@@ -790,8 +925,6 @@ _layoutMinHeights = []
 _layoutMaxWidths = []
 /// Stores module-wide layout max heights state for the minigui module.
 _layoutMaxHeights = []
-/// Stores module-wide resize initialized windows state for the minigui module.
-_resizeInitializedWindows = []
 /// Stores module-wide drag splitter state for the minigui module.
 _dragSplitter = void
 /// Stores module-wide drag splitter start x state for the minigui module.
@@ -812,6 +945,8 @@ _dataGridEditRow = -1
 _dataGridEditColumn = -1
 /// Stores module-wide data grid edit original state for the minigui module.
 _dataGridEditOriginal = ""
+/// @internal
+_mutedSelectionHandle = 0
 /// Stores module-wide window class registered state for the minigui module.
 _windowClassRegistered = false
 /// Stores module-wide window class name bytes state for the minigui module.
@@ -841,7 +976,6 @@ function _ensureRuntimeState()
   global _layoutMinHeights
   global _layoutMaxWidths
   global _layoutMaxHeights
-  global _resizeInitializedWindows
   global _dragSplitterStartX
   global _dragSplitterStartY
   global _dragSplitterOriginX
@@ -870,7 +1004,6 @@ function _ensureRuntimeState()
   if _layoutMinHeights is void then _layoutMinHeights = [] end if
   if _layoutMaxWidths is void then _layoutMaxWidths = [] end if
   if _layoutMaxHeights is void then _layoutMaxHeights = [] end if
-  if _resizeInitializedWindows is void then _resizeInitializedWindows = [] end if
   if _dragSplitterStartX is void then _dragSplitterStartX = 0 end if
   if _dragSplitterStartY is void then _dragSplitterStartY = 0 end if
   if _dragSplitterOriginX is void then _dragSplitterOriginX = 0 end if
@@ -904,7 +1037,6 @@ function _releaseRuntimeResources()
   global _layoutMinHeights
   global _layoutMaxWidths
   global _layoutMaxHeights
-  global _resizeInitializedWindows
   if len(_styleBrushes) > 0 then
     for i = 0 to len(_styleBrushes) - 1
       brush = _styleBrushes[i]
@@ -934,7 +1066,6 @@ function _releaseRuntimeResources()
   _layoutMinHeights = []
   _layoutMaxWidths = []
   _layoutMaxHeights = []
-  _resizeInitializedWindows = []
 end function
 
 /// Drops native metadata allocated for a destroyed child window.
@@ -942,10 +1073,9 @@ end function
 function _forgetChildHandle(handle)
   global _dragSplitter
   if _dragSplitter is void == false and _dragSplitter.handle == handle then _dragSplitter = void end if
-  index = -1
   global _subclassHandles
   global _subclassOldProcs
-  index = arrays.indexOf(_subclassHandles, handle, 0)
+  index = _metadataIndexOf(_subclassHandles, handle)
   if index >= 0 then
     _subclassHandles = _removeMetadataAt(_subclassHandles, index)
     _subclassOldProcs = _removeMetadataAt(_subclassOldProcs, index)
@@ -953,7 +1083,7 @@ function _forgetChildHandle(handle)
   global _tooltipControlHandles
   global _tooltipHandles
   global _tooltipTextBytes
-  index = arrays.indexOf(_tooltipControlHandles, handle, 0)
+  index = _metadataIndexOf(_tooltipControlHandles, handle)
   if index >= 0 then
     if _tooltipHandles[index] != 0 and IsWindow(_tooltipHandles[index]) then DestroyWindow(_tooltipHandles[index]) end if
     _tooltipControlHandles = _removeMetadataAt(_tooltipControlHandles, index)
@@ -964,7 +1094,7 @@ function _forgetChildHandle(handle)
   global _styleForegrounds
   global _styleBackgrounds
   global _styleBrushes
-  index = arrays.indexOf(_styleHandles, handle, 0)
+  index = _metadataIndexOf(_styleHandles, handle)
   if index >= 0 then
     if _styleBrushes[index] != 0 then DeleteObject(_styleBrushes[index]) end if
     _styleHandles = _removeMetadataAt(_styleHandles, index)
@@ -979,7 +1109,7 @@ function _forgetChildHandle(handle)
   global _layoutMinHeights
   global _layoutMaxWidths
   global _layoutMaxHeights
-  index = arrays.indexOf(_layoutHandles, handle, 0)
+  index = _metadataIndexOf(_layoutHandles, handle)
   if index >= 0 then
     _layoutHandles = _removeMetadataAt(_layoutHandles, index)
     _layoutResizeModes = _removeMetadataAt(_layoutResizeModes, index)
@@ -989,6 +1119,13 @@ function _forgetChildHandle(handle)
     _layoutMaxWidths = _removeMetadataAt(_layoutMaxWidths, index)
     _layoutMaxHeights = _removeMetadataAt(_layoutMaxHeights, index)
   end if
+end function
+
+/// Finds a child handle in a native metadata array.
+/// @internal
+function _metadataIndexOf(handles, handle)
+  if len(handles) == 0 then return -1 end if
+  return arrays.indexOf(handles, handle, 0)
 end function
 
 /// Returns an array with one metadata entry removed.
@@ -1054,20 +1191,7 @@ end function
 /// Performs the _asInt operation for the minigui module.
 /// @param value Value consumed or transformed by the operation.
 function _asInt(value)
-  text = "" + value
-  output = sb.StringBuilder.withCapacity(len(text))
-  if len(text) > 0 then
-    for i = 0 to len(text) - 1
-      ch = text[i]
-      if ch == "." then break end if
-      output.appendString(ch)
-    end for
-  end if
-  intText = output.toString()
-  if intText == "" or intText == "-" then intText = "0" end if
-  n = toNumber(intText)
-  if typeof(n) == "int" then return n end if
-  return 0
+  return _inputNumber("" + value)
 end function
 
 /// Joins text for the minigui workflow.
@@ -1216,6 +1340,82 @@ function _appForWindow(hwnd)
   return nativeValueFromRaw(raw)
 end function
 
+/// @internal
+function _tabPath(control, root)
+  steps = []
+  while control.parent is void == false
+    if IsWindowEnabled(control.handle) == false or IsWindowVisible(control.handle) == false then return void end if
+    tab = GetPropW(control.handle, "MiniGuiTabIndex")
+    if tab == 0 then tab = 2147483648 end if
+    steps = [[tab, control.nativeId]] + steps
+    control = control.parent
+  end while
+  if control.handle != root or IsWindowEnabled(root) == false then return void end if
+  return steps
+end function
+
+/// @internal
+function _tabBefore(first, second)
+  left = first[1]
+  right = second[1]
+  count = len(left)
+  if count > len(right) then count = len(right) end if
+  for i = 0 to count - 1
+    if left[i][0] != right[i][0] then return left[i][0] < right[i][0] end if
+    if left[i][1] != right[i][1] then return left[i][1] < right[i][1] end if
+  end for
+  return len(left) < len(right)
+end function
+
+/// @internal
+function _moveTabFocus(app, hwnd, backwards)
+  root = GetAncestor(hwnd, 2)
+  if root == 0 then return false end if
+  if app is void then app = _appForWindow(root) end if
+  if app is void then return false end if
+  candidates = list.List.new()
+  for each control in app.controls
+    if (GetWindowLongPtrW(control.handle, GWL_STYLE) & WS_TABSTOP) == 0 then continue end if
+    path = _tabPath(control, root)
+    if path is void then continue end if
+    candidates.add([control.handle, path])
+  end for
+  if candidates.size == 0 then return false end if
+  ordered = sorting.sortBy(candidates.toArray(), _tabBefore)
+  targetIndex = 0
+  if backwards then targetIndex = len(ordered) - 1 end if
+  for i = 0 to len(ordered) - 1
+    handle = ordered[i][0]
+    if handle == hwnd or IsChild(handle, hwnd) then
+      if backwards then targetIndex = (i + len(ordered) - 1) % len(ordered)
+      else targetIndex = (i + 1) % len(ordered)
+      end if
+      break
+    end if
+  end for
+  target = ordered[targetIndex][0]
+  SetFocus(target)
+  return GetFocus() == target or IsChild(target, GetFocus())
+end function
+
+/// @internal
+function _dispatchWindowMessage(app, message)
+  if _readI32LE(message, 8) == WM_KEYDOWN and _readPtrLE(message, 16) == VK_TAB then
+    target = _readPtrLE(message, 0)
+    if Events.isControlKind(app, target, "CodeEditor") == false and (GetKeyState(VK_CONTROL) & 32768) == 0 then
+      if _moveTabFocus(app, target, (GetKeyState(VK_SHIFT) & 32768) != 0) then return true end if
+    end if
+  end if
+  if _readI32LE(message, 8) == WM_KEYDOWN and _readPtrLE(message, 16) == VK_RETURN then
+    // An editable combo owns a Win32 edit child which receives key messages.
+    target = _readPtrLE(message, 0)
+    if Events._submitComboEdit(app, target) then return true end if
+  end if
+  TranslateMessage(message)
+  DispatchMessageW(message)
+  return true
+end function
+
 /// Performs the _miniGuiWndProc operation for the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
 /// @param msg msg value consumed by this operation.
@@ -1233,18 +1433,45 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
     return _defaultWndProc(hwnd, msg, wParam, lParam)
   end if
 
+  if msg == WM_LBUTTONDOWN or msg == WM_LBUTTONUP or msg == WM_KEYDOWN then
+    appList = _activeApp
+    if appList is void then appList = _appForWindow(hwnd) end if
+    controlList = Events.controlByHandle(appList, hwnd)
+    if controlList is void == false and (controlList.kind == "ListView" or controlList.kind == "DataGrid") then
+      // Selecting a row can deselect the old row and select the new one in
+      // distinct LVN_ITEMCHANGED messages. Deliver the final transition once.
+      global _mutedSelectionHandle
+      savedMute = _mutedSelectionHandle
+      _mutedSelectionHandle = hwnd
+      result = _defaultWndProc(hwnd, msg, wParam, lParam)
+      _mutedSelectionHandle = savedMute
+      if savedMute != hwnd then Events._dispatchListSelection(appList, controlList) end if
+      return result
+    end if
+  end if
+
   if msg == WM_KEYDOWN then
     appKey = _activeApp
     if appKey is void then appKey = _appForWindow(hwnd) end if
     if appKey is void == false then
+      if wParam == VK_TAB and Events.isControlKind(appKey, hwnd, "CodeEditor") == false and (GetKeyState(VK_CONTROL) & 32768) == 0 then
+        if _moveTabFocus(appKey, hwnd, (GetKeyState(VK_SHIFT) & 32768) != 0) then return 0 end if
+      end if
       if wParam == VK_RETURN then
         if Events.commitDataGridEdit(appKey, hwnd, false) then return 0 end if
+        if Events._submitInput(appKey, hwnd) then return 0 end if
       end if
       if wParam == VK_ESCAPE then
         if Events.commitDataGridEdit(appKey, hwnd, true) then return 0 end if
       end if
     end if
     return _defaultWndProc(hwnd, msg, wParam, lParam)
+  end if
+
+  if msg == WM_CHAR and (wParam == 13 or wParam == 10) then
+    appChar = _activeApp
+    if appChar is void then appChar = _appForWindow(hwnd) end if
+    if Events._inputForReturn(appChar, hwnd) is void == false then return 0 end if
   end if
 
   if msg == WM_SETFOCUS or msg == WM_KILLFOCUS then
@@ -1254,8 +1481,10 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
       if msg == WM_KILLFOCUS then
         if Events.commitDataGridEdit(appFocus, hwnd, false) then return 0 end if
       end if
-      if Events.dispatchFocusByHandle(appFocus, hwnd, msg == WM_SETFOCUS) then
-        return _defaultWndProc(hwnd, msg, wParam, lParam)
+      // Combo boxes report logical focus including their edit child via WM_COMMAND.
+      if Events.isControlKind(appFocus, hwnd, "ComboBox") == false and Events.isControlKind(appFocus, hwnd, "EditableComboBox") == false then
+        Events.dispatchFocusByHandle(appFocus, hwnd, msg == WM_SETFOCUS)
+        if msg == WM_KILLFOCUS then Events._validateOnBlur(appFocus, hwnd) end if
       end if
     end if
     return _defaultWndProc(hwnd, msg, wParam, lParam)
@@ -1301,36 +1530,16 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
       // Dispatching the click here swallowed WM_LBUTTONUP, leaving capture stuck.
       buttonControl = Events.controlByHandle(appClick, hwnd)
       if buttonControl is void == false then
-        if buttonControl.kind == "Button" or buttonControl.kind == "CheckBox" or buttonControl.kind == "RadioButton" or buttonControl.kind == "FilePicker" or buttonControl.kind == "FolderPicker" or buttonControl.kind == "ColorPicker" then
+        if buttonControl.kind == "Button" or buttonControl.kind == "CheckBox" or buttonControl.kind == "ToggleSwitch" or buttonControl.kind == "RadioButton" or buttonControl.kind == "FilePicker" or buttonControl.kind == "FolderPicker" or buttonControl.kind == "ColorPicker" then
           return _defaultWndProc(hwnd, msg, wParam, lParam)
         end if
       end if
       if Events.isControlKind(appClick, hwnd, "TabControl") then
+        result = _defaultWndProc(hwnd, msg, wParam, lParam)
         tabClickX = lParam & 65535
         tabClickY = (lParam >> 16) & 65535
-        if Events.dispatchTabClickedByHandle(appClick, hwnd, tabClickX, tabClickY) then
-          return 0
-        end if
-        return _defaultWndProc(hwnd, msg, wParam, lParam)
-      end if
-      if Events.isControlKind(appClick, hwnd, "TreeView") then
-        selectionClickX = lParam & 65535
-        selectionClickY = (lParam >> 16) & 65535
-        resultSelectionClick = _defaultWndProc(hwnd, msg, wParam, lParam)
-        if Events.dispatchSelectionClickedByHandle(appClick, hwnd, selectionClickX, selectionClickY) then return 0 end if
-        return resultSelectionClick
-      end if
-      if Events.isControlKind(appClick, hwnd, "ListView") then
-        selectionClickX2 = lParam & 65535
-        selectionClickY2 = (lParam >> 16) & 65535
-        if Events.dispatchSelectionClickedByHandle(appClick, hwnd, selectionClickX2, selectionClickY2) then return 0 end if
-        return 0
-      end if
-      if Events.isControlKind(appClick, hwnd, "DataGrid") then
-        selectionClickX3 = lParam & 65535
-        selectionClickY3 = (lParam >> 16) & 65535
-        if Events.dispatchSelectionClickedByHandle(appClick, hwnd, selectionClickX3, selectionClickY3) then return 0 end if
-        return 0
+        Events.dispatchTabClickedByHandle(appClick, hwnd, tabClickX, tabClickY)
+        return result
       end if
       clickX = lParam & 65535
       if Events.dispatchClickByHandle(appClick, hwnd, clickX) then
@@ -1373,6 +1582,8 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
       hwndFrom = _readPtrLE(notifyHeader, 0)
       notifyCode = _readS32LE(notifyHeader, 16)
       if Events.dispatchNotify(appNotify, hwndFrom, wParam, notifyCode, lParam) then
+        // MiniGui has already applied the configured spin step to the buddy.
+        if notifyCode == UDN_DELTAPOS then return 1 end if
         return 0
       end if
     end if
@@ -1389,14 +1600,16 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
       return 0
     end if
     if lParam == 0 then
-      if Events.dispatchScrollViewer(appScroll, hwnd, codeScroll, posScroll) then
+      bar = SB_VERT
+      if msg == WM_HSCROLL then bar = SB_HORZ end if
+      if Events.dispatchScrollViewer(appScroll, hwnd, codeScroll, posScroll, bar) then
         return 0
       end if
     end if
     return _defaultWndProc(hwnd, msg, wParam, lParam)
   end if
 
-  if msg == WM_MOUSEWHEEL then
+  if msg == WM_MOUSEWHEEL or msg == WM_MOUSEHWHEEL then
     appWheel = _activeApp
     if appWheel is void then appWheel = _appForWindow(hwnd) end if
     if appWheel is void then return _defaultWndProc(hwnd, msg, wParam, lParam) end if
@@ -1404,7 +1617,13 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
     wheelDelta = (wParam >> 16) & 65535
     if wheelDelta > 32767 then wheelDelta = wheelDelta - 65536 end if
     if wheelDelta > 0 then wheelCode = SB_LINEUP end if
-    if Events.dispatchScrollViewer(appWheel, hwnd, wheelCode, 0) then
+    bar = -1
+    if msg == WM_MOUSEHWHEEL then
+      bar = SB_HORZ
+      wheelCode = SB_LINEUP
+      if wheelDelta > 0 then wheelCode = SB_LINEDOWN end if
+    end if
+    if Events.dispatchScrollViewer(appWheel, hwnd, wheelCode, 0, bar) then
       return 0
     end if
     return _defaultWndProc(hwnd, msg, wParam, lParam)
@@ -1638,6 +1857,18 @@ struct NativeControl
   baseParentWidth,
   /// Stores the base parent height value associated with native control.
   baseParentHeight,
+  /// Stores the configured axes and current offsets of a scroll viewer.
+  scrollViewer = void,
+end struct
+
+/// @internal
+struct ScrollViewerState
+  horizontal,
+  vertical,
+  x,
+  y,
+  maximumX,
+  maximumY,
 end struct
 
 /// Represents the application state data used by the minigui module.
@@ -1664,6 +1895,8 @@ struct ApplicationState
   focusBindings,
   /// Stores the blur bindings value associated with application state.
   blurBindings,
+  /// Stores the submit and validation callbacks for input controls.
+  inputBindings,
   /// Stores the startup window value associated with application state.
   startupWindow,
   /// Stores the next native id value associated with application state.
@@ -1718,7 +1951,7 @@ struct Application
   /// Creates application for the minigui application module.
   static function create()
     _ensureRuntimeState()
-    return ApplicationState([], [], [], [], [], [], [], [], [], [], [], void, 1000, false)
+    return ApplicationState([], [], [], [], [], [], [], [], [], [], [], [], void, 1000, false)
   end function
 
   /// Adds window to the state managed by the minigui module.
@@ -1786,79 +2019,25 @@ struct Application
   static function resizeWindow(app, window, clientWidth, clientHeight)
     if app is void then return false end if
     if window is void then return false end if
-    if window.baseClientWidth <= 0 then return false end if
-    if window.baseClientHeight <= 0 then return false end if
-    global _resizeInitializedWindows
-    initialized = false
-    if len(_resizeInitializedWindows) > 0 then
-      for initIdx = 0 to len(_resizeInitializedWindows) - 1
-        if _resizeInitializedWindows[initIdx] == window.handle then initialized = true end if
-      end for
-    end if
-    if initialized == false then
-      _resizeInitializedWindows = _resizeInitializedWindows + [window.handle]
-      initialSize = [window.width, window.height]
-      window.width = clientWidth
-      window.height = clientHeight
-      window.baseClientWidth = clientWidth
-      window.baseClientHeight = clientHeight
-      window.baseParentWidth = clientWidth
-      window.baseParentHeight = clientHeight
-      if len(app.controls) > 0 then
-        for baseIdx = 0 to len(app.controls) - 1
-          baseControl = app.controls[baseIdx]
-          if baseControl is void == false and _insideControlTree(baseControl, window) then
-            baseControl.baseX = baseControl.x
-            baseControl.baseY = baseControl.y
-            baseControl.baseWidth = baseControl.width
-            baseControl.baseHeight = baseControl.height
-            if baseControl.parent is void == false then
-              baseControl.baseParentWidth = baseControl.parent.width
-              baseControl.baseParentHeight = baseControl.parent.height
-            end if
-          end if
-        end for
-      end if
-      Application.syncDynamicControls(app)
-      Events.dispatchResize(app, window, initialSize, [clientWidth, clientHeight])
-      RedrawWindow(window.handle, void, void, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW)
-      return true
-    end if
+    if clientWidth <= 0 or clientHeight <= 0 then return false end if
+    if window.width == clientWidth and window.height == clientHeight then return false end if
     oldSize = [window.width, window.height]
     window.width = clientWidth
     window.height = clientHeight
-    if len(app.controls) > 0 then
-      for i = 0 to len(app.controls) - 1
-        c = app.controls[i]
-        if c is void == false and _insideControlTree(c, window) then
-          parentWidth = clientWidth
-          parentHeight = clientHeight
-          if c.parent is void == false then
-            parentWidth = c.parent.width
-            parentHeight = c.parent.height
-          end if
-          baseParentWidth = c.baseParentWidth
-          baseParentHeight = c.baseParentHeight
-          if baseParentWidth <= 0 then baseParentWidth = window.baseClientWidth end if
-          if baseParentHeight <= 0 then baseParentHeight = window.baseClientHeight end if
-          resized = Control.layoutBounds(c, parentWidth, parentHeight, baseParentWidth, baseParentHeight)
-          nx = resized[0]
-          ny = resized[1]
-          nw = resized[2]
-          nh = resized[3]
-          if nw < 1 then nw = 1 end if
-          if nh < 1 then nh = 1 end if
-          Control.moveCurrent(c, nx, ny, nw, nh)
-        end if
-      end for
-      for j = 0 to len(app.controls) - 1
-        rc = app.controls[j]
-        if rc is void == false and _insideControlTree(rc, window) then
-          if rc.kind == "TabControl" then Control.updateTabPages(app, rc) end if
-          if rc.kind == "ScrollViewer" then Control.updateScrollViewer(app, rc) end if
-        end if
-      end for
-    end if
+    for each c in app.controls
+      if c is void then continue end if
+      if Control._rootControl(c) != window then continue end if
+      resized = Control.layoutBounds(c, c.parent.width, c.parent.height, c.baseParentWidth, c.baseParentHeight)
+      Control.moveCurrent(c, resized[0], resized[1], resized[2], resized[3])
+    end for
+    for each c in app.controls
+      if c is void then continue end if
+      if c.kind != "TabControl" and c.kind != "ScrollViewer" then continue end if
+      if Control._rootControl(c) != window then continue end if
+      if c.kind == "TabControl" then Control.updateTabPages(app, c)
+      else Control.updateScrollViewer(app, c)
+      end if
+    end for
     Events.dispatchResize(app, window, oldSize, [clientWidth, clientHeight])
     RedrawWindow(window.handle, void, void, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW)
     return true
@@ -1951,8 +2130,7 @@ struct Application
       if rc <= 0 then
         app.running = false
       else
-        TranslateMessage(msg)
-        DispatchMessageW(msg)
+        _dispatchWindowMessage(app, msg)
       end if
     end while
 
@@ -1972,11 +2150,9 @@ struct Application
       if rc == 0 then app.running = false; return false end if
     else
       if not PeekMessageW(msg, void, 0, 0, 1) then return false end if
-      if _readI32LE(msg, 8) == 0x0012 then app.running = false; return false end if
+      if _readI32LE(msg, 8) == WM_QUIT then app.running = false; return false end if
     end if
-    TranslateMessage(msg)
-    DispatchMessageW(msg)
-    return true
+    return _dispatchWindowMessage(app, msg)
   end function
 
   /// Destroys application windows and releases runtime resources.
@@ -2001,7 +2177,10 @@ struct Window
   /// @param title Human-readable title presented to the user.
   /// @param width Width in the coordinate or storage units used by the caller.
   /// @param height Height in the coordinate or storage units used by the caller.
+  /// @param clipChildren Exclude child rectangles when painting the window background.
   /// @param transient Use a borderless tool window that does not own application shutdown.
+  /// @param x Requested window position on the horizontal axis.
+  /// @param y Requested window position on the vertical axis.
   static function create(app, id, title, width, height, clipChildren = false, transient = false, x = 100, y = 100)
     if width <= 0 then width = 640 end if
     if height <= 0 then height = 400 end if
@@ -2428,6 +2607,14 @@ struct Dialog
     if dialog is void then return "cancel" end if
     if dialog.window is void then return "cancel" end if
     dialog.result = ""
+    disabled = []
+    previousFocus = GetFocus()
+    for each window in dialog.app.windows
+      if window != dialog.window and IsWindowEnabled(window.handle) then
+        EnableWindow(window.handle, false)
+        disabled = disabled + [window.handle]
+      end if
+    end for
     Window.show(dialog.window)
     msg = bytes(48, 0)
     while dialog.result == "" and IsWindow(dialog.window.handle)
@@ -2435,11 +2622,14 @@ struct Dialog
       if rc <= 0 then
         if dialog.result == "" then dialog.result = "cancel" end if
       else
-        TranslateMessage(msg)
-        DispatchMessageW(msg)
+        _dispatchWindowMessage(dialog.app, msg)
         Application.pollResize(dialog.app)
       end if
     end while
+    for each handle in disabled
+      if IsWindow(handle) then EnableWindow(handle, true) end if
+    end for
+    if IsWindow(previousFocus) then SetFocus(previousFocus) end if
     if dialog.result == "" then dialog.result = "cancel" end if
     return dialog.result
   end function
@@ -2859,9 +3049,10 @@ struct RadioButton
     app.nextNativeId = app.nextNativeId + 1
     hwnd = CreateWindowExW(0, "BUTTON", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTORADIOBUTTON, x, y, width, height, parent.handle, nid, void, void)
     if hwnd != 0 then _installWindowProc(hwnd) end if
-    if checked then SendMessageW(hwnd, BM_SETCHECK, BST_CHECKED, 0) end if
     c = NativeControl(id, "RadioButton", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
-    return Application.addControl(app, c)
+    Application.addControl(app, c)
+    Control.setChecked(c, checked)
+    return c
   end function
 end struct
 
@@ -2879,18 +3070,13 @@ struct Image
   /// @param source source value consumed by this operation.
   /// @param stretch stretch value consumed by this operation.
   static function create(app, parent, id, text, x, y, width, height, source, stretch)
-    nid = app.nextNativeId
-    app.nextNativeId = app.nextNativeId + 1
     label = text
     if label == "" then label = source end if
-    hwnd = CreateWindowExW(0, "STATIC", label, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY, x, y, width, height, parent.handle, nid, void, void)
-    if source != "" then
-      bmp = LoadImageW(void, source, IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE)
-      if bmp != 0 then SendMessageW(hwnd, STM_SETIMAGE, IMAGE_BITMAP, bmp) end if
-    end if
-    if hwnd != 0 then _installWindowProc(hwnd) end if
-    c = NativeControl(id, "Image", hwnd, nid, label, x, y, width, height, true, true, label, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
-    return Application.addControl(app, c)
+    control = _advancedCreate(app, parent, id, "Image", label, x, y, width, height)
+    if typeof(control) == "error" then return control end if
+    mx_property(control.handle, "imageStretch", "", _imageStretchMode(stretch))
+    if source != "" then Control.setImageSource(control, source) end if
+    return control
   end function
 end struct
 
@@ -3024,7 +3210,8 @@ struct Panel
     end if
     hwnd = CreateWindowExW(0, "STATIC", text, WS_CHILD | WS_VISIBLE, nativeX, nativeY, width, height, nativeParent.handle, nid, void, void)
     if hwnd != 0 then _installWindowProc(hwnd) end if
-    c = NativeControl(id, "TabPage", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, tabControl, tabControl.width, tabControl.height)
+    pageIndex = TabControl._nextPageIndex(app, tabControl)
+    c = NativeControl(id, "TabPage", hwnd, nid, text, x, y, width, height, true, true, text, pageIndex, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, tabControl, tabControl.width, tabControl.height)
     return Application.addControl(app, c)
   end function
 end struct
@@ -3050,8 +3237,9 @@ struct ScrollViewer
     if verticalScroll then style = style | WS_VSCROLL end if
     hwnd = CreateWindowExW(0, "STATIC", text, style, x, y, width, height, parent.handle, nid, void, void)
     if hwnd != 0 then _installWindowProc(hwnd) end if
-    if hwnd != 0 then SetScrollRange(hwnd, SB_VERT, 0, 0, true) end if
     c = NativeControl(id, "ScrollViewer", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
+    c.scrollViewer = ScrollViewerState(horizontalScroll, verticalScroll, 0, 0, 0, 0)
+    Control.updateScrollViewer(app, c)
     return Application.addControl(app, c)
   end function
 end struct
@@ -3103,6 +3291,7 @@ struct ScrollBar
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "ScrollBar", hwnd, nid, text, x, y, width, height, true, true, text, -1, minimum, maximum, value, smallStep, largeStep, x, y, width, height, 0, 0, parent, parent.width, parent.height)
     Control.setScrollRange(c, minimum, maximum)
+    Control.setScrollSteps(c, smallStep, largeStep)
     Control.setScrollValue(c, value)
     return Application.addControl(app, c)
   end function
@@ -3193,6 +3382,10 @@ struct TabControl
         TabControl.addTab(c, i, items[i])
       end for
     end if
+    if selectedIndex >= 0 and selectedIndex < len(items) then
+      SendMessageW(hwnd, TCM_SETCURSEL, selectedIndex, 0)
+    end if
+    c.lastSelection = Control.getSelectedIndex(c)
     return Application.addControl(app, c)
   end function
 
@@ -3202,14 +3395,46 @@ struct TabControl
   /// @param text Text consumed by the operation.
   static function addTab(control, index, text)
     if control is void then return false end if
-    if control.handle is void then return false end if
+    if control.handle is void or control.kind != "TabControl" or index < 0 then return false end if
+    count = SendMessageW(control.handle, TCM_GETITEMCOUNT, 0, 0)
+    if index > count then index = count end if
+    selected = Control.getSelectedIndex(control)
     textBytes = _utf16Z(text)
     item = bytes(40, 0)
     _writeU32LE(item, 0, TCIF_TEXT)
     _writePtrLE(item, 16, nativeBytesPtr(textBytes))
     _writeU32LE(item, 24, len(text))
-    SendMessageW(control.handle, TCM_INSERTITEMW, index, nativeBytesPtr(item))
+    inserted = SendMessageW(control.handle, TCM_INSERTITEMW, index, nativeBytesPtr(item))
+    if inserted < 0 then return false end if
+    if selected >= inserted then SendMessageW(control.handle, TCM_SETCURSEL, selected + 1, 0) end if
+    control.lastSelection = Control.getSelectedIndex(control)
+    global _activeApp
+    if _activeApp is void == false then
+      hasPages = false
+      for each child in _activeApp.controls
+        if child.kind == "TabPage" and child.parent == control then
+          if child.lastSelection >= inserted then child.lastSelection = child.lastSelection + 1 end if
+          hasPages = true
+        end if
+      end for
+      if hasPages then Control.updateTabPages(_activeApp, control) end if
+    end if
     return true
+  end function
+
+  /// @internal
+  static function _nextPageIndex(app, tabControl)
+    count = SendMessageW(tabControl.handle, TCM_GETITEMCOUNT, 0, 0)
+    used = array(count + 1, false)
+    for each control in app.controls
+      if control.kind == "TabPage" and control.parent == tabControl and control.lastSelection <= count then
+        used[control.lastSelection] = true
+      end if
+    end for
+    for i = 0 to count
+      if used[i] == false then return i end if
+    end for
+    return count
   end function
 end struct
 
@@ -3353,6 +3578,7 @@ struct ListView
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     hwnd = CreateWindowExW(0, "SysListView32", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_SINGLESEL, x, y, width, height, parent.handle, nid, void, void)
+    if hwnd != 0 then SendMessageW(hwnd, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT) end if
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "ListView", hwnd, nid, text, x, y, width, height, true, true, text, selectedIndex, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
     Control.ensureListViewColumn(c)
@@ -3379,6 +3605,7 @@ struct ListView
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     hwnd = CreateWindowExW(0, "SysListView32", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_SINGLESEL, x, y, width, height, parent.handle, nid, void, void)
+    if hwnd != 0 then SendMessageW(hwnd, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT) end if
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "ListView", hwnd, nid, text, x, y, width, height, true, true, text, selectedIndex, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
     Control.setListViewColumns(c, columns)
@@ -3408,6 +3635,7 @@ struct DataGrid
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     hwnd = CreateWindowExW(0, "SysListView32", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_SINGLESEL, x, y, width, height, parent.handle, nid, void, void)
+    if hwnd != 0 then SendMessageW(hwnd, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT) end if
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "DataGrid", hwnd, nid, text, x, y, width, height, true, true, text, selectedIndex, 0, 100, 0, 1, 0, x, y, width, height, 0, 0, parent, parent.width, parent.height)
     Control.setListViewColumns(c, columns)
@@ -3434,8 +3662,8 @@ struct DatePicker
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     hwnd = CreateWindowExW(0, "SysDateTimePick32", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | DTS_SHORTDATEFORMAT, x, y, width, height, parent.handle, nid, void, void)
-    if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "DatePicker", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
+    _initializePicker(c, text, "yyyy'-'MM'-'dd")
     return Application.addControl(app, c)
   end function
 end struct
@@ -3456,11 +3684,114 @@ struct DateTimePicker
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     hwnd = CreateWindowExW(0, "SysDateTimePick32", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | DTS_SHORTDATEFORMAT, x, y, width, height, parent.handle, nid, void, void)
-    if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "DateTimePicker", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
+    _initializePicker(c, text, "yyyy'-'MM'-'dd HH':'mm':'ss")
     return Application.addControl(app, c)
   end function
 end struct
+
+/// @internal
+function _pickerNumber(text, offset, count)
+  value = 0
+  for i = offset to offset + count - 1
+    digit = str.indexOf("0123456789", text[i], 0)
+    if typeof(digit) != "int" or digit < 0 then return -1 end if
+    value = value * 10 + digit
+  end for
+  return value
+end function
+
+/// @internal
+function _pickerTwoDigits(value)
+  if value < 10 then return "0" + value end if
+  return "" + value
+end function
+
+/// @internal
+function _getPickerText(control)
+  value = bytes(16, 0)
+  // MCM_GETCURSEL shares the message number and SYSTEMTIME with DTM_GETSYSTEMTIME.
+  status = SendMessageW(control.handle, DTM_GETSYSTEMTIME, 0, nativeBytesPtr(value))
+  if control.kind == "Calendar" then
+    if status == 0 then return "" end if
+  else if status != 0 then
+    return ""
+  end if
+  time = ""
+  if control.kind == "TimePicker" or control.kind == "DateTimePicker" then
+    time = _pickerTwoDigits(value[8]) + ":" + _pickerTwoDigits(value[10]) + ":" + _pickerTwoDigits(value[12])
+  end if
+  if control.kind == "TimePicker" then return time end if
+  date = "" + (value[0] + value[1] * 256) + "-" + _pickerTwoDigits(value[2]) + "-" + _pickerTwoDigits(value[6])
+  if control.kind == "DateTimePicker" then return date + " " + time end if
+  return date
+end function
+
+/// @internal
+function _setPickerText(control, text)
+  if typeof(text) != "string" then return false end if
+  isTime = control.kind == "TimePicker"
+  isDateTime = control.kind == "DateTimePicker"
+  isCalendar = control.kind == "Calendar"
+  expected = 10
+  if isTime then expected = 8 end if
+  if isDateTime then expected = 19 end if
+  if len(text) != expected then return false end if
+  value = bytes(16, 0)
+  if isCalendar == false then
+    if SendMessageW(control.handle, DTM_GETSYSTEMTIME, 0, nativeBytesPtr(value)) != 0 then return false end if
+  end if
+  if isTime == false then
+    if text[4] != "-" or text[7] != "-" then return false end if
+    year = _pickerNumber(text, 0, 4)
+    month = _pickerNumber(text, 5, 2)
+    day = _pickerNumber(text, 8, 2)
+    if year * 10000 + month * 100 + day < 17520914 or month < 1 or month > 12 or day < 1 then return false end if
+    monthDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    days = monthDays[month - 1]
+    if month == 2 and year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) then days = 29 end if
+    if day > days then return false end if
+    value[0] = year & 255
+    value[1] = year >> 8
+    value[2] = month
+    value[6] = day
+  end if
+  if isTime or isDateTime then
+    start = 0
+    if isDateTime then
+      if text[10] != " " then return false end if
+      start = 11
+    end if
+    if text[start + 2] != ":" or text[start + 5] != ":" then return false end if
+    hour = _pickerNumber(text, start, 2)
+    minute = _pickerNumber(text, start + 3, 2)
+    second = _pickerNumber(text, start + 6, 2)
+    if hour < 0 or hour > 23 or minute < 0 or minute > 59 or second < 0 or second > 59 then return false end if
+    value[8] = hour
+    value[10] = minute
+    value[12] = second
+  end if
+  previous = control.lastText
+  control.lastText = text
+  // MCM_SETCURSEL and DTM_SETSYSTEMTIME use the same message and structure.
+  if SendMessageW(control.handle, DTM_SETSYSTEMTIME, 0, nativeBytesPtr(value)) == 0 then
+    control.lastText = previous
+    return false
+  end if
+  control.text = text
+  return true
+end function
+
+/// @internal
+function _initializePicker(control, text, format)
+  if control.handle == 0 then return false end if
+  if format != "" then SendMessageTextW(control.handle, DTM_SETFORMATW, 0, format) end if
+  if text != "" then _setPickerText(control, text) end if
+  control.text = Control.getText(control)
+  control.lastText = control.text
+  _installWindowProc(control.handle)
+  return true
+end function
 
 /// Represents the time picker data used by the minigui module.
 struct TimePicker
@@ -3478,8 +3809,8 @@ struct TimePicker
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     hwnd = CreateWindowExW(0, "SysDateTimePick32", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | DTS_TIMEFORMAT | DTS_UPDOWN, x, y, width, height, parent.handle, nid, void, void)
-    if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "TimePicker", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
+    _initializePicker(c, text, "HH':'mm':'ss")
     return Application.addControl(app, c)
   end function
 end struct
@@ -3500,8 +3831,8 @@ struct Calendar
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     hwnd = CreateWindowExW(0, "SysMonthCal32", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER, x, y, width, height, parent.handle, nid, void, void)
-    if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "Calendar", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
+    _initializePicker(c, text, "")
     return Application.addControl(app, c)
   end function
 end struct
@@ -3609,6 +3940,7 @@ struct Control
     app.resizeBindings = _withoutControlBindings(app.resizeBindings, root)
     app.focusBindings = _withoutControlBindings(app.focusBindings, root)
     app.blurBindings = _withoutControlBindings(app.blurBindings, root)
+    app.inputBindings = _withoutControlBindings(app.inputBindings, root)
     for i = len(removed) - 1 to 0
       control = removed[i]
       handle = control.handle
@@ -3642,19 +3974,16 @@ struct Control
     return true
   end function
 
-  /// Gives the native control keyboard focus.
-  static function focus(control)
-    if control is void or control.handle == 0 then return false end if
-    SetFocus(control.handle)
-    return true
-  end function
-
   /// Updates text maintained by the minigui module.
   /// @param control control value consumed by this operation.
   /// @param text Text consumed by the operation.
   static function setText(control, text)
     if control is void then return false end if
-    if control.kind == "TextArea" then text = _normalizeEditText(text) end if
+    if control.kind == "TimePicker" or control.kind == "DatePicker" or control.kind == "DateTimePicker" or control.kind == "Calendar" then
+      if control.handle is void then return false end if
+      return _setPickerText(control, text)
+    end if
+    if control.kind == "TextArea" or control.kind == "RichTextBox" or control.kind == "CodeEditor" then text = _normalizeEditText(text) end if
     control.text = text
     control.lastText = text
     if control.handle is void then return false end if
@@ -3670,6 +3999,10 @@ struct Control
   static function getText(control)
     if control is void then return "" end if
     if control.handle is void then return control.text end if
+    if control.kind == "TimePicker" or control.kind == "DatePicker" or control.kind == "DateTimePicker" or control.kind == "Calendar" then
+      control.text = _getPickerText(control)
+      return control.text
+    end if
     if control.kind == "StatusBar" then
       sbuf = bytes(1024, 0)
       SendMessageW(control.handle, SB_GETTEXTW, 0, nativeBytesPtr(sbuf))
@@ -3697,9 +4030,10 @@ struct Control
   /// @param enabled enabled value consumed by this operation.
   static function setEnabled(control, enabled)
     if control is void then return false end if
+    if IsWindow(control.handle) == false then return false end if
+    EnableWindow(control.handle, enabled)
     control.enabled = enabled
-    if control.handle is void then return false end if
-    return EnableWindow(control.handle, enabled)
+    return true
   end function
 
   /// Updates visible maintained by the minigui module.
@@ -3707,17 +4041,30 @@ struct Control
   /// @param visible visible value consumed by this operation.
   static function setVisible(control, visible)
     if control is void then return false end if
-    control.visible = visible
     if control.kind == "TrayIcon" then
       v = 0
       if visible then v = 1 end if
+      control.visible = visible
       return mx_property(control.handle, "visible", "", v) != 0
     end if
-    if control.handle is void then return false end if
+    if control.kind == "ContextMenu" then return false end if
+    if IsWindow(control.handle) == false then return false end if
+    control.visible = visible
     if visible then
-      return ShowWindow(control.handle, SW_SHOW)
+      ShowWindow(control.handle, SW_SHOW)
+    else
+      ShowWindow(control.handle, 0)
     end if
-    return ShowWindow(control.handle, 0)
+    return true
+  end function
+
+  /// Gives the native control keyboard focus.
+  /// @param control Control to focus.
+  static function focus(control)
+    if control is void or IsWindow(control.handle) == false then return false end if
+    SetFocus(control.handle)
+    focused = GetFocus()
+    return focused == control.handle or IsChild(control.handle, focused)
   end function
 
   /// Updates tooltip maintained by the minigui module.
@@ -3768,7 +4115,8 @@ struct Control
   /// @param tabIndex Zero-based index of tab.
   static function setTabIndex(control, tabIndex)
     if control is void then return false end if
-    return tabIndex >= 0
+    if tabIndex < 0 or tabIndex > 2147483647 then return false end if
+    return SetPropW(control.handle, "MiniGuiTabIndex", tabIndex + 1)
   end function
 
   /// Performs the _styleIndex operation for the minigui control module.
@@ -3813,6 +4161,33 @@ struct Control
     return true
   end function
 
+  /// Loads a source image, or clears it when the source is empty.
+  /// @param control Image control to update.
+  /// @param source Image file path.
+  static function setImageSource(control, source)
+    if control is void then return false end if
+    return mx_property(control.handle, "source", source, 0) != 0
+  end function
+
+  /// Loads a source image, or clears it when the source is empty.
+  /// @param control Image control to update.
+  /// @param source Image file path.
+  static function setSource(control, source)
+    return Control.setImageSource(control, source)
+  end function
+
+  /// Sets the embedded browser address or the link label destination.
+  /// @param control WebView or LinkLabel control to update.
+  /// @param url Destination URL.
+  static function setUrl(control, url)
+    if control is void then return false end if
+    if control.kind == "LinkLabel" then
+      control.lastText = url
+      return true
+    end if
+    return mx_property(control.handle, "url", url, 0) != 0
+  end function
+
   /// Updates background maintained by the minigui module.
   /// @param control control value consumed by this operation.
   /// @param color color value consumed by this operation.
@@ -3838,7 +4213,15 @@ struct Control
   /// @param width Width in the coordinate or storage units used by the caller.
   static function setBorder(control, color, width)
     if control is void then return false end if
-    return width >= 0
+    if typeof(width) != "int" or width < -1 or width > 2147483647 then return false end if
+    if width == -1 then width = 1 end if
+    if width > 0 then
+      color = _portableBorderColor(color)
+      if color is void then return false end if
+    else
+      color = ""
+    end if
+    return mx_property(control.handle, "border", color, width) != 0
   end function
 
   /// Updates font maintained by the minigui module.
@@ -3848,7 +4231,7 @@ struct Control
   /// @param weight weight value consumed by this operation.
   static function setFont(control, family, size, weight)
     if control is void then return false end if
-    return mx_property(control.handle, "font", family, size) != 0
+    return mx_property(control.handle, "fontSpec", family, _portableFontSpec(size, weight)) != 0
   end function
 
   /// Performs the applyCtlColor operation for the minigui control module.
@@ -3899,6 +4282,14 @@ struct Control
       return true
     end if
     return false
+  end function
+
+  /// Sets the cue text displayed by an empty single-line input.
+  /// @param control Single-line input control.
+  /// @param text Cue text to display.
+  static function setPlaceholder(control, text)
+    if control is void or control.handle is void then return false end if
+    return SendMessageTextW(control.handle, EM_SETCUEBANNER, 1, text) != 0
   end function
 
   /// Performs the _layoutIndex operation for the minigui control module.
@@ -4053,11 +4444,34 @@ struct Control
   /// @param height Height in the coordinate or storage units used by the caller.
   static function setBounds(control, x, y, width, height)
     if control is void then return false end if
+    if control.kind == "Window" then
+      if control.handle is void or control.handle == 0 then return false end if
+      control.x = _asInt(x)
+      control.y = _asInt(y)
+      return MoveWindow(control.handle, control.x, control.y, _asInt(width), _asInt(height), true)
+    end if
     control.baseX = x
     control.baseY = y
     control.baseWidth = width
     control.baseHeight = height
-    return Control.moveCurrent(control, x, y, width, height)
+    moved = Control.moveCurrent(control, x, y, width, height)
+    if moved == false then return false end if
+    viewer = control.parent
+    if viewer is void == false and viewer.kind == "ScrollViewer" then
+      Control.updateScrollViewer(_appForWindow(Control._rootControl(viewer).handle), viewer)
+    end if
+    if control.kind == "ScrollViewer" then
+      Control.updateScrollViewer(_appForWindow(Control._rootControl(control).handle), control)
+    end if
+    return true
+  end function
+
+  /// @internal
+  static function _rootControl(control)
+    while control.parent is void == false
+      control = control.parent
+    end while
+    return control
   end function
 
   /// Performs the moveCurrent operation for the minigui control module.
@@ -4084,6 +4498,13 @@ struct Control
       if control.parent is void == false then
         nativeX = control.parent.x + x
         nativeY = control.parent.y + y
+      end if
+    end if
+    if control.parent is void == false then
+      viewer = control.parent.scrollViewer
+      if viewer is void == false then
+        nativeX = nativeX - viewer.x
+        nativeY = nativeY - viewer.y
       end if
     end if
     moved = MoveWindow(control.handle, nativeX, nativeY, width, height, true)
@@ -4181,6 +4602,13 @@ struct Control
   /// @param y Vertical coordinate used by the operation.
   static function setPosition(control, x, y)
     if control is void then return false end if
+    if control.kind == "Window" then
+      frame = bytes(16, 0)
+      if GetWindowRect(control.handle, frame) == false then return false end if
+      width = _readS32LE(frame, 8) - _readS32LE(frame, 0)
+      height = _readS32LE(frame, 12) - _readS32LE(frame, 4)
+      return Control.setBounds(control, x, y, width, height)
+    end if
     return Control.setBounds(control, x, y, control.width, control.height)
   end function
 
@@ -4201,6 +4629,12 @@ struct Control
     return SendMessageW(control.handle, BM_GETCHECK, 0, 0) == BST_CHECKED
   end function
 
+  /// Reads the native checkbox or radio button state.
+  /// @param control Control whose check state is queried.
+  static function getChecked(control)
+    return Control.isChecked(control)
+  end function
+
   /// Updates checked maintained by the minigui module.
   /// @param control control value consumed by this operation.
   /// @param checked checked value consumed by this operation.
@@ -4208,7 +4642,17 @@ struct Control
     if control is void then return false end if
     if control.handle is void then return false end if
     state = 0
-    if checked then state = BST_CHECKED end if
+    if checked then
+      state = BST_CHECKED
+      global _activeApp
+      if control.kind == "RadioButton" and _activeApp is void == false then
+        for each sibling in _activeApp.controls
+          if sibling.kind == "RadioButton" and sibling != control and sibling.parent == control.parent then
+            SendMessageW(sibling.handle, BM_SETCHECK, 0, 0)
+          end if
+        end for
+      end if
+    end if
     SendMessageW(control.handle, BM_SETCHECK, state, 0)
     return true
   end function
@@ -4229,12 +4673,20 @@ struct Control
       return true
     end if
     if control.kind == "ListView" or control.kind == "DataGrid" then
+      global _mutedSelectionHandle
+      previousMute = _mutedSelectionHandle
+      _mutedSelectionHandle = control.handle
       SendMessageW(control.handle, LVM_DELETEALLITEMS, 0, 0)
+      _mutedSelectionHandle = previousMute
       control.lastSelection = -1
       return true
     end if
     if control.kind == "TreeView" then
+      global _mutedSelectionHandle
+      previousMute = _mutedSelectionHandle
+      _mutedSelectionHandle = control.handle
       SendMessageW(control.handle, TVM_DELETEITEM, 0, TVI_ROOT)
+      _mutedSelectionHandle = previousMute
       control.lastSelection = -1
       return true
     end if
@@ -4249,8 +4701,18 @@ struct Control
     if control.handle is void then return -1 end if
     if control.kind == "ComboBox" or control.kind == "EditableComboBox" then return SendMessageTextW(control.handle, CB_ADDSTRING, 0, text) end if
     if control.kind == "ListBox" then return SendMessageTextW(control.handle, LB_ADDSTRING, 0, text) end if
-    if control.kind == "ListView" or control.kind == "DataGrid" then return Control.addListViewItem(control, text) end if
+    if control.kind == "ListView" or control.kind == "DataGrid" then
+      index = Control.addListViewItem(control, text)
+      if index == 0 then control.text = text
+      else if index > 0 then control.text = control.text + "\n" + text
+      end if
+      return index
+    end if
     if control.kind == "TreeView" then return Control.addTreeViewItem(control, text) end if
+    if control.kind == "TabControl" then
+      index = SendMessageW(control.handle, TCM_GETITEMCOUNT, 0, 0)
+      if TabControl.addTab(control, index, text) then return index end if
+    end if
     return -1
   end function
 
@@ -4296,6 +4758,19 @@ struct Control
       SendMessageW(control.handle, LVM_INSERTCOLUMNW, i, nativeBytesPtr(column))
     end for
     return true
+  end function
+
+  /// Replaces the columns and clears the rows of a native table.
+  /// @param control Table to update.
+  /// @param columns New column labels.
+  static function setColumns(control, columns)
+    if control is void then return false end if
+    if control.kind != "DataGrid" and control.kind != "ListView" then return false end if
+    Control.clearItems(control)
+    control.text = ""
+    while SendMessageW(control.handle, LVM_DELETECOLUMN, 0, 0) != 0
+    end while
+    return Control.setListViewColumns(control, columns)
   end function
 
   /// Updates list view column widths for the minigui workflow.
@@ -4634,8 +5109,7 @@ struct Control
     if control is void then return false end if
     if control.handle is void then return false end if
     if control.kind != "TreeView" then return false end if
-    SendMessageW(control.handle, TVM_DELETEITEM, 0, TVI_ROOT)
-    control.lastSelection = -1
+    Control.clearItems(control)
     control.text = _joinText(items, "\n")
     parents = []
     if len(items) > 0 then
@@ -4700,17 +5174,48 @@ struct Control
   static function getListViewSelectedText(control)
     if control is void then return "" end if
     if control.kind != "ListView" and control.kind != "DataGrid" then return "" end if
-    index = control.lastSelection
+    index = Control.getSelectedIndex(control)
     if index < 0 then return "" end if
-    return _itemTextAt(control.text, index)
+    row = sb.StringBuilder.new()
+    item = bytes(56, 0)
+    capacity = 256
+    text = bytes(capacity * 2, 0)
+    for column = 0 to Control.listViewColumnCount(control) - 1
+      if column > 0 then row.appendString("\t") end if
+      _writeU32LE(item, 8, column)
+      while true
+        text[0] = 0
+        text[1] = 0
+        _writePtrLE(item, 24, nativeBytesPtr(text))
+        _writeU32LE(item, 32, capacity)
+        length = SendMessageW(control.handle, LVM_GETITEMTEXTW, index, nativeBytesPtr(item))
+        if length < capacity - 1 or capacity >= 65536 then break end if
+        capacity = capacity * 2
+        text = bytes(capacity * 2, 0)
+      end while
+      row.appendString(decode16Z(text))
+    end for
+    return row.toString()
   end function
 
   /// Updates items maintained by the minigui module.
   /// @param control control value consumed by this operation.
   /// @param items Items consumed or updated by the operation.
   static function setItems(control, items)
-    if Control.clearItems(control) == false then return false end if
+    if control is void then return false end if
     if control.kind == "TreeView" then return Control.setTreeItems(control, items) end if
+    if Control.clearItems(control) == false then return false end if
+    if control.kind == "ListView" or control.kind == "DataGrid" then
+      rows = sb.StringBuilder.new()
+      for each item in items
+        row = item
+        if typeof(item) == "array" then row = _joinText(item, "\t") end if
+        if Control.addListViewItem(control, row) > 0 then rows.appendString("\n") end if
+        rows.appendString(row)
+      end for
+      control.text = rows.toString()
+      return true
+    end if
     control.text = _joinText(items, "\n")
     if len(items) > 0 then
       for i = 0 to len(items) - 1
@@ -4728,7 +5233,25 @@ struct Control
     if control.kind == "ComboBox" or control.kind == "EditableComboBox" then return SendMessageW(control.handle, CB_GETCURSEL, 0, 0) end if
     if control.kind == "ListBox" then return SendMessageW(control.handle, LB_GETCURSEL, 0, 0) end if
     if control.kind == "TabControl" then return SendMessageW(control.handle, TCM_GETCURSEL, 0, 0) end if
-    if control.kind == "ListView" or control.kind == "DataGrid" then return control.lastSelection end if
+    if control.kind == "ListView" or control.kind == "DataGrid" then
+      return SendMessageW(control.handle, LVM_GETNEXTITEM, -1, LVNI_SELECTED)
+    end if
+    if control.kind == "TreeView" then
+      item = SendMessageW(control.handle, TVM_GETNEXTITEM, TVGN_CARET, 0)
+      if item == 0 then return -1 end if
+      parent = SendMessageW(control.handle, TVM_GETNEXTITEM, TVGN_PARENT, item)
+      while parent != 0
+        item = parent
+        parent = SendMessageW(control.handle, TVM_GETNEXTITEM, TVGN_PARENT, item)
+      end while
+      index = 0
+      previous = SendMessageW(control.handle, TVM_GETNEXTITEM, TVGN_PREVIOUS, item)
+      while previous != 0
+        index = index + 1
+        previous = SendMessageW(control.handle, TVM_GETNEXTITEM, TVGN_PREVIOUS, previous)
+      end while
+      return index
+    end if
     return -1
   end function
 
@@ -4741,6 +5264,7 @@ struct Control
     if control.kind == "ComboBox" or control.kind == "EditableComboBox" then
       SendMessageW(control.handle, CB_SETCURSEL, index, 0)
       control.lastSelection = Control.getSelectedIndex(control)
+      if control.kind == "EditableComboBox" then control.lastText = Control.getText(control) end if
       return true
     end if
     if control.kind == "ListBox" then
@@ -4757,12 +5281,36 @@ struct Control
       end if
       return true
     end if
+    if control.kind == "TreeView" then
+      global _mutedSelectionHandle
+      previousMute = _mutedSelectionHandle
+      _mutedSelectionHandle = control.handle
+      item = 0
+      if index >= 0 then
+        item = SendMessageW(control.handle, TVM_GETNEXTITEM, TVGN_ROOT, 0)
+        while index > 0 and item != 0
+          item = SendMessageW(control.handle, TVM_GETNEXTITEM, TVGN_NEXT, item)
+          index = index - 1
+        end while
+      end if
+      SendMessageW(control.handle, TVM_SELECTITEM, TVGN_CARET, item)
+      _mutedSelectionHandle = previousMute
+      control.lastSelection = Control.getSelectedIndex(control)
+      return true
+    end if
     if control.kind == "ListView" or control.kind == "DataGrid" then
+      global _mutedSelectionHandle
+      previousMute = _mutedSelectionHandle
+      _mutedSelectionHandle = control.handle
       item = bytes(56, 0)
-      _writeU32LE(item, 12, LVIS_SELECTED | LVIS_FOCUSED)
       _writeU32LE(item, 16, LVIS_SELECTED | LVIS_FOCUSED)
-      SendMessageW(control.handle, LVM_SETITEMSTATE, index, nativeBytesPtr(item))
-      control.lastSelection = index
+      SendMessageW(control.handle, LVM_SETITEMSTATE, -1, nativeBytesPtr(item))
+      if index >= 0 and index < SendMessageW(control.handle, LVM_GETITEMCOUNT, 0, 0) then
+        _writeU32LE(item, 12, LVIS_SELECTED | LVIS_FOCUSED)
+        SendMessageW(control.handle, LVM_SETITEMSTATE, index, nativeBytesPtr(item))
+      end if
+      _mutedSelectionHandle = previousMute
+      control.lastSelection = Control.getSelectedIndex(control)
       return true
     end if
     return false
@@ -4809,7 +5357,9 @@ struct Control
         c = app.controls[i]
         if c is void == false then
           if c.parent is void == false and c.parent.handle == tabControl.handle then
-            pageVisible = pageIndex == selected
+            index = pageIndex
+            if c.kind == "TabPage" then index = c.lastSelection end if
+            pageVisible = index == selected
             Control.applyEffectiveVisible(c, pageVisible)
             for j = 0 to len(app.controls) - 1
               child = app.controls[j]
@@ -4875,29 +5425,30 @@ struct Control
     if app is void then return false end if
     if scrollViewer is void then return false end if
     if scrollViewer.kind != "ScrollViewer" then return false end if
+    state = scrollViewer.scrollViewer
+    maxRight = 0
     maxBottom = 0
-    if len(app.controls) > 0 then
-      for i = 0 to len(app.controls) - 1
-        child = app.controls[i]
-        if child is void == false then
-          if child.parent is void == false and child.parent.handle == scrollViewer.handle then
-            childBottom = child.baseY + child.baseHeight + 8
-            if childBottom > maxBottom then maxBottom = childBottom end if
-          end if
-        end if
-      end for
+    for each child in app.controls
+      if child is void or child.parent is void then continue end if
+      if child.parent.handle != scrollViewer.handle then continue end if
+      right = child.x + child.width + 8
+      bottom = child.y + child.height + 8
+      if right > maxRight then maxRight = right end if
+      if bottom > maxBottom then maxBottom = bottom end if
+    end for
+    if state.horizontal then
+      state.maximumX = maxRight - scrollViewer.width
+      if state.maximumX < 0 then state.maximumX = 0 end if
+      if state.x > state.maximumX then state.x = state.maximumX end if
+      SetScrollRange(scrollViewer.handle, SB_HORZ, 0, state.maximumX, true)
     end if
-    maxScroll = maxBottom - scrollViewer.height
-    if maxScroll < 0 then maxScroll = 0 end if
-    scrollViewer.scrollMin = 0
-    scrollViewer.scrollMax = maxScroll
-    if scrollViewer.scrollValue > maxScroll then scrollViewer.scrollValue = maxScroll end if
-    if scrollViewer.scrollValue < 0 then scrollViewer.scrollValue = 0 end if
-    if scrollViewer.handle is void == false then
-      SetScrollRange(scrollViewer.handle, SB_VERT, 0, maxScroll, true)
-      SetScrollPos(scrollViewer.handle, SB_VERT, scrollViewer.scrollValue, true)
+    if state.vertical then
+      state.maximumY = maxBottom - scrollViewer.height
+      if state.maximumY < 0 then state.maximumY = 0 end if
+      if state.y > state.maximumY then state.y = state.maximumY end if
+      SetScrollRange(scrollViewer.handle, SB_VERT, 0, state.maximumY, true)
     end if
-    return Control.scrollViewerTo(app, scrollViewer, scrollViewer.scrollValue)
+    return Control._applyScrollViewer(app, scrollViewer)
   end function
 
   /// Performs the scrollViewerTo operation for the minigui control module.
@@ -4908,26 +5459,49 @@ struct Control
     if app is void then return false end if
     if scrollViewer is void then return false end if
     if scrollViewer.kind != "ScrollViewer" then return false end if
-    if value < scrollViewer.scrollMin then value = scrollViewer.scrollMin end if
-    if value > scrollViewer.scrollMax then value = scrollViewer.scrollMax end if
-    oldValue = scrollViewer.scrollValue
-    scrollViewer.scrollValue = value
-    if scrollViewer.handle is void == false then
-      SetScrollPos(scrollViewer.handle, SB_VERT, value, true)
+    state = scrollViewer.scrollViewer
+    if state.vertical then return Control._scrollViewerAxisTo(app, scrollViewer, SB_VERT, value) end if
+    if state.horizontal then return Control._scrollViewerAxisTo(app, scrollViewer, SB_HORZ, value) end if
+    return true
+  end function
+
+  /// @internal
+  static function _scrollViewerAxisTo(app, scrollViewer, bar, value)
+    state = scrollViewer.scrollViewer
+    if value < 0 then value = 0 end if
+    if bar == SB_VERT then
+      if value > state.maximumY then value = state.maximumY end if
+      if state.y == value then return true end if
+      state.y = value
+    else
+      if value > state.maximumX then value = state.maximumX end if
+      if state.x == value then return true end if
+      state.x = value
     end if
-    if len(app.controls) > 0 then
-      for i = 0 to len(app.controls) - 1
-        child = app.controls[i]
-        if child is void == false then
-          if child.parent is void == false and child.parent.handle == scrollViewer.handle then
-            Control.moveCurrent(child, child.baseX, child.baseY - value, child.width, child.height)
-          end if
-        end if
-      end for
+    Control._applyScrollViewer(app, scrollViewer)
+    RedrawWindow(scrollViewer.handle, void, void, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW)
+    return true
+  end function
+
+  /// @internal
+  static function _applyScrollViewer(app, scrollViewer)
+    state = scrollViewer.scrollViewer
+    scrollViewer.scrollMin = 0
+    if state.vertical then
+      scrollViewer.scrollMax = state.maximumY
+      scrollViewer.scrollValue = state.y
+      SetScrollPos(scrollViewer.handle, SB_VERT, state.y, true)
+    else
+      scrollViewer.scrollMax = state.maximumX
+      scrollViewer.scrollValue = state.x
     end if
-    if oldValue != value then
-      RedrawWindow(scrollViewer.handle, void, void, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW)
-    end if
+    if state.horizontal then SetScrollPos(scrollViewer.handle, SB_HORZ, state.x, true) end if
+    for each child in app.controls
+      if child is void or child.parent is void then continue end if
+      if child.parent.handle == scrollViewer.handle then
+        Control.moveCurrent(child, child.x, child.y, child.width, child.height)
+      end if
+    end for
     return true
   end function
 
@@ -4936,8 +5510,19 @@ struct Control
   static function getSelectedText(control)
     if control is void then return "" end if
     if control.handle is void then return "" end if
+    if control.kind == "TreeView" then return Control.getTreeViewSelectedText(control) end if
+    if control.kind == "ListView" or control.kind == "DataGrid" then return Control.getListViewSelectedText(control) end if
     idx = Control.getSelectedIndex(control)
     if idx < 0 then return "" end if
+    if control.kind == "TabControl" then
+      textBytes = bytes(8192, 0)
+      item = bytes(40, 0)
+      _writeU32LE(item, 0, TCIF_TEXT)
+      _writePtrLE(item, 16, nativeBytesPtr(textBytes))
+      _writeU32LE(item, 24, 4096)
+      if SendMessageW(control.handle, TCM_GETITEMW, idx, nativeBytesPtr(item)) == 0 then return "" end if
+      return decode16Z(textBytes)
+    end if
     msgLen = LB_GETTEXTLEN
     msgText = LB_GETTEXT
     if control.kind == "ComboBox" or control.kind == "EditableComboBox" then
@@ -4982,6 +5567,14 @@ struct Control
     return Control.setScrollRange(control, minimum, maximum)
   end function
 
+  /// Sets the limits for a numeric or range control.
+  /// @param control Native control to update.
+  /// @param minimum Lower limit of the value.
+  /// @param maximum Upper limit of the value.
+  static function setRange(control, minimum, maximum)
+    return Control.setValueRange(control, minimum, maximum)
+  end function
+
   /// Updates value maintained by the minigui module.
   /// @param control control value consumed by this operation.
   /// @param value Value consumed or transformed by the operation.
@@ -4991,10 +5584,12 @@ struct Control
       if value < control.scrollMin then value = control.scrollMin end if
       if value > control.scrollMax then value = control.scrollMax end if
       control.scrollValue = value
+      text = "" + value
       if control.kind == "SpinBox" and control.baseClientHeight != 0 then
+        control.lastText = text
         SendMessageW(control.baseClientHeight, UDM_SETPOS32, 0, value)
       end if
-      return Control.setText(control, "" + value)
+      return Control.setText(control, text)
     end if
     if control.kind == "ProgressBar" then
       if value < control.scrollMin then value = control.scrollMin end if
@@ -5012,7 +5607,7 @@ struct Control
   static function getValue(control)
     if control is void then return 0 end if
     if control.kind == "NumberBox" or control.kind == "SpinBox" then
-      return _asInt(Control.getText(control))
+      return _inputNumber(Control.getText(control))
     end if
     if control.kind == "ProgressBar" then return control.scrollValue end if
     return Control.getScrollValue(control)
@@ -5061,11 +5656,23 @@ struct Control
     return true
   end function
 
+  /// Sets the line step and corresponding page step of a numeric control.
+  /// @param control Numeric or scroll control to update.
+  /// @param step Requested line step.
+  static function setStep(control, step)
+    if step < 1 then step = 1 end if
+    return Control.setScrollSteps(control, step, step * 10)
+  end function
+
   /// Updates scroll value maintained by the minigui module.
   /// @param control control value consumed by this operation.
   /// @param value Value consumed or transformed by the operation.
   static function setScrollValue(control, value)
     if control is void then return false end if
+    if control.kind == "ScrollViewer" then
+      root = Control._rootControl(control)
+      return Control.scrollViewerTo(_appForWindow(root.handle), control, value)
+    end if
     if value < control.scrollMin then value = control.scrollMin end if
     if value > control.scrollMax then value = control.scrollMax end if
     control.scrollValue = value
@@ -5252,6 +5859,7 @@ struct Events
   /// @param context Context that carries state for the operation.
   static function bindChanged(app, control, callback, context)
     if control is void == false then
+      if control.kind == "EditableComboBox" then Events.bindTextEvent(app, control, callback, context, "changed") end if
       if control.kind == "ComboBox" or control.kind == "EditableComboBox" or control.kind == "ListBox" or control.kind == "TabControl" or control.kind == "TreeView" or control.kind == "ListView" or control.kind == "DataGrid" then
         return Events.bindSelectionEvent(app, control, callback, context, "changed")
       end if
@@ -5269,6 +5877,7 @@ struct Events
   /// @param context Context that carries state for the operation.
   static function bindChange(app, control, callback, context)
     if control is void == false then
+      if control.kind == "EditableComboBox" then Events.bindTextEvent(app, control, callback, context, "change") end if
       if control.kind == "ComboBox" or control.kind == "EditableComboBox" or control.kind == "ListBox" or control.kind == "TabControl" or control.kind == "TreeView" or control.kind == "ListView" or control.kind == "DataGrid" then
         return Events.bindSelectionEvent(app, control, callback, context, "change")
       end if
@@ -5299,6 +5908,106 @@ struct Events
     return control
   end function
 
+  /// Runs a handler on Enter in a single-line input or Ctrl+Enter in a multiline input.
+  /// @param app Application that owns the control.
+  /// @param control Input control that emits the event.
+  /// @param callback Function to call.
+  /// @param context Handler context.
+  static function bindSubmit(app, control, callback, context)
+    return Events._bindInput(app, control, callback, context, "submit")
+  end function
+
+  /// Runs a cancellable validation handler before submitting an input or on blur.
+  /// @param app Application that owns the control.
+  /// @param control Input control to validate.
+  /// @param callback Function to call.
+  /// @param context Handler context.
+  static function bindValidating(app, control, callback, context)
+    return Events._bindInput(app, control, callback, context, "validating")
+  end function
+
+  /// Runs a handler after input validation succeeds.
+  /// @param app Application that owns the control.
+  /// @param control Input control that was validated.
+  /// @param callback Function to call.
+  /// @param context Handler context.
+  static function bindValidated(app, control, callback, context)
+    return Events._bindInput(app, control, callback, context, "validated")
+  end function
+
+  /// @internal
+  static function _bindInput(app, control, callback, context, kind)
+    if control is void or typeof(control) == "error" then return control end if
+    app.inputBindings = app.inputBindings + [Binding(control, callback, context, kind)]
+    return control
+  end function
+
+  /// @internal
+  static function _inputByHandle(app, hwnd)
+    if app is void then return void end if
+    for each binding in app.inputBindings
+      if binding.control.handle == hwnd then return binding.control end if
+    end for
+    return void
+  end function
+
+  /// @internal
+  static function _inputForReturn(app, hwnd)
+    control = Events._inputByHandle(app, hwnd)
+    if control is void then return void end if
+    if control.kind == "TextArea" or control.kind == "RichTextBox" or control.kind == "CodeEditor" then
+      if (GetKeyState(VK_CONTROL) & 32768) == 0 then return void end if
+    end if
+    return control
+  end function
+
+  /// @internal
+  static function _emitInput(app, control, kind, value)
+    for each binding in app.inputBindings
+      if binding.control == control and binding.eventType == kind then
+        event = Event(control, kind, void, value, false)
+        binding.callback(binding.context, event)
+        if event.cancel and kind == "validating" then return false end if
+      end if
+    end for
+    return true
+  end function
+
+  /// @internal
+  static function _validateInput(app, control, value)
+    if Events._emitInput(app, control, "validating", value) == false then return false end if
+    Events._emitInput(app, control, "validated", value)
+    return true
+  end function
+
+  /// @internal
+  static function _submitInput(app, hwnd)
+    control = Events._inputForReturn(app, hwnd)
+    if control is void then return false end if
+    value = Control.getText(control)
+    if Events._validateInput(app, control, value) then Events._emitInput(app, control, "submit", value) end if
+    return true
+  end function
+
+  /// @internal
+  static function _submitComboEdit(app, hwnd)
+    if app is void then return false end if
+    for each binding in app.inputBindings
+      control = binding.control
+      if control.kind == "EditableComboBox" and IsChild(control.handle, hwnd) then
+        if SendMessageW(control.handle, CB_GETDROPPEDSTATE, 0, 0) != 0 then return false end if
+        return Events._submitInput(app, control.handle)
+      end if
+    end for
+    return false
+  end function
+
+  /// @internal
+  static function _validateOnBlur(app, hwnd)
+    control = Events._inputByHandle(app, hwnd)
+    if control is void == false then Events._validateInput(app, control, Control.getText(control)) end if
+  end function
+
   /// Performs the dispatch operation for the minigui events module.
   /// @param binding binding value consumed by this operation.
   /// @param eventType eventType value consumed by this operation.
@@ -5308,6 +6017,42 @@ struct Events
     if binding is void then return void end if
     ev = Event(binding.control, eventType, oldValue, newValue, false)
     return binding.callback(binding.context, ev)
+  end function
+
+  /// @internal
+  static function _dispatchBound(bindings, control, oldValue, newValue)
+    handled = false
+    for each binding in bindings
+      if binding.control == control then
+        Events.dispatch(binding, binding.eventType, oldValue, newValue)
+        handled = true
+      end if
+    end for
+    return handled
+  end function
+
+  /// @internal
+  static function _dispatchTextChange(app, control, oldText, newText)
+    control.lastText = newText
+    if oldText == newText then return false end if
+    if control.kind != "SpinBox" and control.kind != "NumberBox" then
+      return Events._dispatchBound(app.textBindings, control, oldText, newText)
+    end if
+    oldNumber = _inputNumber(oldText)
+    newNumber = _inputNumber(newText)
+    for each binding in app.textBindings
+      if binding.control == control and binding.eventType != "valueChanged" then
+        Events.dispatch(binding, binding.eventType, oldText, newText)
+      end if
+    end for
+    if oldNumber != newNumber then
+      for each binding in app.textBindings
+        if binding.control == control and binding.eventType == "valueChanged" then
+          Events.dispatch(binding, "valueChanged", oldNumber, newNumber)
+        end if
+      end for
+    end if
+    return true
   end function
 
   /// Finds window by handle used by the minigui module.
@@ -5328,15 +6073,15 @@ struct Events
   static function dispatchLoad(window)
     global _activeApp
     if _activeApp is void then return false end if
-    if len(_activeApp.loadBindings) == 0 then return false end if
-    for i = 0 to len(_activeApp.loadBindings) - 1
-      b = _activeApp.loadBindings[i]
+    bindings = _activeApp.loadBindings
+    handled = false
+    for each b in bindings
       if b.control == window then
         Events.dispatch(b, "load", void, void)
-        return true
+        handled = true
       end if
     end for
-    return false
+    return handled
   end function
 
   /// Performs the dispatchClose operation for the minigui events module.
@@ -5399,16 +6144,7 @@ struct Events
   /// @param newValue newValue value consumed by this operation.
   static function dispatchControlTextBindings(app, control, eventType, oldValue, newValue)
     if app is void then return false end if
-    if len(app.textBindings) == 0 then return false end if
-    handled = false
-    for i = 0 to len(app.textBindings) - 1
-      b = app.textBindings[i]
-      if b.control == control then
-        Events.dispatch(b, b.eventType, oldValue, newValue)
-        handled = true
-      end if
-    end for
-    return handled
+    return Events._dispatchBound(app.textBindings, control, oldValue, newValue)
   end function
 
   /// Performs the beginSplitterDrag operation for the minigui events module.
@@ -5558,7 +6294,14 @@ struct Events
     if cancel == false then
       newText = _getWindowText(editor)
       if newText != original then
-        Control.setCellText(grid, row, column, newText)
+        if Control.setCellText(grid, row, column, newText) then
+          for each binding in app.selectionBindings
+            kind = binding.eventType
+            if binding.control == grid and (kind == "valueChanged" or kind == "changed" or kind == "change") then
+              Events.dispatch(binding, kind, [row, column], newText)
+            end if
+          end for
+        end if
       end if
     end if
     DestroyWindow(editor)
@@ -5601,74 +6344,55 @@ struct Events
   /// @param lParam lParam value consumed by this operation.
   static function dispatchNotify(app, hwndControl, nativeId, code, lParam)
     if app is void then return false end if
-    if code == UDN_DELTAPOS and len(app.textBindings) > 0 then
-      for u = 0 to len(app.textBindings) - 1
-        ub = app.textBindings[u]
-        uc = ub.control
-        if uc is void == false then
-          if uc.kind == "SpinBox" and (uc.baseClientHeight == hwndControl or uc.baseClientWidth == nativeId) then
-            oldSpinValue = Control.getValue(uc)
-            deltaSpin = 0
-            if lParam != 0 then
-              spinNotify = bytes(32, 0)
-              RtlMoveMemory(spinNotify, lParam, 32)
-              deltaSpin = _readS32LE(spinNotify, 28)
-            end if
-            newSpinValue = oldSpinValue
-            if deltaSpin < 0 then newSpinValue = oldSpinValue + uc.smallStep end if
-            if deltaSpin > 0 then newSpinValue = oldSpinValue - uc.smallStep end if
-            if deltaSpin == 0 then newSpinValue = oldSpinValue + uc.smallStep end if
-            Control.setValue(uc, newSpinValue)
-            finalSpinValue = Control.getValue(uc)
-            if oldSpinValue != finalSpinValue then
-              uc.lastText = "" + finalSpinValue
-              Events.dispatch(ub, ub.eventType, oldSpinValue, finalSpinValue)
-            end if
-            return true
-          end if
+    if code == DTN_DATETIMECHANGE or code == MCN_SELCHANGE then
+      control = Events.controlByHandle(app, hwndControl)
+      if control is void == false then
+        previous = control.lastText
+        value = Control.getText(control)
+        if previous != value then
+          control.lastText = value
+          Events.dispatchControlTextBindings(app, control, "textChanged", previous, value)
         end if
+        return true
+      end if
+    end if
+    if code == TVN_SELCHANGEDW or code == LVN_ITEMCHANGED then
+      control = Events.controlByHandle(app, hwndControl)
+      if control is void then return false end if
+      global _mutedSelectionHandle
+      if _mutedSelectionHandle == hwndControl then return true end if
+      if control.kind == "TreeView" then
+        previous = control.lastSelection
+        control.lastSelection = Control.getSelectedIndex(control)
+        value = Control.getTreeViewSelectedText(control)
+        if value == "" then value = control.lastSelection end if
+        Events._dispatchBound(app.selectionBindings, control, previous, value)
+        return true
+      end if
+      if control.kind == "ListView" or control.kind == "DataGrid" then
+        return Events._dispatchListSelection(app, control)
+      end if
+    end if
+    if code == UDN_DELTAPOS then
+      for each control in app.controls
+        if control.kind != "SpinBox" or control.baseClientHeight != hwndControl then continue end if
+        if (GetWindowLongPtrW(control.handle, GWL_STYLE) & ES_READONLY) != 0 then return true end if
+        if lParam == 0 then return true end if
+        notification = bytes(32, 0)
+        RtlMoveMemory(notification, lParam, 32)
+        delta = _readS32LE(notification, 28)
+        if delta == 0 then return true end if
+        oldText = Control.getText(control)
+        step = control.smallStep
+        if delta < 0 then step = -step end if
+        Control.setValue(control, _inputNumber(oldText) + step)
+        Events._dispatchTextChange(app, control, oldText, Control.getText(control))
+        return true
       end for
     end if
-    if len(app.selectionBindings) == 0 then return false end if
-    for s = 0 to len(app.selectionBindings) - 1
-      b = app.selectionBindings[s]
-      c = b.control
-      if c is void == false then
-        if c.kind == "TabControl" and (c.handle == hwndControl or c.nativeId == nativeId) then
-          oldValue = c.lastSelection
-          newValue = Control.getSelectedIndex(c)
-          if newValue < 0 then newValue = oldValue end if
-          c.lastSelection = newValue
-          Control.updateTabPages(app, c)
-          if oldValue != newValue then
-            Events.dispatch(b, b.eventType, oldValue, newValue)
-          end if
-          return true
-        end if
-        if (c.kind == "ListView" or c.kind == "DataGrid") and (c.handle == hwndControl or c.nativeId == nativeId) and code == LVN_ITEMCHANGED then
-          oldListValue = c.lastSelection
-          newListValue = SendMessageW(c.handle, LVM_GETNEXTITEM, -1, LVNI_SELECTED)
-          if newListValue < 0 then newListValue = oldListValue end if
-          countNotifyList = SendMessageW(c.handle, LVM_GETITEMCOUNT, 0, 0)
-          if countNotifyList > 0 and newListValue >= countNotifyList then newListValue = 0 end if
-          c.lastSelection = newListValue
-          listEventValue = Control.getListViewSelectedText(c)
-          if listEventValue == "" then listEventValue = newListValue end if
-          if oldListValue != newListValue then Events.dispatch(b, b.eventType, oldListValue, listEventValue) end if
-          return true
-        end if
-        if c.kind == "TreeView" and (c.handle == hwndControl or c.nativeId == nativeId) and code == TVN_SELCHANGEDW then
-          oldTreeValue = c.lastSelection
-          newTreeValue = oldTreeValue + 1
-          if newTreeValue < 0 then newTreeValue = 0 end if
-          c.lastSelection = newTreeValue
-          selectedTreeText = Control.getTreeViewSelectedText(c)
-          if selectedTreeText == "" then selectedTreeText = newTreeValue end if
-          Events.dispatch(b, b.eventType, oldTreeValue, selectedTreeText)
-          return true
-        end if
-      end if
-    end for
+    if code == TCN_SELCHANGE then
+      return Events.dispatchTabChangedByHandle(app, hwndControl)
+    end if
     return false
   end function
 
@@ -5695,7 +6419,7 @@ struct Events
           else if c.kind == "ColorPicker" then
             clickValue = Dialog.pickColor(app, _itemTextAt(c.lastText, 0), _itemTextAt(c.lastText, 1))
           end if
-          Events.dispatch(b, b.eventType, false, clickValue)
+          Events._dispatchBound(app.clickBindings, c, false, clickValue)
           return true
         end if
       end if
@@ -5724,16 +6448,7 @@ struct Events
           command = TrackPopupMenuEx(c.handle, TPM_RETURNCMD | TPM_RIGHTBUTTON, screenX, screenY, hwndControl, void)
           if command <= 0 then return true end if
           itemText = _itemTextAt(c.lastText, command - 1)
-          if itemText == "" then itemText = command end if
-          if len(app.clickBindings) > 0 then
-            for b = 0 to len(app.clickBindings) - 1
-              binding = app.clickBindings[b]
-              if binding.control == c then
-                Events.dispatch(binding, binding.eventType, false, itemText)
-                return true
-              end if
-            end for
-          end if
+          Events._dispatchBound(app.clickBindings, c, false, itemText)
           return true
         end if
       end if
@@ -5762,26 +6477,16 @@ struct Events
   /// @param app Application instance operated on by this call.
   /// @param hwndControl hwndControl value consumed by this operation.
   static function dispatchTabChangedByHandle(app, hwndControl)
-    if app is void then return false end if
-    if len(app.selectionBindings) == 0 then return false end if
-    for s = 0 to len(app.selectionBindings) - 1
-      b = app.selectionBindings[s]
-      c = b.control
-      if c is void == false then
-        if c.kind == "TabControl" and c.handle == hwndControl then
-          oldValue = c.lastSelection
-          newValue = Control.getSelectedIndex(c)
-          if newValue < 0 then newValue = oldValue end if
-          c.lastSelection = newValue
-          Control.updateTabPages(app, c)
-          if oldValue != newValue then
-            Events.dispatch(b, b.eventType, oldValue, newValue)
-          end if
-          return true
-        end if
-      end if
-    end for
-    return false
+    c = Events.controlByHandle(app, hwndControl)
+    if c is void then return false end if
+    if c.kind != "TabControl" then return false end if
+    oldValue = c.lastSelection
+    newValue = Control.getSelectedIndex(c)
+    if newValue < 0 or newValue == oldValue then return true end if
+    c.lastSelection = newValue
+    Control.updateTabPages(app, c)
+    Events._dispatchBound(app.selectionBindings, c, oldValue, newValue)
+    return true
   end function
 
   /// Performs the dispatchTabClickedByHandle operation for the minigui events module.
@@ -5790,76 +6495,29 @@ struct Events
   /// @param x Horizontal coordinate used by the operation.
   /// @param y Vertical coordinate used by the operation.
   static function dispatchTabClickedByHandle(app, hwndControl, x, y)
-    if app is void then return false end if
-    if len(app.selectionBindings) == 0 then return false end if
-    for s = 0 to len(app.selectionBindings) - 1
-      b = app.selectionBindings[s]
-      c = b.control
-      if c is void == false then
-        if c.kind == "TabControl" and c.handle == hwndControl then
-          hit = bytes(12, 0)
-          _writeU32LE(hit, 0, x)
-          _writeU32LE(hit, 4, y)
-          index = SendMessageW(c.handle, TCM_HITTEST, 0, nativeBytesPtr(hit))
-          if index < 0 then return false end if
-          oldValue = c.lastSelection
-          SendMessageW(c.handle, TCM_SETCURSEL, index, 0)
-          c.lastSelection = index
-          Control.updateTabPages(app, c)
-          if oldValue != index then
-            Events.dispatch(b, b.eventType, oldValue, index)
-          end if
-          return true
-        end if
-      end if
-    end for
-    return false
+    c = Events.controlByHandle(app, hwndControl)
+    if c is void then return false end if
+    if c.kind != "TabControl" then return false end if
+    hit = bytes(12, 0)
+    _writeU32LE(hit, 0, x)
+    _writeU32LE(hit, 4, y)
+    index = SendMessageW(c.handle, TCM_HITTEST, 0, nativeBytesPtr(hit))
+    if index < 0 then return false end if
+    SendMessageW(c.handle, TCM_SETCURSEL, index, 0)
+    return Events.dispatchTabChangedByHandle(app, hwndControl)
   end function
 
-  /// Performs the dispatchSelectionClickedByHandle operation for the minigui events module.
-  /// @param app Application instance operated on by this call.
-  /// @param hwndControl hwndControl value consumed by this operation.
-  /// @param x Horizontal coordinate used by the operation.
-  /// @param y Vertical coordinate used by the operation.
-  static function dispatchSelectionClickedByHandle(app, hwndControl, x, y)
-    if app is void then return false end if
-    if len(app.selectionBindings) == 0 then return false end if
-    for s = 0 to len(app.selectionBindings) - 1
-      b = app.selectionBindings[s]
-      c = b.control
-      if c is void == false then
-        if (c.kind == "TreeView" or c.kind == "ListView" or c.kind == "DataGrid") and c.handle == hwndControl then
-          oldValue = c.lastSelection
-          newValue = Control.getSelectedIndex(c)
-          eventValue = newValue
-          if c.kind == "TreeView" then
-            clickedIndex = _asInt(y / 18)
-            countTree = _itemCount(c.text)
-            if clickedIndex < 0 then clickedIndex = 0 end if
-            if countTree > 0 and clickedIndex >= countTree then clickedIndex = countTree - 1 end if
-            newValue = clickedIndex
-            if newValue < 0 then newValue = 0 end if
-            selectedClickText = _itemTextAt(c.text, newValue)
-            if selectedClickText == "" then selectedClickText = Control.getTreeViewSelectedText(c) end if
-            eventValue = newValue
-            if selectedClickText != "" then eventValue = selectedClickText end if
-          else
-            newValue = _asInt((y - 20) / 16)
-            if newValue < 0 then newValue = 0 end if
-            countList = SendMessageW(c.handle, LVM_GETITEMCOUNT, 0, 0)
-            if countList > 0 and newValue >= countList then newValue = 0 end if
-            eventValue = _itemTextAt(c.text, newValue)
-            if eventValue == "" then eventValue = newValue end if
-          end if
-          c.lastSelection = newValue
-          if oldValue != newValue or c.kind == "TreeView" or c.kind == "ListView" or c.kind == "DataGrid" then
-            Events.dispatch(b, b.eventType, oldValue, eventValue)
-            return true
-          end if
-        end if
-      end if
-    end for
-    return false
+  /// @internal
+  static function _dispatchListSelection(app, control)
+    previous = control.lastSelection
+    index = Control.getSelectedIndex(control)
+    if previous != index then
+      control.lastSelection = index
+      value = Control.getListViewSelectedText(control)
+      if value == "" then value = index end if
+      Events._dispatchBound(app.selectionBindings, control, previous, value)
+    end if
+    return true
   end function
 
   /// Performs the dispatchScrollViewer operation for the minigui events module.
@@ -5867,35 +6525,40 @@ struct Events
   /// @param hwndControl hwndControl value consumed by this operation.
   /// @param code code value consumed by this operation.
   /// @param pos pos value consumed by this operation.
-  static function dispatchScrollViewer(app, hwndControl, code, pos)
+  /// @param bar Scrollbar axis or -1 to use the viewer's primary axis.
+  static function dispatchScrollViewer(app, hwndControl, code, pos, bar = -1)
     if app is void then return false end if
-    if len(app.controls) > 0 then
-      for i = 0 to len(app.controls) - 1
-        c = app.controls[i]
-        if c is void == false then
-          if c.kind == "ScrollViewer" and c.handle == hwndControl then
-            oldValue = c.scrollValue
-            newValue = oldValue
-            if code == SB_LINEUP then newValue = oldValue - c.smallStep end if
-            if code == SB_LINEDOWN then newValue = oldValue + c.smallStep end if
-            if code == SB_PAGEUP then newValue = oldValue - c.largeStep end if
-            if code == SB_PAGEDOWN then newValue = oldValue + c.largeStep end if
-            if code == SB_TOP then newValue = c.scrollMin end if
-            if code == SB_BOTTOM then newValue = c.scrollMax end if
-            if code == SB_THUMBPOSITION or code == SB_THUMBTRACK then newValue = pos end if
-            Control.scrollViewerTo(app, c, newValue)
-            if oldValue != c.scrollValue and len(app.scrollBindings) > 0 then
-              for s = 0 to len(app.scrollBindings) - 1
-                b = app.scrollBindings[s]
-                if b.control == c then Events.dispatch(b, b.eventType, oldValue, c.scrollValue) end if
-              end for
-            end if
-            return true
-          end if
-        end if
-      end for
+    c = Events.controlByHandle(app, hwndControl)
+    if c is void then return false end if
+    if c.kind != "ScrollViewer" then return false end if
+    state = c.scrollViewer
+    if bar == -1 then
+      bar = SB_HORZ
+      if state.vertical then bar = SB_VERT end if
     end if
-    return false
+    if bar == SB_VERT and state.vertical == false then return false end if
+    if bar == SB_HORZ and state.horizontal == false then return false end if
+    oldValue = state.x
+    maximum = state.maximumX
+    if bar == SB_VERT then
+      oldValue = state.y
+      maximum = state.maximumY
+    end if
+    newValue = oldValue
+    if code == SB_LINEUP then newValue = oldValue - c.smallStep end if
+    if code == SB_LINEDOWN then newValue = oldValue + c.smallStep end if
+    if code == SB_PAGEUP then newValue = oldValue - c.largeStep end if
+    if code == SB_PAGEDOWN then newValue = oldValue + c.largeStep end if
+    if code == SB_TOP then newValue = 0 end if
+    if code == SB_BOTTOM then newValue = maximum end if
+    if code == SB_THUMBPOSITION or code == SB_THUMBTRACK then newValue = pos end if
+    Control._scrollViewerAxisTo(app, c, bar, newValue)
+    newValue = state.x
+    if bar == SB_VERT then newValue = state.y end if
+    if oldValue != newValue then
+      Events._dispatchBound(app.scrollBindings, c, oldValue, newValue)
+    end if
+    return true
   end function
 
   /// Performs the dispatchScroll operation for the minigui events module.
@@ -5905,31 +6568,24 @@ struct Events
   /// @param hwndControl hwndControl value consumed by this operation.
   static function dispatchScroll(app, code, pos, hwndControl)
     if app is void then return false end if
-    if len(app.scrollBindings) == 0 then return false end if
-    for s = 0 to len(app.scrollBindings) - 1
-      b = app.scrollBindings[s]
-      c = b.control
-      if c is void == false then
-        if c.handle == hwndControl then
-          oldValue = c.scrollValue
-          newValue = Control.getScrollValue(c)
-          if code == SB_LINEUP then newValue = oldValue - c.smallStep end if
-          if code == SB_LINEDOWN then newValue = oldValue + c.smallStep end if
-          if code == SB_PAGEUP then newValue = oldValue - c.largeStep end if
-          if code == SB_PAGEDOWN then newValue = oldValue + c.largeStep end if
-          if code == SB_TOP then newValue = c.scrollMin end if
-          if code == SB_BOTTOM then newValue = c.scrollMax end if
-          if code == SB_THUMBPOSITION or code == SB_THUMBTRACK then newValue = pos end if
-          Control.setScrollValue(c, newValue)
-          newValue = c.scrollValue
-          if oldValue != newValue then
-            Events.dispatch(b, b.eventType, oldValue, newValue)
-          end if
-          return true
-        end if
-      end if
-    end for
-    return false
+    if hwndControl == 0 then return false end if
+    c = Events.controlByHandle(app, hwndControl)
+    if c is void then return false end if
+    if c.kind != "ScrollBar" and c.kind != "Slider" then return false end if
+    oldValue = c.scrollValue
+    newValue = Control.getScrollValue(c)
+    if code == SB_LINEUP then newValue = oldValue - c.smallStep end if
+    if code == SB_LINEDOWN then newValue = oldValue + c.smallStep end if
+    if code == SB_PAGEUP then newValue = oldValue - c.largeStep end if
+    if code == SB_PAGEDOWN then newValue = oldValue + c.largeStep end if
+    if code == SB_TOP then newValue = c.scrollMin end if
+    if code == SB_BOTTOM then newValue = c.scrollMax end if
+    if code == SB_THUMBPOSITION or code == SB_THUMBTRACK then newValue = pos end if
+    Control.setScrollValue(c, newValue)
+    if oldValue != c.scrollValue then
+      Events._dispatchBound(app.scrollBindings, c, oldValue, c.scrollValue)
+    end if
+    return true
   end function
 
   /// Performs the dispatchCommand operation for the minigui events module.
@@ -5955,47 +6611,35 @@ struct Events
             else if c.kind == "ColorPicker" then
               clickValue = Dialog.pickColor(app, _itemTextAt(c.lastText, 0), _itemTextAt(c.lastText, 1))
             end if
-            Events.dispatch(b, b.eventType, false, clickValue)
+            Events._dispatchBound(app.clickBindings, c, false, clickValue)
             return true
           end if
         end if
       end for
     end if
 
-    if code == EN_CHANGE and len(app.textBindings) > 0 then
-      for j = 0 to len(app.textBindings) - 1
-        tb = app.textBindings[j]
-        tc = tb.control
-        if tc is void == false then
-          if tc.nativeId == nativeId or tc.handle == hwndControl then
-            oldText = tc.lastText
-            newText = Control.getText(tc)
-            if oldText != newText then
-              tc.lastText = newText
-              Events.dispatch(tb, tb.eventType, oldText, newText)
-            end if
-            return true
-          end if
-        end if
-      end for
+    if code != EN_CHANGE and code != CBN_EDITCHANGE and code != CBN_SETFOCUS and code != CBN_KILLFOCUS and code != CBN_SELCHANGE and code != LBN_SELCHANGE then return false end if
+    c = Events.controlByHandle(app, hwndControl)
+    if c is void then return false end if
+    combo = c.kind == "ComboBox" or c.kind == "EditableComboBox"
+    if combo and (code == CBN_SETFOCUS or code == CBN_KILLFOCUS) then
+      Events.dispatchFocusByHandle(app, hwndControl, code == CBN_SETFOCUS)
+      if code == CBN_KILLFOCUS then Events._validateOnBlur(app, hwndControl) end if
+      return true
     end if
-
-    if (code == CBN_SELCHANGE or code == LBN_SELCHANGE) and len(app.selectionBindings) > 0 then
-      for k = 0 to len(app.selectionBindings) - 1
-        sb = app.selectionBindings[k]
-        sc = sb.control
-        if sc is void == false then
-          if sc.nativeId == nativeId or sc.handle == hwndControl then
-            oldSelection = sc.lastSelection
-            newSelection = Control.getSelectedIndex(sc)
-            if oldSelection != newSelection then
-              sc.lastSelection = newSelection
-              Events.dispatch(sb, sb.eventType, oldSelection, Control.getSelectedText(sc))
-            end if
-            return true
-          end if
-        end if
-      end for
+    if code == EN_CHANGE or (code == CBN_EDITCHANGE and c.kind == "EditableComboBox") then
+      Events._dispatchTextChange(app, c, c.lastText, Control.getText(c))
+      return true
+    end if
+    if (code == CBN_SELCHANGE and combo) or (code == LBN_SELCHANGE and c.kind == "ListBox") then
+      oldSelection = c.lastSelection
+      newSelection = Control.getSelectedIndex(c)
+      if c.kind == "EditableComboBox" then c.lastText = Control.getSelectedText(c) end if
+      if oldSelection != newSelection then
+        c.lastSelection = newSelection
+        Events._dispatchBound(app.selectionBindings, c, oldSelection, Control.getSelectedText(c))
+      end if
+      return true
     end if
 
     return false
@@ -6043,6 +6687,7 @@ function _advancedCreate(app, parent, id, kind, text, x, y, width, height)
   app.nextNativeId = nid + 1
   handle = mx_create(kind, parent.handle, nid, text, x, y, width, height)
   if handle == 0 then return error(700, "Native control creation failed: " + kind) end if
+  if kind == "RichTextBox" or kind == "CodeEditor" then _installWindowProc(handle) end if
   c = NativeControl(id, kind, handle, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
   return Application.addControl(app, c)
 end function
@@ -6083,7 +6728,6 @@ function _advancedFormat(control, start, endIndex, color, bold, italic)
   if italic then i = 1 end if
   return mx_format(control.handle, start, endIndex, color, b, i)
 end function
-
 
 #else
 
@@ -6147,6 +6791,8 @@ extern function mg_text(node as ptr, text as cstr) from "$ORIGIN/libminigui_gtk.
 extern function mg_get_text(node as ptr) from "libminigui_minux.so" returns cstr
 #else
 extern function mg_get_text(node as ptr) from "$ORIGIN/libminigui_gtk.so" returns cstr
+/// @internal
+extern function mg_selected_text(node as ptr) from "$ORIGIN/libminigui_gtk.so" returns cstr
 #endif
 /// @internal
 #if TARGET_OS == "minux"
@@ -6164,7 +6810,9 @@ extern function mg_clear(node as ptr) from "$ORIGIN/libminigui_gtk.so" returns v
 #if TARGET_OS == "minux"
 extern function mg_add(node as ptr, row as cstr) from "libminigui_minux.so" returns void
 #else
-extern function mg_add(node as ptr, row as cstr) from "$ORIGIN/libminigui_gtk.so" returns void
+extern function mg_add(node as ptr, row as cstr) from "$ORIGIN/libminigui_gtk.so" returns int
+/// @internal
+extern function mg_add_tree_item(node as ptr, text as cstr, parentItem as int) from "$ORIGIN/libminigui_gtk.so" returns int
 #endif
 /// @internal
 #if TARGET_OS == "minux"
@@ -6320,6 +6968,14 @@ struct NativeControl
   baseParentWidth,
   /// Stores the base parent height value associated with native control.
   baseParentHeight,
+  /// Stores the layout override used when the parent resizes.
+  layout,
+  /// Stores the direct children in creation order for resize traversal.
+  children,
+  /// Stores the application that owns a top-level window.
+  ownerApp,
+  /// Stores whether a top-level window is a borderless tool window.
+  windowTransient = false,
 end struct
 
 /// Runtime ApplicationState data.
@@ -6352,6 +7008,10 @@ struct ApplicationState
   nextNativeId,
   /// Stores the running value associated with application state.
   running,
+  /// Maps the native event ID to its control.
+  eventControls,
+  /// Maps the native event ID to its installed handlers.
+  eventBindings,
 end struct
 
 /// Runtime DialogWindow data.
@@ -6416,10 +7076,13 @@ function _itemCount(itemsText)
   return count
 end function
 
-/// @internal
-_linuxBindings = []
-/// @internal
-_linuxLayouts = []
+
+#if TARGET_OS == "linux"
+// Dimensions of the Windows reference frame at 96 DPI.
+const _referenceWindowFrameWidth = 16
+const _referenceWindowFrameHeight = 39
+#endif
+
 /// _new for the native backend.
 /// @param app app supplied by the caller.
 /// @param parent parent supplied by the caller.
@@ -6440,8 +7103,14 @@ function _new(app, parent, id, kind, text, x, y, width, height)
   pw = width
   ph = height
   if parent is void == false then pw = parent.width; ph = parent.height end if
-  c = NativeControl(id, kind, handle, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, width, height, parent, pw, ph)
+  c = NativeControl(id, kind, handle, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, width, height, parent, pw, ph, void, void, void)
+  if parent is void == false then
+    if parent.children is void then parent.children = list.List.new() end if
+    parent.children.add(c)
+  end if
+  app.eventControls.set(nid, c)
   if kind == "Window" then
+    c.ownerApp = app
     app.windows = app.windows + [c]
     if app.startupWindow is void then app.startupWindow = c end if
   else
@@ -6454,10 +7123,6 @@ end function
 struct Application
   /// create for the Application backend implementation.
   static function create()
-    global _linuxBindings
-    global _linuxLayouts
-    if _linuxBindings is void then _linuxBindings = [] end if
-    if _linuxLayouts is void then _linuxLayouts = [] end if
     if mg_init() == 0 then
 #if TARGET_OS == "minux"
       return error(700, "MinUX GUI applications must be launched by the desktop with command/snapshot pipes")
@@ -6465,7 +7130,7 @@ struct Application
       return error(700, "GTK cannot connect to a display")
 #endif
     end if
-    return ApplicationState([], [], [], [], [], [], [], [], [], [], [], void, 1000, false)
+    return ApplicationState([], [], [], [], [], [], [], [], [], [], [], void, 1000, false, hashmap.HashMap.new(), hashmap.HashMap.new())
   end function
 
   /// setStartupWindow for the Application backend implementation.
@@ -6481,9 +7146,11 @@ struct Application
   static function run(app)
     if app.startupWindow is void then return 0 end if
     app.running = true
+#if TARGET_OS == "minux"
     for each window in app.windows
-      Events._emit(window, "load", "", "")
+      Events._emit(app, window, "load", void, void)
     end for
+#endif
     while app.running and mg_alive(app.startupWindow.handle)
       Application.pump(app, true)
     end while
@@ -6494,12 +7161,10 @@ struct Application
   /// dispose for the Application backend implementation.
   /// @param app app supplied by the caller.
   static function dispose(app)
-    global _linuxBindings
-    global _linuxLayouts
     app.running = false
+    app.eventControls.clear()
+    app.eventBindings.clear()
     mg_shutdown()
-    _linuxBindings = []
-    _linuxLayouts = []
     return true
   end function
 
@@ -6511,67 +7176,100 @@ struct Application
     if wait then block = 1 end if
     kind = mg_poll(block)
     if kind == 0 then return false end if
-    id = mg_event(0)
-    allControls = app.windows + app.controls
-    for each c in allControls
-      if c.nativeId != id then continue end if
-      if kind == 1 then
-        value = true
-        if c.kind == "FilePicker" then value = Dialog.pickOpenFile(app, _itemTextAt(c.lastText, 0), _itemTextAt(c.lastText, 1)) end if
-        if c.kind == "FolderPicker" then value = Dialog.pickFolder(app, c.lastText) end if
-        if c.kind == "ColorPicker" then value = Dialog.pickColor(app, c.lastText, "") end if
-        if c.kind == "TrayIcon" then value = mg_event(1) end if
-        if c.kind == "MenuBar" or c.kind == "ToolBar" or c.kind == "ContextMenu" then value = mg_event_text() end if
-        Events._emit(c, "click", false, value)
-      else if kind == 2 then
-        previous = c.lastText
-        value = Control.getText(c)
-        c.lastText = value
-        Events._emit(c, "textChanged", previous, value)
-      else if kind == 3 then
-        previous = c.lastSelection
-        c.lastSelection = mg_event(1)
-        Events._emit(c, "selectionChanged", previous, Control.getSelectedText(c))
-      else if kind == 4 then
-        previous = c.scrollValue
-        c.scrollValue = mg_event(1)
-        if c.kind == "Splitter" then
-          delta = c.scrollValue - c.smallStep
-          c.smallStep = c.scrollValue
-          beforeId = _itemTextAt(c.lastText, 0)
-          afterId = _itemTextAt(c.lastText, 1)
-          for each pane in app.controls
-            if pane.parent is void then continue end if
-            if pane.parent.handle != c.parent.handle then continue end if
-            vertical = c.height > c.width
-            if pane.id == beforeId then
-              if vertical then Control.setBounds(pane, pane.x, pane.y, pane.width + delta, pane.height)
-              else Control.setBounds(pane, pane.x, pane.y, pane.width, pane.height + delta)
-              end if
-            end if
-            if pane.id == afterId then
-              if vertical then Control.setBounds(pane, pane.x + delta, pane.y, pane.width - delta, pane.height)
-              else Control.setBounds(pane, pane.x, pane.y + delta, pane.width, pane.height - delta)
-              end if
-            end if
-          end for
-          if c.height > c.width then Control.setBounds(c, c.x + delta, c.y, c.width, c.height)
-          else Control.setBounds(c, c.x, c.y + delta, c.width, c.height)
-          end if
+    c = app.eventControls.get(mg_event(0))
+    if c is void then return false end if
+    if mg_alive(c.handle) == 0 then return true end if
+    if kind == 1 then
+      value = true
+      if c.kind == "FilePicker" then value = Dialog.pickOpenFile(app, _itemTextAt(c.lastText, 0), _itemTextAt(c.lastText, 1)) end if
+      if c.kind == "FolderPicker" then value = Dialog.pickFolder(app, c.lastText) end if
+      if c.kind == "ColorPicker" then value = Dialog.pickColor(app, _itemTextAt(c.lastText, 0), _itemTextAt(c.lastText, 1)) end if
+      if c.kind == "TrayIcon" then value = mg_event(1) end if
+      if c.kind == "MenuBar" or c.kind == "ToolBar" or c.kind == "ContextMenu" then value = mg_event_text() end if
+      Events._emit(app, c, "click", false, value)
+    else if kind == 2 then
+      previous = c.lastText
+#if TARGET_OS == "minux"
+      value = Control.getText(c)
+#else
+      value = mg_event_text()
+#endif
+      c.lastText = value
+      if previous != value then
+        Events._emit(app, c, "textChanged", previous, value)
+#if TARGET_OS == "linux"
+        if c.kind == "NumberBox" or c.kind == "SpinBox" then
+          oldNumber = _inputNumber(previous)
+          newNumber = _inputNumber(value)
+          if oldNumber != newNumber then Events._emit(app, c, "valueChanged", oldNumber, newNumber) end if
         end if
-        Events._emit(c, "valueChanged", previous, c.scrollValue)
-      else if kind == 5 then
-        canceled = Events._emit(c, "close", "", "")
-        if canceled == false then Window.close(c) end if
-      else if kind == 6 then
-        Application.resizeWindow(app, c, mg_event(1), mg_event(2))
-      else if kind == 7 then Events._emit(c, "focus", false, true)
-      else if kind == 8 then Events._emit(c, "blur", true, false)
-      else if kind == 9 then Events._emit(c, "valueChanged", [mg_event(1), mg_event(2)], mg_event_text())
+#endif
       end if
-      return true
-    end for
-    return false
+    else if kind == 3 then
+      previous = c.lastSelection
+      c.lastSelection = mg_event(1)
+#if TARGET_OS == "minux"
+      value = Control.getSelectedText(c)
+#else
+      value = mg_event_text()
+      if c.kind == "EditableComboBox" then c.lastText = value end if
+      if c.kind == "TabControl" then value = c.lastSelection end if
+      if (c.kind == "TreeView" or c.kind == "ListView" or c.kind == "DataGrid") and value == "" then value = c.lastSelection end if
+#endif
+      if previous != c.lastSelection or c.kind == "TreeView" then
+        Events._emit(app, c, "selectionChanged", previous, value)
+      end if
+    else if kind == 4 then
+#if TARGET_OS == "linux"
+      if c.kind == "ScrollViewer" then
+        c.scrollValue = Control.getValue(c)
+        Events._emit(app, c, "valueChanged", mg_event(2), mg_event(1))
+        return true
+      end if
+#endif
+      previous = c.scrollValue
+      c.scrollValue = mg_event(1)
+      if c.kind == "Splitter" then
+        delta = c.scrollValue - c.smallStep
+        c.smallStep = c.scrollValue
+        beforeId = _itemTextAt(c.lastText, 0)
+        afterId = _itemTextAt(c.lastText, 1)
+        for each pane in app.controls
+          if pane.parent is void then continue end if
+          if pane.parent.handle != c.parent.handle then continue end if
+          vertical = c.height > c.width
+          if pane.id == beforeId then
+            if vertical then Control.setBounds(pane, pane.x, pane.y, pane.width + delta, pane.height)
+            else Control.setBounds(pane, pane.x, pane.y, pane.width, pane.height + delta)
+            end if
+          end if
+          if pane.id == afterId then
+            if vertical then Control.setBounds(pane, pane.x + delta, pane.y, pane.width - delta, pane.height)
+            else Control.setBounds(pane, pane.x, pane.y + delta, pane.width, pane.height - delta)
+            end if
+          end if
+        end for
+        if c.height > c.width then Control.setBounds(c, c.x + delta, c.y, c.width, c.height)
+        else Control.setBounds(c, c.x, c.y + delta, c.width, c.height)
+        end if
+      end if
+      if previous != c.scrollValue then Events._emit(app, c, "valueChanged", previous, c.scrollValue) end if
+    else if kind == 5 then
+      canceled = Events._emit(app, c, "close", void, void)
+      if canceled == false then Window.close(c) end if
+    else if kind == 6 then
+      Application.resizeWindow(app, c, mg_event(1), mg_event(2))
+    else if kind == 7 then Events._emit(app, c, "focus", false, true)
+    else if kind == 8 then
+      value = mg_event_text()
+      Events._emit(app, c, "blur", false, true)
+      Events._validate(app, c, value)
+    else if kind == 9 then Events._emit(app, c, "valueChanged", [mg_event(1), mg_event(2)], mg_event_text())
+    else if kind == 11 then
+      value = mg_event_text()
+      if Events._validate(app, c, value) then Events._emit(app, c, "submit", void, value) end if
+    end if
+    return true
   end function
 
   /// resizeWindow for the Application backend implementation.
@@ -6580,12 +7278,13 @@ struct Application
   /// @param width width supplied by the caller.
   /// @param height height supplied by the caller.
   static function resizeWindow(app, window, width, height)
+    if width <= 0 or height <= 0 then return false end if
     if window.width == width and window.height == height then return false end if
     old = [window.width, window.height]
     window.width = width
     window.height = height
     Control._resizeChildren(app, window)
-    Events._emit(window, "resized", old, [width, height])
+    Events._emit(app, window, "resized", old, [width, height])
     return true
   end function
 
@@ -6599,14 +7298,43 @@ struct Window
   /// @param title title supplied by the caller.
   /// @param width width supplied by the caller.
   /// @param height height supplied by the caller.
-  static function create(app, id, title, width, height)
+  /// @param clipChildren Compatibility option for Win32. GTK paints children over the window surface.
+  /// @param transient Use a borderless tool window that does not own application shutdown.
+  /// @param x Requested window position on the horizontal axis.
+  /// @param y Requested window position on the vertical axis.
+  static function create(app, id, title, width, height, clipChildren = false, transient = false, x = 100, y = 100)
+#if TARGET_OS == "linux"
+    if width <= 0 then width = 640 end if
+    if height <= 0 then height = 400 end if
+    // MSON window dimensions include the Windows reference frame at 96 DPI.
+    // GTK expects client dimensions and adds the desktop frame separately.
+    if not transient then
+      width = width - _referenceWindowFrameWidth
+      height = height - _referenceWindowFrameHeight
+    end if
+    if width < 1 then width = 1 end if
+    if height < 1 then height = 1 end if
+    win = _new(app, void, id, "Window", title, x, y, width, height)
+    if transient and typeof(win) != "error" then
+      win.windowTransient = true
+      mg_property(win.handle, "toolWindow", "", 1)
+      if app.startupWindow == win then app.startupWindow = void end if
+    end if
+    return win
+#else
     return _new(app, void, id, "Window", title, 0, 0, width, height)
+#endif
   end function
 
   /// show for the Window backend implementation.
   /// @param window window supplied by the caller.
   static function show(window)
+    if window is void or typeof(window) == "error" then return false end if
+    if mg_alive(window.handle) == 0 then return false end if
     mg_show(window.handle, 1)
+#if TARGET_OS == "linux"
+    Events._emit(window.ownerApp, window, "load", void, void)
+#endif
     return true
   end function
 
@@ -6627,12 +7355,20 @@ struct Window
   /// getClientWidth for the Window backend implementation.
   /// @param window window supplied by the caller.
   static function getClientWidth(window)
+#if TARGET_OS == "linux"
+    width = mg_property(window.handle, "clientWidth", "", 0)
+    if width > 0 then return width end if
+#endif
     return window.width
   end function
 
   /// getClientHeight for the Window backend implementation.
   /// @param window window supplied by the caller.
   static function getClientHeight(window)
+#if TARGET_OS == "linux"
+    height = mg_property(window.handle, "clientHeight", "", 0)
+    if height > 0 then return height end if
+#endif
     return window.height
   end function
 
@@ -6748,8 +7484,7 @@ struct ColorPicker
   /// @param value value supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height, title, value)
     c = _new(app, parent, id, "ColorPicker", text, x, y, width, height)
-    Control.setValue(c, value)
-    c.lastText = title
+    c.lastText = title + "\n" + value
     return c
   end function
 
@@ -6786,6 +7521,12 @@ struct TextArea
   /// @param height height supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height)
     c = _new(app, parent, id, "TextArea", text, x, y, width, height)
+#if TARGET_OS == "linux"
+    if typeof(c) != "error" then
+      c.text = Control.getText(c)
+      c.lastText = c.text
+    end if
+#endif
     return c
   end function
 
@@ -6827,7 +7568,11 @@ struct NumberBox
   static function create(app, parent, id, text, x, y, width, height, minimum, maximum, value, step)
     c = _new(app, parent, id, "NumberBox", text, x, y, width, height)
     Control.setRange(c, minimum, maximum)
+#if TARGET_OS == "minux"
     Control.setValue(c, value)
+#else
+    if text == "" then Control.setValue(c, value) end if
+#endif
     Control.setStep(c, step)
     return c
   end function
@@ -6933,7 +7678,14 @@ struct Image
   /// @param source source supplied by the caller.
   /// @param stretch stretch supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height, source, stretch)
+#if TARGET_OS == "linux"
+    if text == "" then text = source end if
+#endif
     c = _new(app, parent, id, "Image", text, x, y, width, height)
+    if typeof(c) == "error" then return c end if
+#if TARGET_OS == "linux"
+    mg_property(c.handle, "imageStretch", "", _imageStretchMode(stretch))
+#endif
     mg_property(c.handle, "source", source, 0)
     return c
   end function
@@ -7013,6 +7765,9 @@ struct LinkLabel
   /// @param height height supplied by the caller.
   /// @param url url supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height, url)
+#if TARGET_OS == "linux"
+    if text == "" then text = url end if
+#endif
     c = _new(app, parent, id, "LinkLabel", text, x, y, width, height)
     mg_property(c.handle, "url", url, 0)
     return c
@@ -7067,6 +7822,14 @@ struct ScrollViewer
   /// @param verticalScroll verticalScroll supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height, horizontalScroll, verticalScroll)
     c = _new(app, parent, id, "ScrollViewer", text, x, y, width, height)
+#if TARGET_OS == "linux"
+    if typeof(c) != "error" then
+      axes = 0
+      if horizontalScroll then axes = axes + 1 end if
+      if verticalScroll then axes = axes + 2 end if
+      mg_property(c.handle, "scrollAxes", "", axes)
+    end if
+#endif
     return c
   end function
 
@@ -7110,6 +7873,9 @@ struct ScrollBar
   static function create(app, parent, id, text, x, y, width, height, orientation, minimum, maximum, value, smallStep, largeStep)
     c = _new(app, parent, id, "ScrollBar", text, x, y, width, height)
     Control.setRange(c, minimum, maximum)
+#if TARGET_OS == "linux"
+    Control.setScrollSteps(c, smallStep, largeStep)
+#endif
     Control.setValue(c, value)
     mg_property(c.handle, "orientation", orientation, 0)
     return c
@@ -7137,6 +7903,9 @@ struct Slider
   static function create(app, parent, id, text, x, y, width, height, orientation, minimum, maximum, value, smallStep, largeStep)
     c = _new(app, parent, id, "Slider", text, x, y, width, height)
     Control.setRange(c, minimum, maximum)
+#if TARGET_OS == "linux"
+    Control.setScrollSteps(c, smallStep, largeStep)
+#endif
     Control.setValue(c, value)
     mg_property(c.handle, "orientation", orientation, 0)
     return c
@@ -7183,10 +7952,22 @@ struct TabControl
   static function create(app, parent, id, text, x, y, width, height, items, selectedIndex)
     c = _new(app, parent, id, "TabControl", text, x, y, width, height)
     Control.setItems(c, items)
-    Control.setSelectedIndex(c, selectedIndex)
+    if selectedIndex >= 0 and selectedIndex < len(items) then Control.setSelectedIndex(c, selectedIndex) end if
     return c
   end function
 
+#if TARGET_OS == "linux"
+  /// Inserts a tab at the given zero-based index.
+  /// @param control Tab control to update.
+  /// @param index Index at which to insert the tab.
+  /// @param text Tab label to display.
+  static function addTab(control, index, text)
+    if control is void or control.kind != "TabControl" or index < 0 then return false end if
+    if mg_property(control.handle, "insertTab", text, index) == 0 then return false end if
+    control.lastSelection = Control.getSelectedIndex(control)
+    return true
+  end function
+#endif
 end struct
 
 /// Native MenuBar operations.
@@ -7353,6 +8134,18 @@ struct DataGrid
 
 end struct
 
+/// @internal
+function _newPicker(app, parent, id, kind, text, x, y, width, height)
+  c = _new(app, parent, id, kind, text, x, y, width, height)
+#if TARGET_OS == "linux"
+  if typeof(c) != "error" then
+    c.text = Control.getText(c)
+    c.lastText = c.text
+  end if
+#endif
+  return c
+end function
+
 /// Native DatePicker operations.
 struct DatePicker
   /// create for the DatePicker backend implementation.
@@ -7365,8 +8158,7 @@ struct DatePicker
   /// @param width width supplied by the caller.
   /// @param height height supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height)
-    c = _new(app, parent, id, "DatePicker", text, x, y, width, height)
-    return c
+    return _newPicker(app, parent, id, "DatePicker", text, x, y, width, height)
   end function
 
 end struct
@@ -7383,8 +8175,7 @@ struct DateTimePicker
   /// @param width width supplied by the caller.
   /// @param height height supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height)
-    c = _new(app, parent, id, "DateTimePicker", text, x, y, width, height)
-    return c
+    return _newPicker(app, parent, id, "DateTimePicker", text, x, y, width, height)
   end function
 
 end struct
@@ -7401,8 +8192,7 @@ struct TimePicker
   /// @param width width supplied by the caller.
   /// @param height height supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height)
-    c = _new(app, parent, id, "TimePicker", text, x, y, width, height)
-    return c
+    return _newPicker(app, parent, id, "TimePicker", text, x, y, width, height)
   end function
 
 end struct
@@ -7419,8 +8209,7 @@ struct Calendar
   /// @param width width supplied by the caller.
   /// @param height height supplied by the caller.
   static function create(app, parent, id, text, x, y, width, height)
-    c = _new(app, parent, id, "Calendar", text, x, y, width, height)
-    return c
+    return _newPicker(app, parent, id, "Calendar", text, x, y, width, height)
   end function
 
 end struct
@@ -7495,28 +8284,35 @@ end struct
 struct Control
   /// Destroys a child control subtree and removes its event bindings.
   static function destroyTree(app, root)
-    global _linuxBindings
-    global _linuxLayouts
     if root is void or _ownsControl(app, root) == false then return false end if
     removed = []
     kept = []
-    layouts = []
-    _linuxBindings = _withoutControlBindings(_linuxBindings, root)
-    for each layout in _linuxLayouts
-      if _insideControlTree(layout[0], root) == false then layouts = layouts + [layout] end if
-    end for
-    _linuxLayouts = layouts
     for each control in app.controls
       if _insideControlTree(control, root) then removed = removed + [control]
       else kept = kept + [control]
       end if
     end for
     app.controls = kept
+    parent = root.parent
+    if parent is void == false and parent.children is void == false then
+      children = parent.children
+      for i = 0 to children.size - 1
+        if children.buf[i] == root then
+          children.removeAt(i)
+          break
+        end if
+      end for
+    end if
+    for each control in removed
+      app.eventControls.remove(control.nativeId)
+      app.eventBindings.remove(control.nativeId)
+    end for
     for i = len(removed) - 1 to 0
       control = removed[i]
       if control.handle != 0 then mg_destroy(control.handle) end if
       control.handle = 0
       control.parent = void
+      control.children = void
     end for
     return true
   end function
@@ -7525,6 +8321,20 @@ struct Control
   /// @param control control supplied by the caller.
   /// @param text text supplied by the caller.
   static function setText(control, text)
+#if TARGET_OS == "linux"
+    if control.kind == "TimePicker" or control.kind == "DatePicker" or control.kind == "DateTimePicker" or control.kind == "Calendar" then
+      if typeof(text) != "string" or mg_property(control.handle, "pickerText", text, 0) == 0 then return false end if
+      control.text = text
+      control.lastText = text
+      return true
+    end if
+    if control.kind == "TextArea" or control.kind == "RichTextBox" or control.kind == "CodeEditor" then
+      mg_text(control.handle, text)
+      control.text = Control.getText(control)
+      control.lastText = control.text
+      return true
+    end if
+#endif
     control.text = text
     control.lastText = text
     mg_text(control.handle, text)
@@ -7554,7 +8364,9 @@ struct Control
   static function setEnabled(control, enabled)
     v = 0
     if enabled then v = 1 end if
-    return mg_property(control.handle, "enabled", "", v) != 0
+    if mg_property(control.handle, "enabled", "", v) == 0 then return false end if
+    control.enabled = enabled
+    return true
   end function
 
   /// setReadOnly for the Control backend implementation.
@@ -7573,6 +8385,13 @@ struct Control
     v = 0
     if editable then v = 1 end if
     return mg_property(control.handle, "editable", "", v) != 0
+  end function
+
+  /// Returns whether native cell editing is enabled.
+  /// @param control Data grid to inspect.
+  static function isEditable(control)
+    if control is void then return false end if
+    return mg_property(control.handle, "editableState", "", 0) != 0
   end function
 
   /// setTooltip for the Control backend implementation.
@@ -7607,6 +8426,8 @@ struct Control
   /// @param control control supplied by the caller.
   /// @param url url supplied by the caller.
   static function setUrl(control, url)
+    if control is void then return false end if
+    if control.kind == "LinkLabel" then control.lastText = url end if
     return mg_property(control.handle, "url", url, 0) != 0
   end function
 
@@ -7623,7 +8444,7 @@ struct Control
   static function setChecked(control, checked)
     v = 0
     if checked then v = 1 end if
-    mg_value(control.handle, v, 1)
+    control.scrollValue = mg_value(control.handle, v, 1)
     return true
   end function
 
@@ -7637,15 +8458,25 @@ struct Control
   /// @param control control supplied by the caller.
   /// @param value value supplied by the caller.
   static function setValue(control, value)
-    if control.kind == "ColorPicker" then control.lastText = value; return true end if
-    control.scrollValue = value
-    mg_value(control.handle, value, 1)
+    if control.kind == "ColorPicker" then
+      control.lastText = _itemTextAt(control.lastText, 0) + "\n" + value
+      return true
+    end if
+    control.scrollValue = mg_value(control.handle, value, 1)
+    if control.kind == "NumberBox" or control.kind == "SpinBox" then
+      control.lastText = Control.getText(control)
+    end if
     return true
   end function
 
   /// getValue for the Control backend implementation.
   /// @param control control supplied by the caller.
   static function getValue(control)
+#if TARGET_OS == "linux"
+    if control.kind == "NumberBox" or control.kind == "SpinBox" then
+      return _inputNumber(Control.getText(control))
+    end if
+#endif
     return mg_value(control.handle, 0, 0)
   end function
 
@@ -7654,17 +8485,71 @@ struct Control
   /// @param minimum minimum supplied by the caller.
   /// @param maximum maximum supplied by the caller.
   static function setRange(control, minimum, maximum)
+#if TARGET_OS == "linux"
+    if control.kind == "ScrollViewer" then return false end if
+#endif
     control.scrollMin = minimum
     control.scrollMax = maximum
     mg_range(control.handle, minimum, maximum, control.smallStep)
+    control.scrollValue = mg_value(control.handle, 0, 0)
+    if control.kind == "NumberBox" or control.kind == "SpinBox" then
+      control.lastText = Control.getText(control)
+    end if
     return true
+  end function
+
+  /// Sets the limits for a numeric or range control.
+  /// @param control Native control to update.
+  /// @param minimum Lower limit of the value.
+  /// @param maximum Upper limit of the value.
+  static function setValueRange(control, minimum, maximum)
+    return Control.setRange(control, minimum, maximum)
+  end function
+
+  /// Sets the bounds of a scrollbar or slider.
+  /// @param control Native scrollbar or slider.
+  /// @param minimum Lower limit of the value.
+  /// @param maximum Upper limit of the value.
+  static function setScrollRange(control, minimum, maximum)
+    if control is void then return false end if
+    if control.kind != "ScrollBar" and control.kind != "Slider" then return false end if
+    return Control.setRange(control, minimum, maximum)
+  end function
+
+  /// Reads the current scroll position.
+  /// @param control Native range or scroll control.
+  static function getScrollValue(control)
+    if control is void then return 0 end if
+    return Control.getValue(control)
+  end function
+
+  /// Sets the scroll position without sending an input event.
+  /// @param control Native scrollbar, slider, or scroll viewer.
+  /// @param value Requested position.
+  static function setScrollValue(control, value)
+    if control is void then return false end if
+    if control.kind != "ScrollBar" and control.kind != "Slider" and control.kind != "ScrollViewer" then return false end if
+    return Control.setValue(control, value)
+  end function
+
+  /// Scrolls vertically when enabled, or horizontally when only that axis is enabled.
+  /// @param app Application that owns the scroll viewer.
+  /// @param scrollViewer Native scroll viewer.
+  /// @param value Requested position.
+  static function scrollViewerTo(app, scrollViewer, value)
+    if app is void or scrollViewer is void then return false end if
+    if scrollViewer.kind != "ScrollViewer" then return false end if
+    return Control.setValue(scrollViewer, value)
   end function
 
   /// setStep for the Control backend implementation.
   /// @param control control supplied by the caller.
   /// @param step step supplied by the caller.
   static function setStep(control, step)
+    if control is void then return false end if
+    if step < 1 then step = 1 end if
     control.smallStep = step
+    control.largeStep = step * 10
     mg_range(control.handle, control.scrollMin, control.scrollMax, step)
     return true
   end function
@@ -7683,14 +8568,18 @@ struct Control
   /// @param items items supplied by the caller.
   static function setItems(control, items)
     mg_clear(control.handle)
-    rows = []
-    for each item in items
-      row = item
-      if typeof(item) == "array" then row = _joinText(item, "\t") end if
-      rows = rows + [row]
-      mg_add(control.handle, row)
-    end for
-    control.text = _joinText(rows, "\n")
+    rows = sb.StringBuilder.new()
+    if len(items) > 0 then
+      for i = 0 to len(items) - 1
+        row = items[i]
+        if typeof(row) == "array" then row = _joinText(row, "\t") end if
+        if i > 0 then rows.appendString("\n") end if
+        rows.appendString(row)
+        mg_add(control.handle, row)
+      end for
+    end if
+    control.text = rows.toString()
+    control.lastSelection = Control.getSelectedIndex(control)
     return true
   end function
 
@@ -7698,14 +8587,47 @@ struct Control
   /// @param control control supplied by the caller.
   /// @param text text supplied by the caller.
   static function addItem(control, text)
+#if TARGET_OS == "linux"
+    if control is void then return -1 end if
+    if control.kind == "TreeView" then return Control.addTreeViewItem(control, text) end if
+    return mg_add(control.handle, text)
+#else
     mg_add(control.handle, text)
     return true
+#endif
   end function
+
+#if TARGET_OS == "linux"
+  /// Adds a top-level tree item and returns its handle.
+  /// @param control Tree view that owns the item.
+  /// @param text Item label.
+  static function addTreeViewItem(control, text)
+    return Control.addTreeViewItemWithParent(control, text, 0)
+  end function
+
+  /// Adds a tree item under an existing item and returns its handle.
+  /// @param control Tree view that owns the items.
+  /// @param text Item label.
+  /// @param parentItem Handle of the parent item or zero for a root.
+  static function addTreeViewItemWithParent(control, text, parentItem)
+    if control is void then return 0 end if
+    return mg_add_tree_item(control.handle, text, parentItem)
+  end function
+
+  /// Replaces a tree's items using two spaces per indentation level.
+  /// @param control Tree view to update.
+  /// @param items Ordered item labels.
+  static function setTreeItems(control, items)
+    if control is void or control.kind != "TreeView" then return false end if
+    return Control.setItems(control, items)
+  end function
+#endif
 
   /// clearItems for the Control backend implementation.
   /// @param control control supplied by the caller.
   static function clearItems(control)
     mg_clear(control.handle)
+    control.lastSelection = Control.getSelectedIndex(control)
     control.text = ""
     return true
   end function
@@ -7714,8 +8636,10 @@ struct Control
   /// @param control control supplied by the caller.
   /// @param index index supplied by the caller.
   static function setSelectedIndex(control, index)
-    mg_selection(control.handle, index, 1)
-    control.lastSelection = index
+    control.lastSelection = mg_selection(control.handle, index, 1)
+#if TARGET_OS == "linux"
+    if control.kind == "EditableComboBox" then control.lastText = Control.getText(control) end if
+#endif
     return true
   end function
 
@@ -7728,8 +8652,12 @@ struct Control
   /// getSelectedText for the Control backend implementation.
   /// @param control control supplied by the caller.
   static function getSelectedText(control)
+#if TARGET_OS == "minux"
     if control.kind == "TreeView" then return mg_get_text(control.handle) end if
     return _itemTextAt(control.text, Control.getSelectedIndex(control))
+#else
+    return mg_selected_text(control.handle)
+#endif
   end function
 
   /// getCellText for the Control backend implementation.
@@ -7757,6 +8685,67 @@ struct Control
   /// @param width width supplied by the caller.
   /// @param height height supplied by the caller.
   static function setBounds(control, x, y, width, height)
+    if control is void then return false end if
+#if TARGET_OS == "linux"
+    if control.kind == "Window" then
+      control.x = math.truncInt(x)
+      control.y = math.truncInt(y)
+      if control.windowTransient == false then
+        width = width - _referenceWindowFrameWidth
+        height = height - _referenceWindowFrameHeight
+      end if
+      mg_bounds(control.handle, x, y, width, height)
+      return true
+    end if
+    control.baseX = x
+    control.baseY = y
+    control.baseWidth = width
+    control.baseHeight = height
+#endif
+    return Control._moveCurrent(control, x, y, width, height)
+  end function
+
+  /// Finds the first control with an application-level ID.
+  /// @param app Application that owns the control.
+  /// @param id Application-level ID to find.
+  static function findById(app, id)
+    if app is void then return void end if
+    for each control in app.controls
+      if control.id == id then return control end if
+    end for
+    return void
+  end function
+
+  /// Updates a control's position.
+  /// @param control Control to move.
+  /// @param x New horizontal position.
+  /// @param y New vertical position.
+  static function setPosition(control, x, y)
+    if control is void then return false end if
+#if TARGET_OS == "linux"
+    if control.kind == "Window" and control.windowTransient == false then
+      return Control.setBounds(control, x, y, control.width + _referenceWindowFrameWidth, control.height + _referenceWindowFrameHeight)
+    end if
+#endif
+    return Control.setBounds(control, x, y, control.width, control.height)
+  end function
+
+  /// Updates a control's size.
+  /// @param control Control to resize.
+  /// @param width New width.
+  /// @param height New height.
+  static function setSize(control, width, height)
+    if control is void then return false end if
+    return Control.setBounds(control, control.x, control.y, width, height)
+  end function
+
+  /// @internal
+  static function _moveCurrent(control, x, y, width, height)
+    x = math.truncInt(x)
+    y = math.truncInt(y)
+    width = math.truncInt(width)
+    height = math.truncInt(height)
+    if control.x == x and control.y == y and control.width == width and control.height == height then return true end if
     control.x = x
     control.y = y
     control.width = width
@@ -7774,8 +8763,8 @@ struct Control
   /// @param maxWidth maxWidth supplied by the caller.
   /// @param maxHeight maxHeight supplied by the caller.
   static function setLayout(control, mode, anchor, minWidth, minHeight, maxWidth, maxHeight)
-    global _linuxLayouts
-    _linuxLayouts = _linuxLayouts + [[control, mode, anchor, minWidth, minHeight, maxWidth, maxHeight]]
+    if mode != "none" and mode != "anchor" and mode != "fill" then mode = "scale" end if
+    control.layout = [mode, str.contains(anchor, "left"), str.contains(anchor, "top"), str.contains(anchor, "right"), str.contains(anchor, "bottom"), minWidth, minHeight, maxWidth, maxHeight]
     return true
   end function
 
@@ -7788,39 +8777,44 @@ struct Control
   /// @param app app supplied by the caller.
   /// @param parent parent supplied by the caller.
   static function _resizeChildren(app, parent)
-    global _linuxLayouts
-    for each c in app.controls
-      if c.parent is void then continue end if
-      if c.parent.handle != parent.handle then continue end if
-      mode = "scale"; anchor = "left,top"
-      minw = 1; minh = 1; maxw = -1; maxh = -1
-      for each rule in _linuxLayouts
-        if rule[0].handle == c.handle then
-          mode = rule[1]; anchor = rule[2]
-          minw = rule[3]; minh = rule[4]; maxw = rule[5]; maxh = rule[6]
-        end if
-      end for
+    if parent.children is void then return true end if
+    children = parent.children
+    for i = 0 to children.size - 1
+      c = children.buf[i]
+      rule = c.layout
+      mode = "scale"
+      if rule is void == false then mode = rule[0] end if
       dx = parent.width - c.baseParentWidth
       dy = parent.height - c.baseParentHeight
       x = c.baseX; y = c.baseY; w = c.baseWidth; h = c.baseHeight
       if mode == "fill" then w = w + dx; h = h + dy end if
-      if mode == "scale" and c.baseParentWidth > 0 and c.baseParentHeight > 0 then
-        x = x * parent.width / c.baseParentWidth; w = w * parent.width / c.baseParentWidth
-        y = y * parent.height / c.baseParentHeight; h = h * parent.height / c.baseParentHeight
+      if mode == "scale" then
+        if c.baseParentWidth > 0 then
+          x = x * parent.width / c.baseParentWidth
+          w = w * parent.width / c.baseParentWidth
+        end if
+        if c.baseParentHeight > 0 then
+          y = y * parent.height / c.baseParentHeight
+          h = h * parent.height / c.baseParentHeight
+        end if
       end if
       if mode == "anchor" then
-        if _hasWord(anchor, "right") then
-          if _hasWord(anchor, "left") then w = w + dx else x = x + dx end if
+        if rule[3] then
+          if rule[1] then w = w + dx else x = x + dx end if
         end if
-        if _hasWord(anchor, "bottom") then
-          if _hasWord(anchor, "top") then h = h + dy else y = y + dy end if
+        if rule[4] then
+          if rule[2] then h = h + dy else y = y + dy end if
         end if
       end if
-      if w < minw then w = minw end if
-      if h < minh then h = minh end if
-      if maxw >= 0 and w > maxw then w = maxw end if
-      if maxh >= 0 and h > maxh then h = maxh end if
-      Control.setBounds(c, x, y, w, h)
+      if rule is void == false then
+        if rule[5] >= 0 and w < rule[5] then w = rule[5] end if
+        if rule[6] >= 0 and h < rule[6] then h = rule[6] end if
+        if rule[7] >= 0 and w > rule[7] then w = rule[7] end if
+        if rule[8] >= 0 and h > rule[8] then h = rule[8] end if
+      end if
+      if w < 1 then w = 1 end if
+      if h < 1 then h = 1 end if
+      Control._moveCurrent(c, x, y, w, h)
       Control._resizeChildren(app, c)
     end for
     return true
@@ -7830,14 +8824,16 @@ struct Control
   /// @param control control supplied by the caller.
   /// @param color color supplied by the caller.
   static function setForeground(control, color)
-    return mg_property(control.handle, "css", "* { color: " + color + "; }", 0) != 0
+    if control is void then return false end if
+    return mg_property(control.handle, "foreground", color, 0) != 0
   end function
 
   /// setBackground for the Control backend implementation.
   /// @param control control supplied by the caller.
   /// @param color color supplied by the caller.
   static function setBackground(control, color)
-    return mg_property(control.handle, "css", "* { background-color: " + color + "; }", 0) != 0
+    if control is void then return false end if
+    return mg_property(control.handle, "background", color, 0) != 0
   end function
 
   /// setFont for the Control backend implementation.
@@ -7846,8 +8842,8 @@ struct Control
   /// @param size size supplied by the caller.
   /// @param weight weight supplied by the caller.
   static function setFont(control, family, size, weight)
-    if size < 1 then size = 12 end if
-    return mg_property(control.handle, "css", "* { font-family: " + family + "; font-size: " + size + "px; }", 0) != 0
+    if control is void then return false end if
+    return mg_property(control.handle, "fontSpec", family, _portableFontSpec(size, weight)) != 0
   end function
 
   /// setBorder for the Control backend implementation.
@@ -7855,7 +8851,17 @@ struct Control
   /// @param color color supplied by the caller.
   /// @param width width supplied by the caller.
   static function setBorder(control, color, width)
-    return mg_property(control.handle, "css", "* { border: " + width + "px solid " + color + "; }", 0) != 0
+    if control is void then return false end if
+    if typeof(width) != "int" or width < -1 or width > 2147483647 then return false end if
+    if width == -1 then width = 1 end if
+    if width > 0 then
+      if typeof(color) != "string" then return false end if
+      hex = _portableBorderColor(color)
+      if hex is void == false then color = hex end if
+    else
+      color = ""
+    end if
+    return mg_property(control.handle, "border", color, width) != 0
   end function
 
   /// Orders keyboard focus among sibling controls.
@@ -7901,23 +8907,21 @@ struct Control
   /// @param smallStep smallStep supplied by the caller.
   /// @param largeStep largeStep supplied by the caller.
   static function setScrollSteps(control, smallStep, largeStep)
+    if smallStep <= 0 then smallStep = 1 end if
+    if largeStep <= 0 then largeStep = 10 end if
     control.smallStep = smallStep
     control.largeStep = largeStep
+#if TARGET_OS == "linux"
+    if control.kind == "ScrollViewer" then
+      mg_property(control.handle, "smallStep", "", smallStep)
+      return mg_property(control.handle, "largeStep", "", largeStep) != 0
+    end if
+#endif
     mg_range(control.handle, control.scrollMin, control.scrollMax, smallStep)
     return mg_property(control.handle, "largeStep", "", largeStep) != 0
   end function
 
 end struct
-
-/// _hasWord for the native backend.
-/// @param text text supplied by the caller.
-/// @param word word supplied by the caller.
-function _hasWord(text, word)
-  for each part in str.split(text, ",")
-    if part == word then return true end if
-  end for
-  return false
-end function
 
 /// Native Events operations.
 struct Events
@@ -7927,9 +8931,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindLoad(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "load")]
-    return control
+    return Events._bind(app, control, callback, context, "load")
   end function
 
   /// bindClose for the Events backend implementation.
@@ -7938,9 +8940,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindClose(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "close")]
-    return control
+    return Events._bind(app, control, callback, context, "close")
   end function
 
   /// bindResized for the Events backend implementation.
@@ -7949,9 +8949,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindResized(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "resized")]
-    return control
+    return Events._bind(app, control, callback, context, "resized")
   end function
 
   /// bindClick for the Events backend implementation.
@@ -7960,9 +8958,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindClick(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "click")]
-    return control
+    return Events._bind(app, control, callback, context, "click")
   end function
 
   /// bindClicked for the Events backend implementation.
@@ -7971,9 +8967,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindClicked(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "click")]
-    return control
+    return Events._bind(app, control, callback, context, "clicked")
   end function
 
   /// bindTextChanged for the Events backend implementation.
@@ -7982,9 +8976,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindTextChanged(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "textChanged")]
-    return control
+    return Events._bind(app, control, callback, context, "textChanged")
   end function
 
   /// bindChanged for the Events backend implementation.
@@ -7993,9 +8985,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindChanged(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "changed")]
-    return control
+    return Events._bind(app, control, callback, context, "changed")
   end function
 
   /// bindChange for the Events backend implementation.
@@ -8004,9 +8994,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindChange(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "changed")]
-    return control
+    return Events._bind(app, control, callback, context, "change")
   end function
 
   /// bindSelectionChanged for the Events backend implementation.
@@ -8015,9 +9003,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindSelectionChanged(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "selectionChanged")]
-    return control
+    return Events._bind(app, control, callback, context, "selectionChanged")
   end function
 
   /// bindSelected for the Events backend implementation.
@@ -8026,9 +9012,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindSelected(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "selectionChanged")]
-    return control
+    return Events._bind(app, control, callback, context, "selected")
   end function
 
   /// bindValueChanged for the Events backend implementation.
@@ -8037,9 +9021,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindValueChanged(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "valueChanged")]
-    return control
+    return Events._bind(app, control, callback, context, "valueChanged")
   end function
 
   /// bindScrollChanged for the Events backend implementation.
@@ -8048,9 +9030,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindScrollChanged(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "valueChanged")]
-    return control
+    return Events._bind(app, control, callback, context, "scrollChanged")
   end function
 
   /// bindFocus for the Events backend implementation.
@@ -8059,9 +9039,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindFocus(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "focus")]
-    return control
+    return Events._bind(app, control, callback, context, "focus")
   end function
 
   /// bindBlur for the Events backend implementation.
@@ -8070,9 +9048,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindBlur(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "blur")]
-    return control
+    return Events._bind(app, control, callback, context, "blur")
   end function
 
   /// bindSubmit for the Events backend implementation.
@@ -8081,9 +9057,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindSubmit(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "submit")]
-    return control
+    return Events._bind(app, control, callback, context, "submit")
   end function
 
   /// bindValidating for the Events backend implementation.
@@ -8092,9 +9066,7 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindValidating(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "validating")]
-    return control
+    return Events._bind(app, control, callback, context, "validating")
   end function
 
   /// bindValidated for the Events backend implementation.
@@ -8103,31 +9075,54 @@ struct Events
   /// @param callback callback supplied by the caller.
   /// @param context context supplied by the caller.
   static function bindValidated(app, control, callback, context)
-    global _linuxBindings
-    _linuxBindings = _linuxBindings + [Binding(control, callback, context, "validated")]
+    return Events._bind(app, control, callback, context, "validated")
+  end function
+
+  /// @internal
+  static function _bind(app, control, callback, context, kind)
+    if control is void or typeof(control) == "error" then return control end if
+    handlers = app.eventBindings.get(control.nativeId)
+    if handlers is void then handlers = [] end if
+    app.eventBindings.set(control.nativeId, handlers + [Binding(control, callback, context, kind)])
+#if TARGET_OS == "linux"
+    if control.kind == "TrayIcon" and (kind == "click" or kind == "clicked") then
+      mg_property(control.handle, "trayActivation", "", 1)
+    end if
+#endif
     return control
   end function
 
-  /// _emit for the Events backend implementation.
-  /// @param control control supplied by the caller.
-  /// @param kind kind supplied by the caller.
-  /// @param oldValue oldValue supplied by the caller.
-  /// @param newValue newValue supplied by the caller.
-  static function _emit(control, kind, oldValue, newValue)
-    global _linuxBindings
-    cancel = false
-    bindings = _linuxBindings
+  /// @internal
+  static function _emit(app, control, kind, oldValue, newValue)
+    bindings = app.eventBindings.get(control.nativeId)
+    if bindings is void then return false end if
     for each b in bindings
-      if b.control.handle != control.handle then continue end if
       matches = b.eventType == kind
-      if b.eventType == "changed" and (kind == "textChanged" or kind == "selectionChanged" or kind == "valueChanged") then matches = true end if
+      if kind == "click" and b.eventType == "clicked" then matches = true end if
+      if kind == "selectionChanged" and (b.eventType == "selected" or b.eventType == "valueChanged") then matches = true end if
+      if kind == "valueChanged" and b.eventType == "scrollChanged" then matches = true end if
+#if TARGET_OS == "linux"
+      textNumber = control.kind == "NumberBox" or control.kind == "SpinBox"
+      genericChange = kind == "textChanged" or kind == "selectionChanged" or (kind == "valueChanged" and textNumber == false)
+      if (b.eventType == "changed" or b.eventType == "change") and genericChange then matches = true end if
+#else
+      if kind == "textChanged" and b.eventType == "valueChanged" and control.kind == "NumberBox" then matches = true end if
+      if (b.eventType == "changed" or b.eventType == "change") and (kind == "textChanged" or kind == "selectionChanged" or kind == "valueChanged") then matches = true end if
+#endif
       if matches then
         e = Event(control, b.eventType, oldValue, newValue, false)
         b.callback(b.context, e)
-        if e.cancel then cancel = true end if
+        if e.cancel and (kind == "close" or kind == "validating") then return true end if
       end if
     end for
-    return cancel
+    return false
+  end function
+
+  /// @internal
+  static function _validate(app, control, value)
+    if Events._emit(app, control, "validating", void, value) then return false end if
+    Events._emit(app, control, "validated", void, value)
+    return true
   end function
 
 end struct
@@ -8436,6 +9431,14 @@ function _dialogInputCancel(context, event)
 end function
 
 #endif
+/// @internal
+function _imageStretchMode(stretch)
+  if stretch == "fill" then return 1 end if
+  if stretch == "uniform" then return 2 end if
+  if stretch == "uniformToFill" then return 3 end if
+  return 0
+end function
+
 /// Native RichTextBox operations.
 struct RichTextBox
   /// Creates a native RichTextBox control.
@@ -8517,7 +9520,7 @@ struct WebView
     return _advancedProperty(control, "html", html, 0)
   end function
 
-  /// Returns 1 when ready, 0 while loading, or -1 after initialization failure.
+  /// Returns 1 when ready, 0 during initialization, or -1 after initialization failure.
   /// @param control control supplied by the caller.
   static function getStatus(control)
     return _advancedProperty(control, "status", "", 0)
@@ -8547,7 +9550,7 @@ struct TrayIcon
     return _advancedProperty(control, "items", _joinText(items, "\n"), 0)
   end function
 
-  /// Sets an icon file on Windows or icon name/path on Linux.
+  /// Sets an icon file on Windows or icon name/path on Linux. An empty source restores the default.
   /// @param control control supplied by the caller.
   /// @param source source supplied by the caller.
   static function setIcon(control, source)

@@ -35,7 +35,7 @@ int main(dynamic args)
 #if TARGET_OS == "windows"
     if (!gui.Events.dispatchClickByHandle(app, button.handle, 0)) { return 3; }
 #else
-    gui.Events._emit(button, "click", false, true);
+    gui.Events._emit(app, button, "click", false, true);
 #endif
     if (gui.Control.getText(button) != "1") { return 4; }
     if (!hosts.detach(host) || !disposed.value || len(app.controls) != 0 || button.handle != 0) { return 5; }

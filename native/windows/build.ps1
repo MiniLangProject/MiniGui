@@ -23,7 +23,7 @@ $buildCmd = Join-Path $OutputDir 'compile.cmd'
 @echo off
 call "$devcmd" -arch=x64 -host_arch=x64 >nul
 if errorlevel 1 exit /b 1
-cl /nologo /std:c++17 /EHsc /MT /O2 /LD /DUNICODE /D_UNICODE /I"$sdk/build/native/include" "$source" /Fo"$OutputDir/minigui_extra.obj" /link /IMPLIB:"$OutputDir/minigui_extra.lib" /OUT:"$OutputDir/minigui_extra.dll" "$sdk/build/native/x64/WebView2LoaderStatic.lib" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib comctl32.lib shlwapi.lib version.lib advapi32.lib
+cl /nologo /std:c++17 /EHsc /MT /O2 /LD /DUNICODE /D_UNICODE /I"$sdk/build/native/include" "$source" /Fo"$OutputDir/minigui_extra.obj" /link /IMPLIB:"$OutputDir/minigui_extra.lib" /OUT:"$OutputDir/minigui_extra.dll" "$sdk/build/native/x64/WebView2LoaderStatic.lib" user32.lib gdi32.lib shell32.lib ole32.lib oleaut32.lib comctl32.lib shlwapi.lib version.lib advapi32.lib windowscodecs.lib msimg32.lib
 "@ | Set-Content -LiteralPath $buildCmd -Encoding ascii
 & $env:ComSpec /d /c $buildCmd
 if ($LASTEXITCODE -ne 0) { throw 'MiniGui native Windows build failed.' }

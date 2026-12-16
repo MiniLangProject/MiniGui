@@ -18,9 +18,13 @@ presentation_output="examples/presentation-surface/build/presentation-surface"
 presentation_extra=()
 if [[ "$presentation_target" == windows-x64 ]]; then
     presentation_output+=.exe
-    presentation_extra=(--subsystem windows)
+    presentation_extra=(--subsystem windows -DMINIGUI_SYSTEM_ONLY=1)
+elif [[ "${MINIGUI_SYSTEM_ONLY:-0}" == 1 ]]; then
+    presentation_extra=(-DMINIGUI_SYSTEM_ONLY=1)
+else
+    bash native/linux/build.sh "$(cd examples/presentation-surface/build && pwd)"
 fi
 "$presentation_compiler" examples/presentation-surface/main.ml2 "$presentation_output" \
-    --target "$presentation_target" -DMINIGUI_SYSTEM_ONLY=1 -I "$presentation_std" -I . \
+    --target "$presentation_target" -I "$presentation_std" -I . \
     "${presentation_extra[@]}" >"examples/presentation-surface/build/$presentation_target.log" 2>&1
 printf 'Built %s\n' "$presentation_output"

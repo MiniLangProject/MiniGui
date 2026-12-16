@@ -122,6 +122,9 @@ public class MiniGuiTestWin32 {
   [DllImport("user32.dll")]
   public static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+  [DllImport("user32.dll")]
+  public static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
   public struct RECT {
     public int Left;
     public int Top;
@@ -336,16 +339,26 @@ function Assert-ControlGalleryInteractions {
     if (-not $table) { throw "control-gallery interaction test did not find visible Table on Data tab." }
     $tableCount = [MiniGuiTestWin32]::SendMessageW($table.Handle, 4100, [IntPtr]::Zero, [IntPtr]::Zero).ToInt64()
     if ($tableCount -ne 3) { throw "control-gallery Table item count was $tableCount, expected 3." }
-    $treeClick = [IntPtr]((54 -shl 16) -bor 18)
-    [MiniGuiTestWin32]::SendMessageW($tree.Handle, 513, [IntPtr]1, $treeClick) | Out-Null
-    [MiniGuiTestWin32]::SendMessageW($tree.Handle, 514, [IntPtr]::Zero, $treeClick) | Out-Null
+    $treeItemHeight = [MiniGuiTestWin32]::SendMessageW($tree.Handle, 4380, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32()
+    $rootItem = [MiniGuiTestWin32]::SendMessageW($tree.Handle, 4362, [IntPtr]::Zero, [IntPtr]::Zero)
+    $ordersItem = [MiniGuiTestWin32]::SendMessageW($tree.Handle, 4362, [IntPtr]1, $rootItem)
+    $treeY = $treeItemHeight + ($treeItemHeight -shr 1)
+    $treeClick = [IntPtr](($treeY -shl 16) -bor 48)
+    [MiniGuiTestWin32]::PostMessageW($tree.Handle, 513, [IntPtr]1, $treeClick) | Out-Null
+    [MiniGuiTestWin32]::PostMessageW($tree.Handle, 514, [IntPtr]::Zero, $treeClick) | Out-Null
     Start-Sleep -Milliseconds 300
+    $selectedTreeItem = [MiniGuiTestWin32]::SendMessageW($tree.Handle, 4362, [IntPtr]9, [IntPtr]::Zero)
+    if ($selectedTreeItem -ne $ordersItem) { throw "control-gallery click did not select the native Orders tree item." }
     $afterTree = Get-StaticTextSnapshot $process.MainWindowHandle
     if ($afterTree -notmatch "Orders loaded") {
       throw "control-gallery TreeView selection did not update Data tab: $afterTree"
     }
-    $tableClick = [IntPtr]((34 -shl 16) -bor 18)
-    [MiniGuiTestWin32]::SendMessageW($table.Handle, 514, [IntPtr]::Zero, $tableClick) | Out-Null
+    $header = $dataChildren | Where-Object { $_.Visible -and $_.Parent -eq $table.Handle -and $_.Class -eq "SysHeader32" } | Select-Object -First 1
+    if (-not $header) { throw "control-gallery interaction test did not find the native table header." }
+    $tableY = $header.Rect.Bottom - $table.Rect.Top + 5
+    $tableClick = [IntPtr](($tableY -shl 16) -bor 18)
+    [MiniGuiTestWin32]::PostMessageW($table.Handle, 513, [IntPtr]1, $tableClick) | Out-Null
+    [MiniGuiTestWin32]::PostMessageW($table.Handle, 514, [IntPtr]::Zero, $tableClick) | Out-Null
     Start-Sleep -Milliseconds 300
     $afterTable = Get-StaticTextSnapshot $process.MainWindowHandle
     if ($afterTable -notmatch "Table row selected") {
@@ -557,7 +570,7 @@ Write-Utf8NoBom $checkControlsMson @'
           { "id": "toggle", "type": "ToggleSwitch", "properties": { "text": "Compact", "checked": false }, "events": { "click": "onToggle" } },
           { "id": "choiceRadioButton", "type": "RadioButton", "properties": { "text": "Choice A", "checked": false }, "events": { "click": "onToggle" } },
           { "id": "search", "type": "SearchBox", "properties": { "text": "Find", "maxLength": 30 }, "events": { "change": "onToggle" } },
-          { "id": "passwordBox", "type": "PasswordBox", "properties": { "maxLength": 20 }, "events": { "change": "onToggle", "focus": "onToggle", "blur": "onToggle" } },
+          { "id": "passwordBox", "type": "PasswordBox", "properties": { "maxLength": 20 }, "events": { "change": "onToggle", "focus": "onToggle", "blur": "onToggle", "submit": "onToggle", "validating": "onToggle", "validated": "onToggle" } },
           { "id": "numberBox", "type": "NumberBox", "properties": { "minimum": 0, "maximum": 10, "value": 2, "step": 1 }, "events": { "valueChanged": "onToggle" } },
           { "id": "spinBox", "type": "SpinBox", "properties": { "minimum": 0, "maximum": 10, "value": 3, "step": 1 }, "events": { "valueChanged": "onToggle" } },
           { "id": "filePicker", "type": "FilePicker", "properties": { "text": "File", "title": "Open", "filter": "All files (*.*)|*.*" }, "events": { "click": "onToggle" } },
@@ -643,6 +656,9 @@ Assert-FileContains $checkControlsGenerated "generated selected binding" "MiniGu
 Assert-FileContains $checkControlsGenerated "generated valueChanged binding" "MiniGui\.Events\.bindValueChanged"
 Assert-FileContains $checkControlsGenerated "generated focus binding" "MiniGui\.Events\.bindFocus"
 Assert-FileContains $checkControlsGenerated "generated blur binding" "MiniGui\.Events\.bindBlur"
+Assert-FileContains $checkControlsGenerated "generated submit binding" "MiniGui\.Events\.bindSubmit"
+Assert-FileContains $checkControlsGenerated "generated validating binding" "MiniGui\.Events\.bindValidating"
+Assert-FileContains $checkControlsGenerated "generated validated binding" "MiniGui\.Events\.bindValidated"
 Assert-FileContains $checkControlsGenerated "generated setLayout mutation" "MiniGui\.Control\.setLayout"
 Assert-Ok (Invoke-Capture $Tool @("build", $checkControlsMson, "--output", $checkControlsBuiltExe, "--compiler", $Compiler, "--library-dir", $Root)) "build check controls MSON"
 

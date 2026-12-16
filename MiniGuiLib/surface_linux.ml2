@@ -1,0 +1,312 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.surface_linux;
+import std.bytes as bin;
+import std.fs as files;
+import std.path as paths;
+import std.process as process;
+import "surface_types.ml2" as types;
+import "clipboard_text.ml2" as clipboard;
+
+extern ptr mgs_open(cstr title, i32 width, i32 height, i32 transient, i32 percent,
+    i32 x, i32 y, i32 placed, i32 maximized) from "$ORIGIN/libminigui_gtk.so";
+extern void mgs_close(ptr window) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_poll(ptr window, bytes packet) from "$ORIGIN/libminigui_gtk.so";
+extern void mgs_dimensions(ptr window, bytes packet) from "$ORIGIN/libminigui_gtk.so";
+extern void mgs_placement(ptr window, bytes packet) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_pointer(ptr window, cstr shape) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_shape(ptr window, i32 shape, i32 x, i32 y, i32 width, i32 height,
+    i32 radius, u32 color) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_polygon(ptr window, bytes points, i32 count, u32 color) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_clip(ptr window, i32 x, i32 y, i32 width, i32 height, i32 restore) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_text(ptr window, i32 x, i32 y, cstr text, u32 color, i32 size,
+    i32 bold, i32 show) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_bitmap(ptr window, i32 x, i32 y, i32 width, i32 height, cstr path) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_alpha_bitmap(ptr window, i32 x, i32 y, i32 width, i32 height, cstr key,
+    bytes bmp, i32 sourceWidth, i32 sourceHeight) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_present(ptr window) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_set_clipboard(ptr window, cstr text) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_get_clipboard(ptr window) from "$ORIGIN/libminigui_gtk.so";
+extern void mgs_copy_result(ptr window, bytes output, i32 length) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_pick_file(ptr window, i32 save, cstr initialPath) from "$ORIGIN/libminigui_gtk.so";
+extern void mgs_set_title(ptr window, cstr title) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_show_error(cstr title, cstr message) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_open_external(ptr window, cstr uri) from "$ORIGIN/libminigui_gtk.so";
+
+struct Window
+{
+    dynamic handle;
+    int width;
+    int height;
+    int dpi;
+    bool closed;
+    dynamic packet;
+}
+
+bool windowOpen = false;
+
+int flag(bool enabled)
+{
+    if (enabled) { return 1; }
+    return 0;
+}
+
+int signed32(dynamic source, int offset)
+{
+    int value = bin.readU32LE(source, offset);
+    if (value >= 0x80000000) { return value - 0x100000000; }
+    return value;
+}
+
+bool validPlacement(dynamic placement)
+{
+    if (typeof(placement) != "array" || len(placement) != 5 || typeof(placement[4]) != "bool") { return false; }
+    for (int i = 0; i < 4; i++)
+    {
+        if (typeof(placement[i]) != "int" || placement[i] < -131072 || placement[i] > 131072) { return false; }
+    }
+    int width = placement[2] - placement[0];
+    int height = placement[3] - placement[1];
+    return width > 0 && width <= 16384 && height > 0 && height <= 16384;
+}
+
+dynamic open(string title, int width, int height, bool transient = false, int percent = 0, dynamic placement = null)
+{
+    global windowOpen;
+    if (windowOpen) { return error(7108, "Desktop backend already has an open window"); }
+    if (width < 100 || height < 100 || width > 16384 || height > 16384)
+    { return error(7100, "Window dimensions must be between 100 and 16384 pixels"); }
+    int placed = 0;
+    int maximized = 0;
+    int x = 0;
+    int y = 0;
+    if (validPlacement(placement))
+    {
+        x = placement[0];
+        y = placement[1];
+        width = placement[2] - x;
+        height = placement[3] - y;
+        placed = 1;
+        if (placement[4]) { maximized = 1; }
+    }
+    dynamic handle = mgs_open(title, width, height, flag(transient), percent, x, y, placed, maximized);
+    if (handle == 0) { return error(7104, "Could not open the GTK presentation window"); }
+    dynamic packet = bytes(40, 0);
+    mgs_dimensions(handle, packet);
+    windowOpen = true;
+    return Window(handle, bin.readU32LE(packet, 0), bin.readU32LE(packet, 4), bin.readU32LE(packet, 8), false, packet);
+}
+
+dynamic windowPlacement(dynamic window)
+{
+    if (window.closed) { return null; }
+    dynamic packet = window.packet;
+    mgs_placement(window.handle, packet);
+    dynamic placement = [signed32(packet, 0), signed32(packet, 4), signed32(packet, 8), signed32(packet, 12),
+        bin.readU32LE(packet, 16) != 0];
+    if (!validPlacement(placement)) { return null; }
+    return placement;
+}
+
+dynamic close(dynamic window)
+{
+    global windowOpen;
+    if (window.closed) { return true; }
+    window.closed = true;
+    mgs_close(window.handle);
+    window.handle = 0;
+    windowOpen = false;
+    return true;
+}
+
+bool setPointer(dynamic window, string shape)
+{
+    return !window.closed && mgs_pointer(window.handle, shape) != 0;
+}
+
+dynamic poll(dynamic window)
+{
+    if (window.closed) { return types.event("close"); }
+    dynamic packet = window.packet;
+    int kind = mgs_poll(window.handle, packet);
+    window.width = bin.readU32LE(packet, 20);
+    window.height = bin.readU32LE(packet, 24);
+    window.dpi = bin.readU32LE(packet, 28);
+    if (kind == 0) { return types.event("none"); }
+    if (kind == 1) { return types.event("close"); }
+    if (kind == 2) { return types.event("redraw"); }
+    if (kind == 3) { return types.event("resize", "", 0, 0, 0, window.width, window.height); }
+    if (kind == 4) { return types.event("dpiChanged", "", window.dpi, 0, 0, window.width, window.height); }
+    if (kind == 5) { return types.event("captureLost"); }
+    if (kind == 11) { return types.event("trayRestore"); }
+    if (kind == 12) { return types.event("trayExit"); }
+    string label = "mouse";
+    if (kind == 7) { label = "mouseup"; }
+    if (kind == 8) { label = "move"; }
+    if (kind == 9) { label = "wheel"; }
+    string input = "";
+    if (kind == 10)
+    {
+        label = "key";
+        int size = 0;
+        while (size < 8 && packet[32 + size] != 0) { size += 1; }
+        if (size > 0) { input = decode(slice(packet, 32, size)); }
+    }
+    int modifiers = bin.readU32LE(packet, 12);
+    return types.event(label, input, signed32(packet, 0), signed32(packet, 4), signed32(packet, 8), 0, 0,
+        (modifiers & 1) != 0, (modifiers & 2) != 0, (modifiers & 4) != 0, bin.readU32LE(packet, 16));
+}
+
+dynamic getClipboardText(dynamic window)
+{
+    if (window.closed) { return error(7116, "Cannot read clipboard text for a closed window"); }
+    int length = mgs_get_clipboard(window.handle);
+    if (length < 0) { return error(7118, "Clipboard text exceeds the buffer limit"); }
+    dynamic result = bytes(length, 0);
+    mgs_copy_result(window.handle, result, length);
+    return clipboard.decodeUtf16(clipboard.encodeUtf8(result));
+}
+
+dynamic setClipboardText(dynamic window, string text)
+{
+    if (window.closed) { return error(7116, "Cannot write clipboard text for a closed window"); }
+    string normalized = clipboard.decodeUtf16(clipboard.encode(text));
+    return mgs_set_clipboard(window.handle, normalized) != 0;
+}
+
+dynamic clear(dynamic window, int color) { return !window.closed && mgs_shape(window.handle, 0, 0, 0, 0, 0, 0, color) != 0; }
+dynamic rect(dynamic window, int x, int y, int width, int height, int color)
+{ return !window.closed && mgs_shape(window.handle, 1, x, y, width, height, 0, color) != 0; }
+dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
+{ return !window.closed && mgs_shape(window.handle, 2, x1, y1, x2, y2, 0, color) != 0; }
+dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)
+{ return !window.closed && mgs_shape(window.handle, 3, x, y, width, height, radius, color) != 0; }
+dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
+{ return !window.closed && mgs_shape(window.handle, 4, x, y, width, height, 0, color) != 0; }
+
+dynamic polygon(dynamic window, dynamic points, int color)
+{
+    if (window.closed || typeof(points) != "array" || len(points) < 3 || len(points) > 4096) { return false; }
+    dynamic packet = bytes(len(points) * 8, 0);
+    for (int i = 0; i < len(points); i++)
+    {
+        if (typeof(points[i]) != "array" || len(points[i]) != 2) { return error(7111, "Polygon points must be [x,y] pairs"); }
+        bin.writeU32LE(packet, i * 8, points[i][0] & 0xFFFFFFFF);
+        bin.writeU32LE(packet, i * 8 + 4, points[i][1] & 0xFFFFFFFF);
+    }
+    return mgs_polygon(window.handle, packet, len(points), color) != 0;
+}
+
+dynamic clip(dynamic window, int x, int y, int width, int height)
+{ return !window.closed && mgs_clip(window.handle, x, y, width, height, 0) != 0; }
+dynamic resetClip(dynamic window) { return !window.closed && mgs_clip(window.handle, 0, 0, 0, 0, 1) != 0; }
+
+dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false)
+{
+    if (window.closed) { return false; }
+    mgs_text(window.handle, x, y, label, color, size, flag(bold), 1);
+    return true;
+}
+
+int measureText(dynamic window, string label, int size, bool bold)
+{
+    if (window.closed) { return 0; }
+    return mgs_text(window.handle, 0, 0, label, 0, size, flag(bold), 0);
+}
+
+string resolveAsset(string path)
+{
+    if (files.isFile(path)) { return path; }
+    dynamic executable = try(process.executablePath());
+    if (typeof(executable) != "string") { return path; }
+    string directory = paths.directoryName(executable);
+    for (int i = 0; i < 4; i++)
+    {
+        string candidate = paths.join(directory, path);
+        if (files.isFile(candidate)) { return candidate; }
+        directory = paths.directoryName(directory);
+    }
+    return path;
+}
+
+dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
+{
+    if (window.closed || width <= 0 || height <= 0) { return false; }
+    if (mgs_bitmap(window.handle, x, y, width, height, resolveAsset(path)) == 0)
+    { return error(7112, "Could not load bitmap: " + path); }
+    return true;
+}
+
+dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string key, dynamic bmp)
+{
+    if (window.closed || width <= 0 || height <= 0) { return false; }
+    if (typeof(bmp) != "bytes" || len(bmp) < 54 || bin.readU16LE(bmp, 0) != 0x4D42 ||
+        bin.readU32LE(bmp, 10) != 54 || bin.readU32LE(bmp, 14) != 40 ||
+        bin.readU16LE(bmp, 26) != 1 || bin.readU16LE(bmp, 28) != 32 || bin.readU32LE(bmp, 30) != 0)
+    { return error(7112, "Expected a premultiplied 32-bit bitmap"); }
+    int sourceWidth = signed32(bmp, 18);
+    int sourceHeight = signed32(bmp, 22);
+    if (sourceWidth < 1 || sourceHeight < 1 || sourceWidth > 1024 || sourceHeight > 1024 ||
+        len(bmp) != 54 + sourceWidth * sourceHeight * 4)
+    { return error(7112, "Invalid alpha bitmap dimensions"); }
+    if (mgs_alpha_bitmap(window.handle, x, y, width, height, key, bmp, sourceWidth, sourceHeight) == 0)
+    { return error(7112, "Could not create an alpha bitmap"); }
+    return true;
+}
+
+dynamic present(dynamic window) { return !window.closed && mgs_present(window.handle) != 0; }
+
+dynamic pickFile(dynamic window, bool save, string initialPath)
+{
+    if (window.closed) { return error(7113, "Cannot open a file dialog for a closed window"); }
+    int length = mgs_pick_file(window.handle, flag(save), initialPath);
+    if (length < 0) { return error(7161, "GTK could not return the selected filename"); }
+    dynamic output = bytes(length, 0);
+    mgs_copy_result(window.handle, output, length);
+    return decode(output);
+}
+
+dynamic setTitle(dynamic window, string title)
+{
+    if (window.closed) { return false; }
+    mgs_set_title(window.handle, title);
+    return true;
+}
+
+dynamic showError(string title, string message)
+{
+    if (mgs_show_error(title, message) == 0) { print(title + ": " + message); }
+    return true;
+}
+
+dynamic openExternal(dynamic window, string uri)
+{
+    if (window.closed) { return false; }
+    if (mgs_open_external(window.handle, uri) == 0) { return error(7114, "GTK could not open the requested resource"); }
+    return true;
+}
+
+extern i32 mgs_enable_tray(ptr window, cstr title, cstr restoreLabel, cstr exitLabel) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_tray_background(ptr window) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_set_tray_background(ptr window, i32 hidden) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_tray_balloon(ptr window, cstr title, cstr body, cstr severity, i32 duration) from "$ORIGIN/libminigui_gtk.so";
+
+dynamic enableTray(dynamic window, string title, string restoreLabel, string exitLabel)
+{
+    if (window.closed) { return error(7140, "Cannot attach a notification icon to a closed window"); }
+    return mgs_enable_tray(window.handle, title, restoreLabel, exitLabel) != 0;
+}
+
+bool trayBackground(dynamic window)
+{
+    return !window.closed && mgs_tray_background(window.handle) != 0;
+}
+
+dynamic setTrayBackground(dynamic window, bool hidden)
+{
+    return !window.closed && mgs_set_tray_background(window.handle, flag(hidden)) != 0;
+}
+
+dynamic trayBalloon(dynamic window, string title, string body, string severity, int duration)
+{
+    return !window.closed && mgs_tray_balloon(window.handle, title, body, severity, duration) != 0;
+}

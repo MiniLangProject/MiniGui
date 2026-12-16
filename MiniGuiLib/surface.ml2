@@ -3,8 +3,11 @@
 package MiniGuiLib.surface;
 import "recording.ml2" as recording;
 import "dispatcher.ml2" as dispatcher;
+#const SURFACE_NATIVE = TARGET_OS == "windows" || (TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY))
 #if TARGET_OS == "windows"
 import "surface_windows.ml2" as backend;
+#elif SURFACE_NATIVE
+import "surface_linux.ml2" as backend;
 #endif
 
 bool recordingActive = false;
@@ -26,36 +29,36 @@ dynamic finishRecording(dynamic window, string path)
 }
 dynamic open(string title, int width, int height)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.open(title, width, height);
 #else
-    return error(7101, "This MiniGui desktop port currently targets Windows. Use --render for an offscreen frame on a build host.");
+    return error(7101, "Native presentation windows are unavailable in this build. Use --render for an offscreen frame.");
 #endif
 }
 
 dynamic openTransient(string title, int width, int height)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.open(title, width, height, true);
 #else
-    return error(7101, "Transient presentation windows require the Windows MiniGui backend");
+    return error(7101, "Transient presentation windows are unavailable in this build");
 #endif
 }
 
 dynamic openPlaced(string title, dynamic placement = null, int workAreaPercent = 75)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     if (workAreaPercent < 1 || workAreaPercent > 100)
     { return error(7100,"Window work area percentage must be between 1 and 100"); }
     return backend.open(title,800,600,false,workAreaPercent,placement);
 #else
-    return error(7101,"Window placement requires the Windows MiniGui backend");
+    return error(7101,"Window placement is unavailable in this build");
 #endif
 }
 
 dynamic windowPlacement(dynamic window)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     if (!recordingActive) { return backend.windowPlacement(window); }
 #endif
     return null;
@@ -64,7 +67,7 @@ dynamic windowPlacement(dynamic window)
 dynamic close(dynamic window)
 {
     if (recordingActive) { return true; }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.close(window);
 #else
     return true;
@@ -73,7 +76,7 @@ dynamic close(dynamic window)
 
 bool setPointer(dynamic window, string shape)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     if (!recordingActive) { return backend.setPointer(window, shape); }
 #endif
     return false;
@@ -81,16 +84,16 @@ bool setPointer(dynamic window, string shape)
 
 dynamic poll(dynamic window)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.poll(window);
 #else
-    return error(7101, "Native desktop events require the Windows MiniGui backend");
+    return error(7101, "Native desktop events are unavailable in this build");
 #endif
 }
 
 dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLabel)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     if (!recordingActive) { return backend.enableTray(window,title,restoreLabel,exitLabel); }
 #endif
     return false;
@@ -98,7 +101,7 @@ dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLa
 
 bool trayBackground(dynamic window)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     if (!recordingActive) { return backend.trayBackground(window); }
 #endif
     return false;
@@ -106,7 +109,7 @@ bool trayBackground(dynamic window)
 
 dynamic setTrayBackground(dynamic window,bool hidden)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     if (!recordingActive) { return backend.setTrayBackground(window,hidden); }
 #endif
     return false;
@@ -114,7 +117,7 @@ dynamic setTrayBackground(dynamic window,bool hidden)
 
 dynamic trayBalloon(dynamic window,string title,string body,string severity,int duration)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     if (!recordingActive) { return backend.trayBalloon(window,title,body,severity,duration); }
 #endif
     return false;
@@ -130,27 +133,27 @@ dynamic pollWithDispatcher(dynamic window, dynamic queue, int budget = 32)
 dynamic getClipboardText(dynamic window)
 {
     if (recordingActive) { return recording.getClipboardText(window); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.getClipboardText(window);
 #else
-    return error(7101, "Native clipboard access requires the Windows MiniGui backend");
+    return error(7101, "Native clipboard access is unavailable in this build");
 #endif
 }
 
 dynamic setClipboardText(dynamic window, string text)
 {
     if (recordingActive) { return recording.setClipboardText(window, text); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.setClipboardText(window, text);
 #else
-    return error(7101, "Native clipboard access requires the Windows MiniGui backend");
+    return error(7101, "Native clipboard access is unavailable in this build");
 #endif
 }
 
 dynamic clear(dynamic window, int color)
 {
     if (recordingActive) { return recording.clear(window, color); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.clear(window, color);
 #else
     return false;
@@ -160,7 +163,7 @@ dynamic clear(dynamic window, int color)
 dynamic rect(dynamic window, int x, int y, int width, int height, int color)
 {
     if (recordingActive) { return recording.rect(window, x, y, width, height, color); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.rect(window, x, y, width, height, color);
 #else
     return false;
@@ -170,7 +173,7 @@ dynamic rect(dynamic window, int x, int y, int width, int height, int color)
 dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
 {
     if (recordingActive) { return recording.line(window, x1, y1, x2, y2, color); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.line(window, x1, y1, x2, y2, color);
 #else
     return false;
@@ -180,7 +183,7 @@ dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
 dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false)
 {
     if (recordingActive) { return recording.textFont(window, x, y, label, color, size, bold); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.textFont(window, x, y, label, color, size, bold);
 #else
     return false;
@@ -190,7 +193,7 @@ dynamic textFont(dynamic window, int x, int y, string label, int color, int size
 // Dimensions on the native surface are physical pixels. Recording uses 96 DPI.
 int dpi(dynamic window)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     if (!recordingActive) { return window.dpi; }
 #endif
     return 96;
@@ -198,7 +201,7 @@ int dpi(dynamic window)
 
 int measureText(dynamic window, string label, int size, bool bold = false)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     if (!recordingActive) { return backend.measureText(window, label, size, bold); }
 #endif
     // SVG recordings do not have a native font engine.
@@ -208,7 +211,7 @@ int measureText(dynamic window, string label, int size, bool bold = false)
 dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)
 {
     if (recordingActive) { return recording.roundRect(window, x, y, width, height, radius, color); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.roundRect(window, x, y, width, height, radius, color);
 #else
     return false;
@@ -218,7 +221,7 @@ dynamic roundRect(dynamic window, int x, int y, int width, int height, int radiu
 dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
 {
     if (recordingActive) { return recording.ellipse(window, x, y, width, height, color); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.ellipse(window, x, y, width, height, color);
 #else
     return false;
@@ -228,7 +231,7 @@ dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
 dynamic polygon(dynamic window, dynamic points, int color)
 {
     if (recordingActive) { return recording.polygon(window, points, color); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.polygon(window, points, color);
 #else
     return false;
@@ -238,7 +241,7 @@ dynamic polygon(dynamic window, dynamic points, int color)
 dynamic clip(dynamic window, int x, int y, int width, int height)
 {
     if (recordingActive) { return recording.clip(window, x, y, width, height); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.clip(window, x, y, width, height);
 #else
     return false;
@@ -248,7 +251,7 @@ dynamic clip(dynamic window, int x, int y, int width, int height)
 dynamic resetClip(dynamic window)
 {
     if (recordingActive) { return recording.resetClip(window); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.resetClip(window);
 #else
     return false;
@@ -258,7 +261,7 @@ dynamic resetClip(dynamic window)
 dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
 {
     if (recordingActive) { return recording.bitmap(window, x, y, width, height, path); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.bitmap(window, x, y, width, height, path);
 #else
     return false;
@@ -268,7 +271,7 @@ dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
 dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string key, dynamic bmp, dynamic original)
 {
     if (recordingActive) { return recording.originalBitmap(window, x, y, width, height, original); }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.alphaBitmap(window, x, y, width, height, key, bmp);
 #else
     return false;
@@ -278,7 +281,7 @@ dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string 
 dynamic present(dynamic window)
 {
     if (recordingActive) { return true; }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.present(window);
 #else
     return false;
@@ -287,16 +290,16 @@ dynamic present(dynamic window)
 
 dynamic pickFile(dynamic window, bool saveMode, string initialPath)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.pickFile(window, saveMode, initialPath);
 #else
-    return error(7161, "Native file dialogs are available in the Windows desktop build");
+    return error(7161, "Native file dialogs are unavailable in this build");
 #endif
 }
 
 dynamic showError(string title, string message)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.showError(title, message);
 #else
     print(title + ": " + message);
@@ -319,7 +322,7 @@ dynamic text(dynamic window, int x, int y, string label, int color) { return tex
 dynamic setTitle(dynamic window, string title)
 {
     if (recordingActive) { return true; }
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.setTitle(window, title);
 #else
     return true;
@@ -327,7 +330,7 @@ dynamic setTitle(dynamic window, string title)
 }
 dynamic openExternal(dynamic window, string url)
 {
-#if TARGET_OS == "windows"
+#if SURFACE_NATIVE
     return backend.openExternal(window, url);
 #else
     return error(7162, "External links require a desktop session");

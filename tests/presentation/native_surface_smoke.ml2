@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.surface as surface;
+import MiniGuiLib.surface_types as characters;
+import std.bytes as bin;
+
+dynamic expect(bool condition, string message)
+{
+    if (!condition) { return error(7906, "Native surface regression: " + message); }
+    return true;
+}
+
+dynamic drawFrame(dynamic window)
+{
+    expect(surface.clear(window, 0xDCE8F0), "clear");
+    expect(!surface.resetClip(window), "clip stack starts empty");
+    expect(surface.clip(window, 10, 10, 300, 180), "outer clip");
+    expect(surface.rect(window, 0, 0, 320, 100, 0xD6E4FF), "rectangle");
+    expect(surface.clip(window, 30, 30, 200, 150), "inner clip");
+    expect(surface.roundRect(window, 20, 20, 90, 60, 10, 0x004C90), "rounded rectangle");
+    expect(surface.ellipse(window, 100, 50, 80, 60, 0x188850), "ellipse");
+    expect(surface.polygon(window, [[160, 30], [220, 48], [180, 90]], 0xFFBB55), "polygon");
+    expect(surface.resetClip(window), "restore outer clip");
+    expect(surface.line(window, 20, 140, 280, 150, 0x004C90), "line");
+    expect(surface.resetClip(window), "restore full drawing area");
+    expect(!surface.resetClip(window), "clip stack underflow");
+    expect(surface.textFont(window, 20, 10, "MiniGui Grüße", 0x002244, 18, true), "draw Unicode text");
+    expect(surface.measureText(window, "MiniGui Grüße", 18, true) > 0, "measure Unicode text");
+
+    dynamic bmp = bytes(62, 0);
+    bin.writeU16LE(bmp, 0, 0x4D42);
+    bin.writeU32LE(bmp, 2, 62);
+    bin.writeU32LE(bmp, 10, 54);
+    bin.writeU32LE(bmp, 14, 40);
+    bin.writeU32LE(bmp, 18, 2);
+    bin.writeU32LE(bmp, 22, 1);
+    bin.writeU16LE(bmp, 26, 1);
+    bin.writeU16LE(bmp, 28, 32);
+    bin.writeU32LE(bmp, 34, 8);
+    bin.writeU32LE(bmp, 58, 0x80800000);
+    expect(surface.alphaBitmap(window, 70, 165, 80, 30, "smoke-bitmap", bmp, null), "blend premultiplied bitmap");
+    expect(typeof(try(surface.alphaBitmap(window, 70, 165, 80, 30, "invalid", bytes(64, 0), null))) == "error",
+        "reject invalid bitmap");
+    expect(surface.present(window), "present frame");
+    return true;
+}
+
+#if TARGET_OS == "linux"
+dynamic checkClipboard(dynamic window)
+{
+    string sample = "Grüße 😀\r\nfrom MiniGui";
+    string normalized = "Grüße 😀\nfrom MiniGui";
+    expect(surface.setClipboardText(window, sample), "write native Unicode clipboard text");
+    expect(surface.getClipboardText(window) == normalized, "read native Unicode clipboard text");
+    expect(typeof(try(surface.setClipboardText(window, "bad" + characters.codepointText(0)))) == "error",
+        "reject embedded NUL in clipboard write");
+    expect(surface.getClipboardText(window) == normalized, "invalid clipboard write preserves previous text");
+    expect(surface.setClipboardText(window, "") && surface.getClipboardText(window) == "", "clear native clipboard text");
+    return true;
+}
+#endif
+
+int main(dynamic args)
+{
+    expect(typeof(try(surface.open("Invalid surface", 99, 220))) == "error", "reject undersized window");
+    dynamic window = surface.open("MiniGui native surface", 360, 220);
+    defer surface.close(window);
+    bool redraw = false;
+    for (int i = 0; i < 32; i++)
+    {
+        dynamic event = surface.poll(window);
+        expect(event.kind != "close", "window stays open during startup");
+        if (event.kind == "redraw") { redraw = true; break; }
+        if (event.kind == "none") { break; }
+    }
+    expect(redraw, "startup requests a redraw");
+    expect(window.width == 360 && window.height == 220, "initial client dimensions");
+    expect(surface.dpi(window) > 0, "native DPI");
+    expect(typeof(try(surface.open("Concurrent surface", 360, 220))) == "error", "reject second active surface");
+    expect(surface.setTitle(window, "MiniGui native surface Grüße"), "update window title");
+    foreach (shape in ["text", "cross", "hand", "resizeNWSE", "arrow"])
+    {
+        expect(surface.setPointer(window, shape), "set pointer shape " + shape);
+    }
+    drawFrame(window);
+#if TARGET_OS == "linux"
+    // The test runner supplies this flag inside its isolated Xvfb session.
+    if (len(args) == 1 && args[0] == "--clipboard") { checkClipboard(window); }
+#endif
+    expect(surface.close(window), "close surface");
+    dynamic closed = surface.poll(window);
+    expect(window.closed && closed.kind == "close", "closed window event");
+    expect(!surface.present(window) && !surface.setPointer(window, "arrow"), "closed surface rejects operations");
+
+    dynamic reopened = surface.open("MiniGui reopened surface", 300, 180);
+    defer surface.close(reopened);
+    expect(reopened.width == 300 && reopened.height == 180, "reopened client dimensions");
+    expect(!surface.resetClip(reopened), "reopened clip stack starts empty");
+    expect(surface.clear(reopened, 0x112233) && surface.present(reopened), "present after reopening");
+    print("MiniGui native surface passed");
+    return 0;
+}

@@ -107,6 +107,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $PackageDir "tools") | Out-
 Copy-Path $ToolExe (Join-Path $PackageDir "tools\minigui.exe")
 Copy-Path $ToolSource (Join-Path $PackageDir "tools\minigui.ml")
 Copy-Path (Join-Path $Root "tools/generate_minidoc.ps1") (Join-Path $PackageDir "tools/generate_minidoc.ps1")
+Copy-Path (Join-Path $Root "tests/minigui/gui_parity.py") (Join-Path $PackageDir "tests/minigui/gui_parity.py")
 if ($IncludeLinux) {
   $LinuxTool = Join-Path $PackageDir "tools/minigui"
   if ($Compiler -like "*.py") {

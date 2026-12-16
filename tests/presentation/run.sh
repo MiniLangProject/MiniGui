@@ -18,3 +18,10 @@ for presentation_suite in input_unicode layout_commands recording_contract clipb
         "$presentation_output"
     fi
 done
+if [[ "${TEST_NATIVE_SURFACE:-0}" == 1 ]]; then
+    native_output="$PWD/tests/tmp/presentation/native-surface"
+    bash native/linux/build.sh "$native_output"
+    "$presentation_compiler" tests/presentation/native_surface_smoke.ml2 "$native_output/smoke" \
+        --target linux-x64 -I "$presentation_std" -I . >"$native_output/smoke.build.log" 2>&1
+    GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$native_output/smoke" --clipboard
+fi

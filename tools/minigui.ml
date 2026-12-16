@@ -2448,6 +2448,10 @@ function addGeneratedNode(lines, fields, result, path, node, parentVar, parentTy
     fontWeight = stringProp(result, path, node, "fontWeight", "")
     if fontFamily != "" or fontSize >= 0 or fontWeight != "" then lines.add("MiniGui.Control.setFont(" + var + ", " + mlString(fontFamily) + ", " + fontSize + ", " + mlString(fontWeight) + ")") end if
     if boolProp(result, path, node, "readOnly", false) then lines.add("MiniGui.Control.setReadOnly(" + var + ", true)") end if
+    if contains(["TextBox", "SearchBox", "PasswordBox", "NumberBox", "SpinBox"], typ) and hasProp(nodeProps, "placeholder") then
+      placeholder = stringProp(result, path, node, "placeholder", "")
+      lines.add("MiniGui.Control.setPlaceholder(" + var + ", " + mlString(placeholder) + ")")
+    end if
     maxLength = intProp(result, path, node, "maxLength", -1)
     if maxLength >= 0 then lines.add("MiniGui.Control.setMaxLength(" + var + ", " + maxLength + ")") end if
     if typ == "ListView" or typ == "Table" or typ == "DataGrid" then
@@ -2658,7 +2662,10 @@ function generateEventBindings(body, events)
       else if ev.eventName == "scrollChanged" then body.add("MiniGui.Events.bindScrollChanged(app, " + cid + ", " + wrapper + ", ui)")
       else if ev.eventName == "valueChanged" then body.add("MiniGui.Events.bindValueChanged(app, " + cid + ", " + wrapper + ", ui)")
       else if ev.eventName == "changed" then body.add("MiniGui.Events.bindChanged(app, " + cid + ", " + wrapper + ", ui)")
-      else if ev.eventName == "change" or ev.eventName == "submit" or ev.eventName == "validating" or ev.eventName == "validated" then body.add("MiniGui.Events.bindChange(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "change" then body.add("MiniGui.Events.bindChange(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "submit" then body.add("MiniGui.Events.bindSubmit(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "validating" then body.add("MiniGui.Events.bindValidating(app, " + cid + ", " + wrapper + ", ui)")
+      else if ev.eventName == "validated" then body.add("MiniGui.Events.bindValidated(app, " + cid + ", " + wrapper + ", ui)")
       else body.add("MiniGui.Events.bindTextChanged(app, " + cid + ", " + wrapper + ", ui)")
       end if
     end for

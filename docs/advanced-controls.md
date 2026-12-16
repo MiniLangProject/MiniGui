@@ -69,7 +69,10 @@ normal behavior; only load content appropriate for the application.
 
 `TrayIcon` is a non-layout desktop entry. Set its `items` to context-menu labels.
 A click handler receives the selected zero-based menu index in `event.newValue`.
-Windows also supports a primary click without menu selection.
+It receives `-1` for direct activation. Linux direct activation requires a
+desktop that forwards StatusNotifier activation with Ayatana 0.6.1 or later.
+An X11 tray with XEmbed also supports direct activation when the runtime
+Ayatana class layout matches the build headers.
 
 ```json
 {
@@ -81,8 +84,8 @@ Windows also supports a primary click without menu selection.
 ```
 
 `TrayIcon.setIcon` accepts an ICO file on Windows and an icon name/path on Linux.
-The default uses a generic application icon. Linux visibility depends on desktop
-AppIndicator support. Closing/disposal removes the application's tray resources.
+Pass an empty string to restore the generic application icon. Linux visibility
+depends on desktop tray support. Closing/disposal removes the tray resources.
 
 ## DrawingCanvas and Chart
 

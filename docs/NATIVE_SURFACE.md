@@ -1,11 +1,10 @@
-# Native Windows presentation surface
+# Native presentation surface
 
 This MiniGui extension provides a custom drawing surface for applications that
 need a richer, consistent desktop presentation than the basic system controls.
-The host uses the real `Application`, `Window` and `Dialog` implementations from
-`MiniGuiLib/minigui.ml`; the drawing surface adds buffered GDI primitives and
-normalizes native input for application controllers. It is not a WPF runtime or
-a XAML implementation.
+Windows hosts the surface in a MiniGui window and draws with GDI. Linux uses a
+GTK window with a Cairo backbuffer and Pango text rendering. Both normalize
+native input for the same MiniLang application controllers.
 
 ## Build profile
 
@@ -30,8 +29,9 @@ cancellation from native errors, and accepts Unicode paths up to the supplied
 
 ## Surface interface
 
-Import `MiniGuiLib/surface.ml2` for the public cross-target recording dispatcher,
-or `surface_windows.ml2` for the native Windows backend directly.
+Import `MiniGuiLib/surface.ml2` for native Windows, native Linux and SVG recording.
+Ship the Linux application with `libminigui_gtk.so`. Use
+`-DMINIGUI_SYSTEM_ONLY=1` on Linux for headless SVG recording without that library.
 
 | Operation | Purpose |
 | --- | --- |
@@ -39,11 +39,11 @@ or `surface_windows.ml2` for the native Windows backend directly.
 | `openPlaced(title, placement, workAreaPercent)` | Restore a saved placement or open a normal window centered in the work area on the pointer's monitor. The percentage defaults to 75 and applies to both outer dimensions. |
 | `windowPlacement(window)` | Return the position and size of the normal window and whether it is maximized. Return null for recording or unavailable native placement. |
 | `openTransient(title, width, height)` | Open a centered, borderless window with no taskbar button. Close it before opening the main surface on the same thread. |
-| `close(window)` | Dispose the window and owned GDI bitmaps/fonts/contexts. |
+| `close(window)` | Dispose the window and its drawing resources. |
 | `poll(window)` | Return one normalized event without blocking. |
 | `setPointer(window,shape)` | Select a system cursor for the native client surface. Supported shapes are `arrow`, `text`, `hand`, `cross`, `wait`, `resizeNWSE`, `resizeWE`, `resizeNS` and `pan`. Returns false for a recording target. |
 | `clear`, `rect`, `line` | Basic drawing primitives. |
-| `textFont(window,x,y,text,color,size,bold)` | UTF-16 GDI text using cached Segoe UI fonts; size is pixels. |
+| `textFont(window,x,y,text,color,size,bold)` | Draw text at a pixel size. Windows uses Segoe UI. Linux uses Pango with the installed Segoe UI or fallback sans-serif family. |
 | `roundRect`, `ellipse`, `polygon` | Filled shapes; polygon points are `[[x,y], ...]`. |
 | `clip(window,x,y,width,height)` | Push and intersect a clipping rectangle. |
 | `resetClip(window)` | Pop exactly one clipping state. |
@@ -51,15 +51,15 @@ or `surface_windows.ml2` for the native Windows backend directly.
 | `alphaBitmap(window,x,y,width,height,key,bmp,original)` | Draw a bottom-up, 32-bit BI_RGB BMP with premultiplied BGRA pixels. The cache key identifies its content for the window lifetime. SVG recording embeds the original PNG or JPEG bytes. |
 | `present(window)` | Copy the backbuffer to the native window. |
 | `pickFile(window,saveMode,initialPath)` | Owned native workspace open/save dialog. |
-| `enableTray(window,title,restoreLabel,exitLabel)` | Adds a Windows notification-area icon and emits `trayRestore` or `trayExit` events. |
+| `enableTray(window,title,restoreLabel,exitLabel)` | Adds a notification-area icon and emits `trayRestore` or `trayExit` events. |
 | `trayBackground(window)`, `setTrayBackground(window,hidden)` | Query minimized or hidden state, and hide or restore the window. |
-| `trayBalloon(window,title,body,severity,duration)` | Submit a Windows notification and clear it after the requested millisecond interval. Windows controls display policy. |
+| `trayBalloon(window,title,body,severity,duration)` | Submit a notification with the requested duration in milliseconds. Display and timing depend on the desktop notification service. |
 | `getClipboardText(window)` | Read Unicode OS clipboard text as UTF-8 with LF newlines; return an empty string when no text is available. |
 | `setClipboardText(window,text)` | Publish Unicode text; return true on success or an explicit error. |
 | `setTitle(window,title)` | Update the native top-level title. |
-| `openExternal(window,url)` | Invoke the Windows shell for a user-selected link/resource. |
+| `openExternal(window,url)` | Open a user-selected link or file with the desktop's default handler. |
 | `showError(title,message)` | Display a MiniGui native error dialog, including before a window exists. |
-| `traceStartup(message)`, `tracePath()` | Record startup stages to `%TEMP%/MiniGui-startup.log`. |
+| `traceStartup(message)`, Windows backend `tracePath()` | Record Windows startup stages to `%TEMP%/MiniGui-startup.log`. |
 
 The surface installs a WNDPROC that defers close and paint to the controller and
 chains other messages to `Application.windowProc`. Native application state,
@@ -88,6 +88,14 @@ both clicks to the same control when drawing multiple controls on the surface.
 The left and right buttons preserve dragging and release outside the client
 area through capture. The middle button does not capture.
 
+Linux forwards the same pointer event kinds, physical client coordinates,
+button IDs, and wheel direction. GTK uses the desktop's double-click settings
+and implicit drag capture. Window positions on Wayland are controlled by the
+compositor. Linux window decorations, system dialogs, and text rasterization
+follow the desktop settings. Mixing native child controls into the owner-drawn
+surface with `view_host.fromSurface` and the Windows UI Automation provider
+remain Windows implementations.
+
 ## Unicode text clipboard
 
 `getClipboardText(window)` and `setClipboardText(window,text)` are intended for
@@ -113,11 +121,10 @@ text, and 7118 for size limits. If publication fails after Windows has accepted
 `EmptyClipboard`, the previous OS clipboard contents cannot be restored by this
 API. A reported close failure after publication likewise does not undo the copy.
 
-Explicit recording mode provides one isolated clipboard per recording window.
-It uses the same conversion and validation contract, retains the previous value
-after a failed write, and never reads the OS clipboard or embeds clipboard text
-in the SVG. This is a deterministic controller-test facility, not evidence of
-native clipboard execution. The Linux native backend still returns error 7101.
+The Linux backend uses the GTK clipboard selection. It shares the Windows
+UTF-8 validation, LF newline conversion and size limit. Recording has a
+clipboard per recording window and keeps its contents in memory. A failed
+recording write preserves the previous value.
 
 The [clipboard contract suite](../tests/presentation/clipboard_contract.ml2)
 passed 73 checks with the native MiniLang 1.3.22 compiler on Linux. Its Windows
@@ -130,7 +137,7 @@ References: Microsoft [SetClipboardData](https://learn.microsoft.com/en-us/windo
 [GetClipboardData](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getclipboarddata),
 and [standard clipboard formats](https://learn.microsoft.com/en-us/windows/win32/dataxchg/standard-clipboard-formats).
 
-## Startup diagnosis and validation limits
+## Windows startup diagnosis
 
 The log records application entry (when the host calls it), native application
 initialization, top-level creation, backbuffer allocation, show completion and

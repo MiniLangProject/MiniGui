@@ -12,11 +12,15 @@ compile() {
 }
 bash native/linux/build.sh
 cp build/native/linux-x64/libminigui_gtk.so "$out/"
+packages=(gtk+-3.0 gtksourceview-4 ayatana-appindicator3-0.1 gmodule-2.0)
 cc -std=c11 -O1 -g tests/minigui/linux_backend_test.c -o "$out/linux-backend-test" \
-  $(pkg-config --cflags --libs gtk+-3.0 gtksourceview-4 webkit2gtk-4.1 ayatana-appindicator3-0.1)
+  $(pkg-config --cflags "${packages[@]}" webkit2gtk-4.1) \
+  $(pkg-config --libs "${packages[@]}") -lm
 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/linux-backend-test"
 compile tests/minigui/cross_platform_smoke.ml "$out/cross-smoke" --target linux-x64 -I . -I ../MiniLangCompilerPy
 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/cross-smoke"
+compile tests/minigui/resize_smoke.ml "$out/resize-smoke" --target linux-x64 -I . -I ../MiniLangCompilerPy
+GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/resize-smoke"
 compile tools/minigui.ml "$out/minigui" --target linux-x64 -I . -I ../MiniLangCompilerPy
 cp examples/reusable-control/{app.mson,app.ml,counter.mson,counter.ml} "$out/"
 cp tests/minigui/component_factory_smoke.ml "$out/"
