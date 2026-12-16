@@ -271,6 +271,15 @@ dynamic pointerWorkArea()
     return [0,0,GetSystemMetrics(0),GetSystemMetrics(1)];
 }
 
+void disposeApplication(dynamic application)
+{
+    global currentApplication;
+    // Surface polling owns its loop. Leave the thread message queue available for the next surface.
+    gui.Application.setStartupWindow(application, null);
+    gui.Application.dispose(application);
+    currentApplication = null;
+}
+
 dynamic open(string title, int width, int height, bool transient = false, int workAreaPercent = 0, dynamic placement = null)
 {
     global activeWindow, currentApplication, closePending, redrawPending, pendingDpi, captureLost, lastMaximized;
@@ -288,8 +297,7 @@ dynamic open(string title, int width, int height, bool transient = false, int wo
     bin.writeU32LE(area, 12, height);
     if (!transient && !AdjustWindowRectEx(area, 0x00CF0000, false, 0))
     {
-        gui.Application.dispose(application);
-        currentApplication = null;
+        disposeApplication(application);
         return error(7104, "Could not calculate Windows frame size");
     }
     int outerWidth = signed32(area, 8) - signed32(area, 0);
@@ -317,8 +325,7 @@ dynamic open(string title, int width, int height, bool transient = false, int wo
     if (handle == 0)
     {
         int failure = gui.GetLastError();
-        gui.Application.dispose(application);
-        currentApplication = null;
+        disposeApplication(application);
         return error(7104, "MiniGui could not create the desktop window (Win32 " + str(failure) + ")");
     }
     traceStartup("MiniGui: allocating drawing surface");
@@ -327,7 +334,7 @@ dynamic open(string title, int width, int height, bool transient = false, int wo
     dynamic dc = GetDC(handle);
     if (dc == 0)
     {
-        gui.Application.dispose(application);
+        disposeApplication(application);
         return error(7105, "Could not create Windows drawing context");
     }
     dynamic memoryDc = CreateCompatibleDC(dc);
@@ -337,7 +344,7 @@ dynamic open(string title, int width, int height, bool transient = false, int wo
         if (memoryDc != 0) { DeleteDC(memoryDc); }
         if (bitmapHandle != 0) { DeleteObject(bitmapHandle); }
         ReleaseDC(handle, dc);
-        gui.Application.dispose(application);
+        disposeApplication(application);
         return error(7107, "Could not allocate Windows drawing buffer");
     }
     dynamic oldBitmap = SelectObject(memoryDc, bitmapHandle);
@@ -375,7 +382,7 @@ dynamic open(string title, int width, int height, bool transient = false, int wo
 
 dynamic close(dynamic window)
 {
-    global activeWindow, currentApplication, closePending, redrawPending, trayTaskbarMessage, trayTaskbarRestarted;
+    global activeWindow, closePending, redrawPending, trayTaskbarMessage, trayTaskbarRestarted;
     if (window.closed) { return true; }
     nativeTray.close(window.tray);
     window.tray = null;
@@ -405,10 +412,9 @@ dynamic close(dynamic window)
     }
     window.fonts = [];
     window.images = [];
-    gui.Application.dispose(window.application);
+    disposeApplication(window.application);
     window.handle = 0;
     activeWindow = 0;
-    currentApplication = null;
     closePending = false;
     redrawPending = false;
     return true;

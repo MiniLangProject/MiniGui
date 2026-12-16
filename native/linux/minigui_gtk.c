@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// GTK owns widgets. Nodes live until shutdown so queued event IDs never dangle.
+// GTK owns widgets. Nodes and queued events belong to an application lifetime.
 #include "../image_layout.h"
+#include "minigui_host.h"
+#include "minigui_rtf.h"
+#include "minigui_rtf_history.h"
 #include <gmodule.h>
 #include <gtk/gtk.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 #include <gtksourceview/gtksource.h>
 #include <libayatana-appindicator/app-indicator.h>
 #include <math.h>
@@ -50,6 +56,7 @@ static gboolean load_webkit(void) {
 typedef struct {
   GtkFixed parent;
   gboolean scrollable;
+  gboolean physical;
   gboolean focus_order_dirty;
 } MiniGuiFixed;
 typedef struct {
@@ -61,6 +68,7 @@ static void fixed_extent(GtkWidget *widget, gint *minimum, gint *natural,
                          gboolean horizontal) {
   int extent = 1;
   if (((MiniGuiFixed *)widget)->scrollable) {
+    int scale = ((MiniGuiFixed *)widget)->physical ? gtk_widget_get_scale_factor(widget) : 1;
     GList *children = gtk_container_get_children(GTK_CONTAINER(widget));
     for (GList *p = children; p; p = p->next) {
       GtkWidget *child = p->data;
@@ -69,7 +77,7 @@ static void fixed_extent(GtkWidget *widget, gint *minimum, gint *natural,
         int64_t end = horizontal ? (int64_t)bounds->x + bounds->width
                                  : (int64_t)bounds->y + bounds->height;
         // The Windows viewer leaves eight pixels beyond the last child.
-        extent = MAX(extent, MIN(end + 8, G_MAXINT));
+        extent = MAX(extent, MIN(end + MAX(1, 8 / scale), G_MAXINT));
       }
     }
     g_list_free(children);
@@ -129,9 +137,10 @@ static int insert_tab(GtkNotebook *notebook, const char *text, int index) {
   return actual;
 }
 
-typedef struct Node Node;
 typedef struct Canvas Canvas;
+typedef struct DockMove DockMove;
 static void free_canvas(Canvas *canvas);
+static void cancel_dock_move(Node *node);
 struct Node {
   GtkWidget *widget, *host, *mount;
   GtkWidget *empty_radio;
@@ -139,7 +148,7 @@ struct Node {
   cairo_surface_t *image_pixels;
   MiniGuiImageStretch image_stretch;
   int web_status;
-  GtkAllocation bounds;
+  GtkAllocation bounds, physical_bounds;
   GtkListStore *store;
   GtkTreeStore *tree;
   GtkTreeIter *ancestors;
@@ -148,7 +157,11 @@ struct Node {
   AppIndicator *tray;
   char *kind, *cache, *filter;
   Canvas *canvas;
-  Node *parent;
+  Node *parent, *scope;
+  DockMove *dock_move;
+  GQueue surface_events;
+  GtkWidget *context_owner;
+  gulong context_handler, scale_handler;
   int64_t id;
   int64_t scroll_position[2], scroll_step, page_step;
   int scroll_axes;
@@ -159,6 +172,8 @@ struct Node {
   double minimum, maximum;
   double drag_base, drag_value;
   int64_t text_limit, text_units;
+  guint code_edit_depth;
+  gboolean code_text_changed;
   int time_field, time_digit;
   int columns, muted, editable, alive, tab_index, ancestor_count, menu_count;
 };
@@ -168,7 +183,10 @@ typedef struct {
 } Event;
 static GPtrArray *nodes;
 static GQueue queue = G_QUEUE_INIT;
+static gboolean ordinary_active;
+static guint surface_roots;
 static Event *current;
+static Node *current_root;
 static char *dialog_result;
 static GtkCssProvider *reference_style;
 static gboolean light_reference = TRUE;
@@ -326,6 +344,9 @@ static GRegex *minilang_tokens;
 static gboolean is(Node *n, const char *kind) {
   return n && !strcmp(n->kind, kind);
 }
+static int coordinate_scale(Node *n, GtkWidget *widget) {
+  return n->scope ? gtk_widget_get_scale_factor(widget) : 1;
+}
 static gint compare_tabs(gconstpointer a, gconstpointer b) {
   const Node *left = g_object_get_data(G_OBJECT(a), "minigui-node");
   const Node *right = g_object_get_data(G_OBJECT(b), "minigui-node");
@@ -358,8 +379,9 @@ static void push(Node *n, int type, int64_t value, int64_t extra,
                  const char *text) {
   if (!n || n->muted || !n->alive)
     return;
+  GQueue *events = n->scope ? &n->scope->surface_events : &queue;
   // Preserve input transitions while folding repeated native size allocations.
-  Event *tail = g_queue_peek_tail(&queue);
+  Event *tail = g_queue_peek_tail(events);
   if (tail && tail->id == n->id && tail->type == type &&
       type == 6) {
     tail->value = value;
@@ -370,7 +392,7 @@ static void push(Node *n, int type, int64_t value, int64_t extra,
   }
   Event *e = g_new0(Event, 1);
   *e = (Event){n->id, type, value, extra, g_strdup(text ? text : "")};
-  g_queue_push_tail(&queue, e);
+  g_queue_push_tail(events, e);
 }
 static void event_free(Event *e) {
   if (e) {
@@ -391,13 +413,15 @@ static gboolean draw_image(GtkWidget *widget, cairo_t *cr, Node *n) {
     return FALSE;
   int source_width = cairo_image_surface_get_width(n->image_pixels);
   int source_height = cairo_image_surface_get_height(n->image_pixels);
-  int width = gtk_widget_get_allocated_width(widget);
-  int height = gtk_widget_get_allocated_height(widget);
+  int scale = coordinate_scale(n, widget);
+  int width = gtk_widget_get_allocated_width(widget) * scale;
+  int height = gtk_widget_get_allocated_height(widget) * scale;
   MiniGuiImageRect rect = minigui_image_rect(source_width, source_height,
                                             width, height, n->image_stretch);
   if (!rect.width || !rect.height)
     return FALSE;
   cairo_save(cr);
+  cairo_scale(cr, 1.0 / scale, 1.0 / scale);
   cairo_rectangle(cr, 0, 0, width, height);
   cairo_clip(cr);
   cairo_translate(cr, rect.x, rect.y);
@@ -706,10 +730,78 @@ static void highlight_minilang(Node *n) {
   g_match_info_free(matches);
   g_free(text);
 }
+static void clear_minilang_highlight(GtkTextBuffer *buffer) {
+  const char *names[] = {"mg-keyword", "mg-comment", "mg-string"};
+  GtkTextTagTable *table = gtk_text_buffer_get_tag_table(buffer);
+  GtkTextIter start, end;
+  gtk_text_buffer_get_bounds(buffer, &start, &end);
+  for (guint i = 0; i < G_N_ELEMENTS(names); ++i) {
+    GtkTextTag *tag = gtk_text_tag_table_lookup(table, names[i]);
+    if (tag)
+      gtk_text_buffer_remove_tag(buffer, tag, &start, &end);
+  }
+}
 static void buffer_changed(GtkTextBuffer *b, Node *n) {
   highlight_minilang(n);
   changed(NULL, n);
 }
+static void begin_code_edit(GtkTextBuffer *buffer, Node *n) {
+  n->code_edit_depth++;
+}
+static void code_buffer_changed(GtkTextBuffer *buffer, Node *n) {
+  if (n->code_edit_depth)
+    n->code_text_changed = TRUE;
+  else
+    buffer_changed(buffer, n);
+}
+static void end_code_edit(GtkTextBuffer *buffer, Node *n) {
+  if (--n->code_edit_depth == 0 && n->code_text_changed) {
+    n->code_text_changed = FALSE;
+    buffer_changed(buffer, n);
+  }
+}
+static gboolean code_gutter_double_click(GtkWidget *widget, GdkEventButton *event, gpointer unused) {
+  GtkTextView *view = GTK_TEXT_VIEW(widget);
+  if (event->button != 1 || event->type != GDK_2BUTTON_PRESS ||
+      event->window != gtk_text_view_get_window(view, GTK_TEXT_WINDOW_LEFT))
+    return FALSE;
+  GtkSourceGutter *gutter = gtk_source_view_get_gutter(GTK_SOURCE_VIEW(widget), GTK_TEXT_WINDOW_LEFT);
+  if (!gtk_source_gutter_get_renderer_at_pos(gutter, (int)event->x, (int)event->y))
+    return FALSE;
+  GtkTextIter start, end;
+  int y, top, height;
+  gtk_text_view_window_to_buffer_coords(view, GTK_TEXT_WINDOW_LEFT, 0, (int)event->y, NULL, &y);
+  gtk_text_view_get_line_at_y(view, &start, y, NULL);
+  gtk_text_view_get_line_yrange(view, &start, &top, &height);
+  if (y < top || y >= top + height)
+    return FALSE;
+  end = start;
+  if (!gtk_text_iter_ends_line(&end))
+    gtk_text_iter_forward_to_line_end(&end);
+  gtk_text_buffer_select_range(gtk_text_view_get_buffer(view), &end, &start);
+  return TRUE;
+}
+static gboolean rich_text_undo_key(GtkWidget *widget, GdkEventKey *event, Node *n) {
+  if (!(event->state & GDK_CONTROL_MASK) || (event->state & GDK_MOD1_MASK) ||
+      !gtk_text_view_get_editable(GTK_TEXT_VIEW(widget)))
+    return FALSE;
+  guint key = gdk_keyval_to_lower(event->keyval);
+  if (key != GDK_KEY_z && key != GDK_KEY_y)
+    return FALSE;
+  GtkSourceBuffer *buffer = GTK_SOURCE_BUFFER(gtk_text_view_get_buffer(GTK_TEXT_VIEW(widget)));
+  gboolean redo = key == GDK_KEY_y || (event->state & GDK_SHIFT_MASK);
+  if (redo ? gtk_source_buffer_can_redo(buffer) : gtk_source_buffer_can_undo(buffer)) {
+    g_object_set_data(G_OBJECT(buffer), "minigui-rtf-typing", NULL);
+    mg_rtf_change_begin(n);
+    if (redo)
+      gtk_source_buffer_redo(buffer);
+    else
+      gtk_source_buffer_undo(buffer);
+    mg_rtf_change_end(n, GTK_TEXT_BUFFER(buffer));
+  }
+  return TRUE;
+}
+
 static int utf16_units(const char *text, gboolean crlf) {
   if (text[0] == '\n' && crlf)
     return 2;
@@ -754,7 +846,12 @@ static void limit_buffer_delete(GtkTextBuffer *buffer, GtkTextIter *start,
   n->text_units -= text_buffer_units(buffer, start, end, is(n, "TextArea"));
 }
 
-static void set_multiline_text(GtkTextBuffer *buffer, const char *text) {
+static void set_multiline_text(GtkTextBuffer *buffer, const char *text, gboolean reset_history) {
+  if (reset_history) {
+    g_object_set_data(G_OBJECT(buffer), "minigui-rtf-typing", NULL);
+    gtk_source_buffer_begin_not_undoable_action(GTK_SOURCE_BUFFER(buffer));
+    mg_rtf_set_terminal_tag(buffer, NULL);
+  }
   if (strstr(text, "\r\n")) {
     GString *normalized = g_string_sized_new(strlen(text));
     for (const char *p = text; *p; p++) {
@@ -766,6 +863,8 @@ static void set_multiline_text(GtkTextBuffer *buffer, const char *text) {
   } else {
     gtk_text_buffer_set_text(buffer, text, -1);
   }
+  if (reset_history)
+    gtk_source_buffer_end_not_undoable_action(GTK_SOURCE_BUFFER(buffer));
 }
 static void selected(GtkComboBox *w, Node *n) {
   int index = gtk_combo_box_get_active(w);
@@ -786,7 +885,7 @@ static int viewer_primary_axis(Node *n) {
 static int viewer_axis(Node *n, GtkAdjustment *adjustment) {
   return adjustment == viewer_adjustment(n->widget, 1);
 }
-static int viewer_limit(Node *n, int axis) {
+static int64_t viewer_limit(Node *n, int axis) {
   if (!(n->scroll_axes & (1 << axis)))
     return 0;
   int content_size, view_size;
@@ -797,42 +896,46 @@ static int viewer_limit(Node *n, int axis) {
     gtk_widget_get_preferred_width(n->host, &content_size, NULL);
     view_size = n->bounds.width;
   }
-  return MAX(0, content_size - view_size);
+  return (int64_t)MAX(0, content_size - view_size) * coordinate_scale(n, n->widget);
 }
 static void viewer_range_changed(GtkAdjustment *adjustment, Node *n) {
   int axis = viewer_axis(n, adjustment);
   double page = gtk_adjustment_get_page_size(adjustment);
+  double scale = coordinate_scale(n, n->widget);
+  double step = n->scroll_step / scale, page_step = n->page_step / scale;
   // Use the logical viewer size for the range, independent of GTK border or
   // scrollbar thickness. Keep GTK's actual viewport size for thumb geometry.
   double upper = gtk_adjustment_get_upper(adjustment);
   if (page > 0)
-    upper = page + viewer_limit(n, axis);
+    upper = page + viewer_limit(n, axis) / scale;
   if (gtk_adjustment_get_upper(adjustment) != upper ||
-      gtk_adjustment_get_step_increment(adjustment) != n->scroll_step ||
-      gtk_adjustment_get_page_increment(adjustment) != n->page_step) {
+      gtk_adjustment_get_step_increment(adjustment) != step ||
+      gtk_adjustment_get_page_increment(adjustment) != page_step) {
     n->muted++;
     gtk_adjustment_configure(adjustment, gtk_adjustment_get_value(adjustment),
-        gtk_adjustment_get_lower(adjustment), upper, n->scroll_step, n->page_step,
+        gtk_adjustment_get_lower(adjustment), upper, step, page_step,
         page);
     n->muted--;
   }
   if (!n->scroll_pending || axis != viewer_primary_axis(n))
-    n->scroll_position[axis] = llround(gtk_adjustment_get_value(adjustment));
+    n->scroll_position[axis] = llround(gtk_adjustment_get_value(adjustment) * scale);
 }
 static void viewer_scroll_changed(GtkAdjustment *adjustment, Node *n) {
   int axis = viewer_axis(n, adjustment);
   if (n->scroll_pending && axis == viewer_primary_axis(n))
     return;
   int64_t previous = n->scroll_position[axis];
-  n->scroll_position[axis] = llround(gtk_adjustment_get_value(adjustment));
+  n->scroll_position[axis] = llround(gtk_adjustment_get_value(adjustment) *
+                                    coordinate_scale(n, n->widget));
   if ((n->scroll_axes & (1 << axis)) && previous != n->scroll_position[axis])
     push(n, 4, n->scroll_position[axis], previous, "");
 }
 static void viewer_set_position(Node *n, int axis, int64_t value) {
   GtkAdjustment *adjustment = viewer_adjustment(n->widget, axis);
+  double scale = coordinate_scale(n, n->widget);
   n->muted++;
-  gtk_adjustment_set_value(adjustment, value);
-  n->scroll_position[axis] = llround(gtk_adjustment_get_value(adjustment));
+  gtk_adjustment_set_value(adjustment, value / scale);
+  n->scroll_position[axis] = llround(gtk_adjustment_get_value(adjustment) * scale);
   n->muted--;
 }
 static void viewer_allocated(GtkWidget *widget, GtkAllocation *allocation, Node *n) {
@@ -851,7 +954,7 @@ static gboolean viewer_wheel(GtkWidget *widget, GdkEventScroll *event, Node *n) 
   if (!(n->scroll_axes & (1 << axis)))
     return FALSE;
   GtkAdjustment *adjustment = viewer_adjustment(widget, axis);
-  double delta = n->scroll_step;
+  double delta = (double)n->scroll_step / coordinate_scale(n, widget);
   if (event->direction == GDK_SCROLL_UP || event->direction == GDK_SCROLL_LEFT)
     delta = -delta;
   gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment) + delta);
@@ -866,6 +969,17 @@ static gboolean close_request(GtkWidget *w, GdkEvent *e, Node *n) {
 }
 static void destroyed(GtkWidget *w, Node *n) {
   n->alive = 0;
+  g_clear_pointer(&n->dock_move, g_free);
+  if (n->context_owner) {
+    g_signal_handler_disconnect(n->context_owner, n->context_handler);
+    g_object_remove_weak_pointer(G_OBJECT(n->context_owner),
+                                 (gpointer *)&n->context_owner);
+    n->context_owner = NULL;
+  }
+  if (n->scale_handler) {
+    g_signal_handler_disconnect(w, n->scale_handler);
+    n->scale_handler = 0;
+  }
   g_clear_pointer(&n->image_pixels, cairo_surface_destroy);
   free_canvas(n->canvas);
   n->canvas = NULL;
@@ -881,7 +995,8 @@ static gboolean focus_event(GtkWidget *w, GdkEventFocus *e, Node *n) {
   return FALSE;
 }
 static void resized(GtkWidget *w, GtkAllocation *a, Node *n) {
-  push(n, 6, a->width, a->height, "");
+  int scale = coordinate_scale(n, w);
+  push(n, 6, (int64_t)a->width * scale, (int64_t)a->height * scale, "");
 }
 static gboolean context_popup(GtkWidget *w, GdkEventButton *event, Node *n) {
   if (event->button != 3 || !n->alive)
@@ -1023,7 +1138,8 @@ static void split_begin(GtkGestureDrag *gesture, double x, double y, Node *n) {
 }
 static void split_drag(GtkGestureDrag *gesture, double dx, double dy, Node *n) {
   const char *axis = g_object_get_data(G_OBJECT(n->widget), "minigui-axis");
-  n->drag_value = n->drag_base + (axis && !strcmp(axis, "vertical") ? dx : dy);
+  double offset = axis && !strcmp(axis, "vertical") ? dx : dy;
+  n->drag_value = n->drag_base + offset * coordinate_scale(n, n->widget);
   push(n, 4, (int64_t)n->drag_value, 0, "");
 }
 static void page_changed(GtkNotebook *w, GtkWidget *p, guint index, Node *n) {
@@ -1294,6 +1410,13 @@ static void paint_canvas(Canvas *canvas, cairo_t *cr, guint start) {
   if (layout)
     g_object_unref(layout);
 }
+static void paint_control_canvas(Node *n, cairo_t *cr, guint start) {
+  int scale = coordinate_scale(n, n->widget);
+  cairo_save(cr);
+  cairo_scale(cr, 1.0 / scale, 1.0 / scale);
+  paint_canvas(n->canvas, cr, start);
+  cairo_restore(cr);
+}
 static gboolean draw(GtkWidget *w, cairo_t *cr, Node *n) {
   Canvas *canvas = n->canvas;
   int width = gtk_widget_get_allocated_width(w);
@@ -1307,7 +1430,7 @@ static gboolean draw(GtkWidget *w, cairo_t *cr, Node *n) {
       pixels_high <= 0 || pixels_high > max_pixels / pixels_wide) {
     if (canvas)
       clear_canvas_surface(canvas);
-    paint_canvas(canvas, cr, 0);
+    paint_control_canvas(n, cr, 0);
     return FALSE;
   }
   if (canvas->width != width || canvas->height != height ||
@@ -1322,7 +1445,7 @@ static gboolean draw(GtkWidget *w, cairo_t *cr, Node *n) {
         CAIRO_FORMAT_RGB24, pixels_wide, pixels_high);
     if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
       cairo_surface_destroy(surface);
-      paint_canvas(canvas, cr, 0);
+      paint_control_canvas(n, cr, 0);
       return FALSE;
     }
     cairo_surface_set_device_scale(surface, scale, scale);
@@ -1330,7 +1453,7 @@ static gboolean draw(GtkWidget *w, cairo_t *cr, Node *n) {
   }
   if (canvas->painted < canvas->commands->len) {
     cairo_t *cache = cairo_create(canvas->surface);
-    paint_canvas(canvas, cache, canvas->painted);
+    paint_control_canvas(n, cache, canvas->painted);
     cairo_destroy(cache);
     canvas->painted = canvas->commands->len;
   }
@@ -1345,32 +1468,96 @@ static GtkWidget *scrolled(GtkWidget *child) {
   gtk_container_add(GTK_CONTAINER(w), child);
   return w;
 }
-int64_t mg_init(void) {
+static gboolean init_widgets(void) {
   if (nodes)
-    return 1;
+    return TRUE;
   if (!gtk_init_check(NULL, NULL))
-    return 0;
+    return FALSE;
   nodes = g_ptr_array_new();
+  return TRUE;
+}
+int64_t mg_init(void) {
+  if (!init_widgets())
+    return 0;
+  ordinary_active = TRUE;
   return 1;
 }
-Node *mg_create(const char *kind, Node *parent, int64_t id, const char *text,
-                int64_t x, int64_t y, int64_t width, int64_t height) {
-  if (!nodes && !mg_init())
-    return NULL;
+static Node *new_node(const char *kind, Node *parent, Node *scope, int64_t id) {
   Node *n = g_new0(Node, 1);
   n->kind = g_strdup(kind);
   n->id = id;
   n->parent = parent;
+  n->scope = scope;
   n->alive = 1;
   n->tab_index = G_MAXINT;
   n->maximum = 100;
+  return n;
+}
+static void surface_scale_changed(GtkWidget *widget, GParamSpec *spec, Node *root);
+Node *mg_attach_surface(GtkWidget *window, GtkOverlay *overlay, int64_t id) {
+  if (!GTK_IS_WINDOW(window) || !GTK_IS_OVERLAY(overlay) ||
+      gtk_widget_get_toplevel(GTK_WIDGET(overlay)) != window || !init_widgets())
+    return NULL;
+  Node *n = new_node("Window", NULL, NULL, id);
+  n->scope = n;
+  n->widget = window;
+  n->host = n->mount = fixed_new(FALSE);
+  apply_reference_style(window, "minigui-window");
+  gtk_widget_set_halign(n->host, GTK_ALIGN_FILL);
+  gtk_widget_set_valign(n->host, GTK_ALIGN_FILL);
+  gtk_overlay_add_overlay(overlay, n->mount);
+  // The overlay input window is transparent. Native descendants with input
+  // windows still receive events while empty space reaches the drawing area.
+  gtk_overlay_set_overlay_pass_through(overlay, n->mount, TRUE);
+  g_signal_connect(n->mount, "destroy", G_CALLBACK(destroyed), n);
+  g_signal_connect(n->mount, "size-allocate", G_CALLBACK(resized), n);
+  n->scale_handler = g_signal_connect(n->mount, "notify::scale-factor",
+                                       G_CALLBACK(surface_scale_changed), n);
+  surface_roots++;
+  g_ptr_array_add(nodes, n);
+  gtk_widget_show(n->mount);
+  return n;
+}
+static GtkAllocation logical_bounds(Node *n, GtkAllocation bounds, GtkWidget *monitor) {
+  bounds.width = MAX(1, bounds.width);
+  bounds.height = is(n, "Window") ? MAX(1, bounds.height) : allocation_height(n, bounds.height);
+  int scale = coordinate_scale(n, monitor);
+  if (scale == 1)
+    return bounds;
+  int x = (int)floor((double)bounds.x / scale);
+  int y = (int)floor((double)bounds.y / scale);
+  int right = (int)floor(((double)bounds.x + bounds.width) / scale);
+  int bottom = (int)floor(((double)bounds.y + bounds.height) / scale);
+  return (GtkAllocation){x, y, MAX(1, right - x), MAX(1, bottom - y)};
+}
+Node *mg_create_scoped(Node *root, const char *kind, Node *parent, int64_t id,
+                       const char *text, int64_t x, int64_t y, int64_t width, int64_t height) {
+  if (parent && !parent->alive)
+    return NULL;
+  Node *scope = parent ? parent->scope : root;
+  if ((root && (scope != root || root->scope != root)) || (scope && !scope->alive))
+    return NULL;
+  if (!init_widgets())
+    return NULL;
+  if (!scope)
+    ordinary_active = TRUE;
+  Node *n = new_node(kind, parent, scope, id);
+  n->physical_bounds = (GtkAllocation){x, y, width, height};
   GtkWidget *w = NULL;
   if (is(n, "Window")) {
     w = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     apply_reference_style(w, "minigui-window");
     gtk_window_set_title(GTK_WINDOW(w), text);
-    gtk_window_set_default_size(GTK_WINDOW(w), width, height);
-    gtk_window_move(GTK_WINDOW(w), x, y);
+    if (scope) {
+      n->bounds = logical_bounds(n, n->physical_bounds, scope->widget);
+      gtk_window_set_default_size(GTK_WINDOW(w), n->bounds.width, n->bounds.height);
+      gtk_window_move(GTK_WINDOW(w), n->bounds.x, n->bounds.y);
+      n->scale_handler = g_signal_connect(w, "notify::scale-factor",
+                                           G_CALLBACK(surface_scale_changed), scope);
+    } else {
+      gtk_window_set_default_size(GTK_WINDOW(w), width, height);
+      gtk_window_move(GTK_WINDOW(w), x, y);
+    }
     n->host = fixed_new(FALSE);
     gtk_container_add(GTK_CONTAINER(w), n->host);
     g_signal_connect(w, "delete-event", G_CALLBACK(close_request), n);
@@ -1386,6 +1573,7 @@ Node *mg_create(const char *kind, Node *parent, int64_t id, const char *text,
       gtk_overlay_add_overlay(GTK_OVERLAY(n->mount), n->host);
     } else if (is(n, "ScrollViewer")) {
       w = scrolled(n->host);
+      ((MiniGuiFixed *)n->host)->physical = scope != NULL;
       n->scroll_axes = 3;
       n->scroll_step = 1;
       n->page_step = 10;
@@ -1435,10 +1623,31 @@ Node *mg_create(const char *kind, Node *parent, int64_t id, const char *text,
       gtk_source_view_set_show_line_numbers(GTK_SOURCE_VIEW(w), TRUE);
       gtk_source_view_set_auto_indent(GTK_SOURCE_VIEW(w), TRUE);
       gtk_text_view_set_monospace(GTK_TEXT_VIEW(w), TRUE);
+      g_signal_connect(w, "button-press-event", G_CALLBACK(code_gutter_double_click), NULL);
+    }
+    if (is(n, "RichTextBox")) {
+      GtkSourceBuffer *history = gtk_source_buffer_new(NULL);
+      gtk_source_buffer_set_max_undo_levels(history, 100);
+      mg_rtf_history_install(history);
+      gtk_text_view_set_buffer(GTK_TEXT_VIEW(w), GTK_TEXT_BUFFER(history));
+      g_object_unref(history);
+      mg_rtf_install(GTK_TEXT_VIEW(w));
+      g_signal_connect(w, "key-press-event", G_CALLBACK(rich_text_undo_key), n);
     }
     GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w));
-    set_multiline_text(buffer, text);
-    g_signal_connect(buffer, "changed", G_CALLBACK(buffer_changed), n);
+    set_multiline_text(buffer, text, is(n, "RichTextBox"));
+    if (is(n, "CodeEditor")) {
+      // GtkSourceView inserts the newline and indentation within one user action.
+      g_signal_connect(buffer, "begin-user-action", G_CALLBACK(begin_code_edit), n);
+      g_signal_connect(buffer, "changed", G_CALLBACK(code_buffer_changed), n);
+      g_signal_connect_after(buffer, "end-user-action", G_CALLBACK(end_code_edit), n);
+      g_signal_connect(buffer, "undo", G_CALLBACK(begin_code_edit), n);
+      g_signal_connect_after(buffer, "undo", G_CALLBACK(end_code_edit), n);
+      g_signal_connect(buffer, "redo", G_CALLBACK(begin_code_edit), n);
+      g_signal_connect_after(buffer, "redo", G_CALLBACK(end_code_edit), n);
+    } else {
+      g_signal_connect(buffer, "changed", G_CALLBACK(buffer_changed), n);
+    }
     g_signal_connect(w, "key-press-event", G_CALLBACK(submit_multiline), n);
     n->mount = scrolled(w);
     if (is(n, "TextArea")) {
@@ -1621,22 +1830,70 @@ Node *mg_create(const char *kind, Node *parent, int64_t id, const char *text,
     y = 0;
   }
   if (parent && parent->host && !is(n, "ContextMenu") && !is(n, "TrayIcon")) {
-    n->bounds = (GtkAllocation){x, y, MAX(1, width), allocation_height(n, height)};
+    n->physical_bounds.x = x;
+    n->physical_bounds.y = y;
+    n->bounds = logical_bounds(n, n->physical_bounds, parent->host);
     g_object_set_data(G_OBJECT(n->mount), "minigui-bounds", &n->bounds);
     g_object_set_data(G_OBJECT(n->mount), "minigui-node", n);
-    gtk_fixed_put(GTK_FIXED(parent->host), n->mount, x, y);
+    gtk_fixed_put(GTK_FIXED(parent->host), n->mount, n->bounds.x, n->bounds.y);
     ((MiniGuiFixed *)parent->host)->focus_order_dirty = TRUE;
     gtk_widget_show_all(n->mount);
   }
   if (is(n, "ContextMenu") && parent) {
     gtk_widget_add_events(parent->widget, GDK_BUTTON_PRESS_MASK);
-    g_signal_connect(parent->widget, "button-press-event",
-                     G_CALLBACK(context_popup), n);
+    n->context_owner = parent->widget;
+    g_object_add_weak_pointer(G_OBJECT(n->context_owner), (gpointer *)&n->context_owner);
+    n->context_handler = g_signal_connect(parent->widget, "button-press-event",
+                                          G_CALLBACK(context_popup), n);
   }
   g_ptr_array_add(nodes, n);
   return n;
 }
+Node *mg_create(const char *kind, Node *parent, int64_t id, const char *text,
+                int64_t x, int64_t y, int64_t width, int64_t height) {
+  return mg_create_scoped(NULL, kind, parent, id, text, x, y, width, height);
+}
 int64_t mg_alive(Node *n) { return n && n->alive; }
+GtkTextView *mg_rtf_view(Node *n) {
+  if (!nodes || !n || !g_ptr_array_find(nodes, n, NULL) || !mg_alive(n) || !is(n, "RichTextBox"))
+    return NULL;
+  return GTK_TEXT_VIEW(n->widget);
+}
+void mg_rtf_change_begin(Node *n) {
+  n->muted++;
+}
+void mg_rtf_change_end(Node *n, GtkTextBuffer *buffer) {
+  n->muted--;
+  gtk_widget_queue_draw(n->widget);
+  buffer_changed(buffer, n);
+}
+GtkWidget *mg_dock_window(Node *n) {
+  if (!mg_alive(n) || !n->scope || n->scope == n || !mg_alive(n->scope) ||
+      !is(n, "Window") || !GTK_IS_WINDOW(n->widget))
+    return NULL;
+  return n->widget;
+}
+GtkWidget *mg_dock_window_owner(Node *n) {
+  return mg_dock_window(n) ? n->scope->widget : NULL;
+}
+static GtkWidget *canvas_after_focus_loss(Node *n) {
+  Node *root = n->scope;
+  if (!root || root == n || !root->alive || root->muted ||
+      gtk_widget_get_toplevel(n->mount) != root->widget)
+    return NULL;
+  GtkWidget *focused = gtk_window_get_focus(GTK_WINDOW(root->widget));
+  if (!focused || (focused != n->mount && !gtk_widget_is_ancestor(focused, n->mount)))
+    return NULL;
+  GtkWidget *overlay = gtk_widget_get_parent(root->mount);
+  return GTK_IS_OVERLAY(overlay) ? gtk_bin_get_child(GTK_BIN(overlay)) : NULL;
+}
+static void restore_canvas_focus(Node *n, GtkWidget *canvas) {
+  if (!canvas)
+    return;
+  GtkWidget *focused = gtk_window_get_focus(GTK_WINDOW(n->scope->widget));
+  if (!focused || !gtk_widget_get_mapped(focused))
+    gtk_widget_grab_focus(canvas);
+}
 void mg_show(Node *n, int64_t show) {
   if (!mg_alive(n))
     return;
@@ -1645,17 +1902,49 @@ void mg_show(Node *n, int64_t show) {
                                            : APP_INDICATOR_STATUS_PASSIVE);
     return;
   }
-  gtk_widget_set_no_show_all(n->mount, !show);
+  GtkWidget *target = n->scope == n ? n->widget : n->mount;
+  GtkWidget *canvas = show ? NULL : canvas_after_focus_loss(n);
+  gtk_widget_set_no_show_all(target, !show);
   if (show)
-    gtk_widget_show_all(n->mount);
-  else
-    gtk_widget_hide(n->mount);
+    gtk_widget_show_all(target);
+  else {
+    cancel_dock_move(n);
+    gtk_widget_hide(target);
+  }
+  restore_canvas_focus(n, canvas);
 }
 void mg_destroy(Node *n) {
   if (mg_alive(n)) {
     if (n->tray)
       app_indicator_set_status(n->tray, APP_INDICATOR_STATUS_PASSIVE);
-    gtk_widget_destroy(n->mount);
+    if (n->scope == n) {
+      gtk_window_close(GTK_WINDOW(n->widget));
+    } else {
+      GtkWidget *canvas = canvas_after_focus_loss(n);
+      gtk_widget_destroy(n->mount);
+      restore_canvas_focus(n, canvas);
+    }
+  }
+}
+static void place_child(Node *n, GtkAllocation next) {
+  if (n->bounds.x == next.x && n->bounds.y == next.y &&
+      n->bounds.width == next.width && n->bounds.height == next.height)
+    return;
+  n->bounds = next;
+  GtkWidget *parent = gtk_widget_get_parent(n->mount);
+  if (GTK_IS_FIXED(parent)) {
+    gtk_fixed_move(GTK_FIXED(parent), n->mount, next.x, next.y);
+    gtk_widget_queue_resize(parent);
+  }
+}
+static void surface_scale_changed(GtkWidget *widget, GParamSpec *spec, Node *root) {
+  if (!root->alive)
+    return;
+  for (guint i = 0; i < nodes->len; i++) {
+    Node *n = g_ptr_array_index(nodes, i);
+    if (n->scope != root || !n->alive || is(n, "Window"))
+      continue;
+    place_child(n, logical_bounds(n, n->physical_bounds, n->mount));
   }
 }
 void mg_bounds(Node *n, double x, double y, double w, double h) {
@@ -1663,20 +1952,14 @@ void mg_bounds(Node *n, double x, double y, double w, double h) {
     g_printerr("%s %.1f %.1f %.1f %.1f\n", n->kind, x, y, w, h);
   if (!mg_alive(n))
     return;
+  n->physical_bounds = (GtkAllocation){x, y, w, h};
+  GtkAllocation next = logical_bounds(n, n->physical_bounds, n->mount);
   if (is(n, "Window")) {
-    gtk_window_move(GTK_WINDOW(n->widget), x, y);
-    gtk_window_resize(GTK_WINDOW(n->widget), MAX(w, 1), MAX(h, 1));
+    cancel_dock_move(n);
+    gtk_window_move(GTK_WINDOW(n->widget), next.x, next.y);
+    gtk_window_resize(GTK_WINDOW(n->widget), next.width, next.height);
   } else {
-    GtkAllocation next = {x, y, MAX(w, 1), allocation_height(n, h)};
-    if (n->bounds.x == next.x && n->bounds.y == next.y &&
-        n->bounds.width == next.width && n->bounds.height == next.height)
-      return;
-    n->bounds = next;
-    GtkWidget *parent = gtk_widget_get_parent(n->mount);
-    if (GTK_IS_FIXED(parent)) {
-      gtk_fixed_move(GTK_FIXED(parent), n->mount, next.x, next.y);
-      gtk_widget_queue_resize(parent);
-    }
+    place_child(n, next);
   }
 }
 void mg_text(Node *n, const char *s) {
@@ -1690,9 +1973,11 @@ void mg_text(Node *n, const char *s) {
     set_picker_text(n, s);
   else if (entry)
     gtk_entry_set_text(GTK_ENTRY(entry), s);
-  else if (GTK_IS_TEXT_VIEW(n->widget))
-    set_multiline_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(n->widget)), s);
-  else if (GTK_IS_LABEL(n->widget))
+  else if (GTK_IS_TEXT_VIEW(n->widget)) {
+    gboolean rich = is(n, "RichTextBox");
+    set_multiline_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(n->widget)), s, rich);
+    if (rich) gtk_widget_queue_draw(n->widget);
+  } else if (GTK_IS_LABEL(n->widget))
     gtk_label_set_text(GTK_LABEL(n->widget), s);
   else if (GTK_IS_BUTTON(n->widget))
     gtk_button_set_label(GTK_BUTTON(n->widget), s);
@@ -2027,7 +2312,8 @@ int64_t mg_value(Node *n, int64_t value, int64_t set) {
       GtkAdjustment *adjustment = viewer_adjustment(n->widget, axis);
       double page = gtk_adjustment_get_page_size(adjustment);
       value = CLAMP(value, 0, viewer_limit(n, axis));
-      if (page > 0 && value <= gtk_adjustment_get_upper(adjustment) - page) {
+      if (page > 0 && value <= (gtk_adjustment_get_upper(adjustment) - page) *
+                               coordinate_scale(n, n->widget)) {
         n->scroll_pending = FALSE;
         viewer_set_position(n, axis, value);
       } else {
@@ -2206,10 +2492,11 @@ int64_t mg_property(Node *n, const char *key, const char *text, int64_t value) {
   if (!strcmp(key, "editableState") && GTK_IS_TREE_VIEW(n->widget))
     return n->editable;
   if (is(n, "Window") && gtk_widget_get_mapped(n->host)) {
+    int scale = coordinate_scale(n, n->host);
     if (!strcmp(key, "clientWidth"))
-      return gtk_widget_get_allocated_width(n->host);
+      return (int64_t)gtk_widget_get_allocated_width(n->host) * scale;
     if (!strcmp(key, "clientHeight"))
-      return gtk_widget_get_allocated_height(n->host);
+      return (int64_t)gtk_widget_get_allocated_height(n->host) * scale;
   }
   if (is(n, "ScrollViewer") && !strcmp(key, "scrollAxes")) {
     GtkScrolledWindow *scroll = GTK_SCROLLED_WINDOW(n->mount);
@@ -2229,7 +2516,7 @@ int64_t mg_property(Node *n, const char *key, const char *text, int64_t value) {
     return accepted;
   }
   if (!strcmp(key, "enabled"))
-    gtk_widget_set_sensitive(n->mount, value);
+    gtk_widget_set_sensitive(n->scope == n ? n->widget : n->mount, value);
   else if (!strcmp(key, "tooltip"))
     gtk_widget_set_tooltip_text(n->widget, text);
   else if (!strcmp(key, "focus")) {
@@ -2299,13 +2586,14 @@ int64_t mg_property(Node *n, const char *key, const char *text, int64_t value) {
   } else if (!strcmp(key, "trayActivation") && n->tray) {
     mg_tray_indicator_enable_activation(n->tray, legacy_tray_activated, n);
   } else if (!strcmp(key, "language") && GTK_SOURCE_IS_VIEW(n->widget)) {
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(n->widget));
+    if (n->filter && !strcmp(n->filter, "minilang") && strcmp(text, "minilang"))
+      clear_minilang_highlight(buffer);
     g_free(n->filter);
     n->filter = g_strdup(text);
-    GtkSourceLanguage *lang = gtk_source_language_manager_get_language(
-        gtk_source_language_manager_get_default(), text);
-    gtk_source_buffer_set_language(
-        GTK_SOURCE_BUFFER(gtk_text_view_get_buffer(GTK_TEXT_VIEW(n->widget))),
-        lang);
+    GtkSourceLanguage *lang = *text ? gtk_source_language_manager_get_language(
+        gtk_source_language_manager_get_default(), text) : NULL;
+    gtk_source_buffer_set_language(GTK_SOURCE_BUFFER(buffer), lang);
     highlight_minilang(n);
   } else if (!strcmp(key, "url")) {
     if (is(n, "WebView")) {
@@ -2353,7 +2641,7 @@ int64_t mg_property(Node *n, const char *key, const char *text, int64_t value) {
     if (!col)
       return 0;
     gtk_tree_view_column_set_sizing(col, GTK_TREE_VIEW_COLUMN_FIXED);
-    gtk_tree_view_column_set_fixed_width(col, MAX(value, 1));
+    gtk_tree_view_column_set_fixed_width(col, MAX(value / coordinate_scale(n, n->widget), 1));
   } else if (!strcmp(key, "smallStep") && is(n, "ScrollViewer")) {
     n->scroll_step = value;
     for (int axis = 0; axis < 2; axis++)
@@ -2408,16 +2696,26 @@ void mg_draw(Node *n, int64_t op, double x, double y, double w, double h,
   }
   gtk_widget_queue_draw(n->widget);
 }
-int64_t mg_poll(int64_t wait) {
+static int64_t poll_events(GQueue *events, Node *root, int64_t wait) {
   event_free(current);
   current = NULL;
-  if (g_queue_is_empty(&queue))
+  current_root = NULL;
+  if (g_queue_is_empty(events))
     g_main_context_iteration(NULL, wait != 0);
-  for (int i = 0; i < 64 && g_queue_is_empty(&queue) &&
+  for (int i = 0; i < 64 && g_queue_is_empty(events) &&
                       g_main_context_pending(NULL); i++)
     g_main_context_iteration(NULL, FALSE);
-  current = g_queue_pop_head(&queue);
+  current = g_queue_pop_head(events);
+  current_root = root;
   return current ? current->type : 0;
+}
+int64_t mg_poll(int64_t wait) {
+  return poll_events(&queue, NULL, wait);
+}
+int64_t mg_poll_surface(Node *root, int64_t wait) {
+  if (!root || root->scope != root || !root->alive)
+    return 0;
+  return poll_events(&root->surface_events, root, wait);
 }
 int64_t mg_event(int64_t field) {
   if (!current)
@@ -2493,16 +2791,40 @@ const char *mg_dialog(Node *parent, int64_t kind, const char *title,
   gtk_widget_destroy(d);
   return dialog_result ? dialog_result : "";
 }
-void mg_shutdown(void) {
-  if (!nodes)
-    return;
+static void release_nodes(Node *root) {
+  // Destroy every widget before freeing callback data. GTK can destroy a
+  // descendant or emit a signal on another widget synchronously.
   for (guint i = 0; i < nodes->len; i++) {
     Node *n = g_ptr_array_index(nodes, i);
-    mg_destroy(n);
+    if (n->scope == root)
+      n->muted++;
+  }
+  for (guint i = 0; i < nodes->len; i++) {
+    Node *n = g_ptr_array_index(nodes, i);
+    if (n->scope != root)
+      continue;
+    if (n == root) {
+      if (n->alive)
+        gtk_widget_destroy(n->mount);
+    } else {
+      mg_destroy(n);
+    }
     if (n->tray) {
       mg_tray_indicator_enable_activation(n->tray, NULL, NULL);
       g_object_unref(n->tray);
     }
+  }
+  GQueue *events = root ? &root->surface_events : &queue;
+  while (!g_queue_is_empty(events))
+    event_free(g_queue_pop_head(events));
+  if (current_root == root) {
+    g_clear_pointer(&current, event_free);
+    current_root = NULL;
+  }
+  for (guint i = nodes->len; i > 0; i--) {
+    Node *n = g_ptr_array_index(nodes, i - 1);
+    if (n->scope != root)
+      continue;
     if (n->store)
       g_object_unref(n->store);
     if (n->tree)
@@ -2515,13 +2837,14 @@ void mg_shutdown(void) {
       g_array_unref(n->tree_items);
     free_canvas(n->canvas);
     g_free(n);
+    g_ptr_array_remove_index(nodes, i - 1);
   }
+}
+static void release_backend_if_unused(void) {
+  if (ordinary_active || surface_roots)
+    return;
   g_ptr_array_free(nodes, TRUE);
   nodes = NULL;
-  event_free(current);
-  current = NULL;
-  while (!g_queue_is_empty(&queue))
-    event_free(g_queue_pop_head(&queue));
   g_clear_pointer(&dialog_result, g_free);
   if (reference_style) {
     gtk_style_context_remove_provider_for_screen(gdk_screen_get_default(),
@@ -2530,10 +2853,27 @@ void mg_shutdown(void) {
   }
   g_clear_pointer(&minilang_tokens, g_regex_unref);
 }
+void mg_release_surface(Node *root) {
+  if (!nodes || !root || root->scope != root)
+    return;
+  release_nodes(root);
+  surface_roots--;
+  release_backend_if_unused();
+}
+void mg_shutdown(void) {
+  if (!nodes || !ordinary_active)
+    return;
+  release_nodes(NULL);
+  ordinary_active = FALSE;
+  release_backend_if_unused();
+}
 
-static void rich_text_iter_at_utf16_offset(GtkTextBuffer *buffer, int64_t offset,
-                                          GtkTextIter *iter) {
+void mg_rtf_iter_at_utf16(GtkTextBuffer *buffer, int64_t offset, GtkTextIter *iter) {
   gtk_text_buffer_get_start_iter(buffer, iter);
+  if (offset == -1) {
+    gtk_text_buffer_get_end_iter(buffer, iter);
+    return;
+  }
   while (offset > 0 && !gtk_text_iter_is_end(iter)) {
     gunichar character = gtk_text_iter_get_char(iter);
     int units = character > 0xffff ? 2 : 1;
@@ -2550,8 +2890,8 @@ int64_t mg_format(Node *n, int64_t start, int64_t end, const char *color,
     return 0;
   GtkTextBuffer *b = gtk_text_view_get_buffer(GTK_TEXT_VIEW(n->widget));
   GtkTextIter a, z;
-  rich_text_iter_at_utf16_offset(b, start, &a);
-  rich_text_iter_at_utf16_offset(b, end, &z);
+  mg_rtf_iter_at_utf16(b, start, &a);
+  mg_rtf_iter_at_utf16(b, end, &z);
   GtkTextTag *tag = gtk_text_buffer_create_tag(
       b, NULL, "foreground", color, "weight",
       bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, "style",
@@ -2614,3 +2954,146 @@ void mg_modal(Node *window, Node *owner, int64_t enabled) {
                                  GTK_WINDOW(owner->widget));
   gtk_window_set_modal(GTK_WINDOW(window->widget), enabled != 0);
 }
+
+#ifdef GDK_WINDOWING_X11
+typedef struct {
+  int x, y;
+  GdkRectangle client, frame;
+  gboolean down;
+} DockSample;
+
+struct DockMove {
+  DockSample last, start;
+  gboolean caption, moved, suppressed;
+};
+
+static void cancel_dock_move(Node *node) {
+  if (node->dock_move) {
+    node->dock_move->caption = FALSE;
+    node->dock_move->moved = FALSE;
+    node->dock_move->suppressed = TRUE;
+  }
+}
+
+static gboolean sample_dock_pointer(GdkWindow *client, int scale, DockSample *sample) {
+  GdkDisplay *display = gdk_window_get_display(client);
+  GdkSeat *seat = gdk_display_get_default_seat(display);
+  GdkDevice *pointer = seat ? gdk_seat_get_pointer(seat) : NULL;
+  GdkWindow *root = gdk_screen_get_root_window(gdk_window_get_screen(client));
+  if (!pointer)
+    return FALSE;
+  double x = NAN, y = NAN;
+  GdkModifierType buttons = 0;
+  gdk_window_get_device_position_double(root, pointer, &x, &y, &buttons);
+  if (!isfinite(x) || !isfinite(y))
+    return FALSE;
+  sample->x = (int)lround(x * scale);
+  sample->y = (int)lround(y * scale);
+  sample->down = (buttons & GDK_BUTTON1_MASK) != 0;
+  return TRUE;
+}
+
+static gboolean sample_dock_frame(GdkWindow *client, int scale, DockSample *sample) {
+  if (!gdk_window_get_origin(client, &sample->client.x, &sample->client.y))
+    return FALSE;
+  sample->client.x *= scale;
+  sample->client.y *= scale;
+  sample->client.width = gdk_window_get_width(client) * scale;
+  sample->client.height = gdk_window_get_height(client) * scale;
+  gdk_window_get_frame_extents(client, &sample->frame);
+  sample->frame.x *= scale;
+  sample->frame.y *= scale;
+  sample->frame.width *= scale;
+  sample->frame.height *= scale;
+  return TRUE;
+}
+
+static gboolean over_dock_caption(const DockSample *sample) {
+  int band = sample->client.y - sample->frame.y;
+  int edge = CLAMP(band / 5, 1, 8);
+  return band > 2 && sample->y >= sample->frame.y + edge &&
+      sample->y < sample->client.y &&
+      sample->x >= sample->frame.x + edge &&
+      sample->x < sample->frame.x + sample->frame.width - edge;
+}
+
+static gboolean dock_position_changed(const DockSample *start, const DockSample *now) {
+  return start->client.x != now->client.x || start->client.y != now->client.y;
+}
+
+static gboolean follows_dock_pointer(const DockSample *start, const DockSample *now) {
+  int64_t dx = (int64_t)now->x - start->x, dy = (int64_t)now->y - start->y;
+  int64_t wx = (int64_t)now->client.x - start->client.x;
+  int64_t wy = (int64_t)now->client.y - start->client.y;
+  int64_t motion = llabs(dx) + llabs(dy);
+  return motion >= 4 && llabs(wx) + llabs(wy) >= 4 &&
+      llabs(dx - wx) + llabs(dy - wy) <= MAX(8, motion / 2);
+}
+
+// Server-side X11 title bars are owned by the window manager. Sample its
+// visible frame and the physical primary-button state even during the grab.
+// Track only a same-size move that starts on this pane's own caption.
+int32_t mg_dock_poll_x11(Node *floating, int32_t result[6]) {
+  GtkWidget *widget = mg_dock_window(floating);
+  if (!widget || !result || !GDK_IS_X11_DISPLAY(gtk_widget_get_display(widget)))
+    return -1;
+  if (!gtk_widget_get_mapped(widget))
+    return 0;
+  GdkWindow *client = gtk_widget_get_window(widget);
+  if (!client)
+    return 0;
+  DockSample sample;
+  int scale = gdk_window_get_scale_factor(client);
+  if (!sample_dock_pointer(client, scale, &sample))
+    return 0;
+  DockMove *move = floating->dock_move;
+  if (move && !sample.down && !move->last.down &&
+      sample.x == move->last.x && sample.y == move->last.y) {
+    move->suppressed = FALSE;
+    return 0;
+  }
+  if (!sample_dock_frame(client, scale, &sample))
+    return 0;
+  if (!move) {
+    floating->dock_move = g_new0(DockMove, 1);
+    floating->dock_move->last = sample;
+    return 0;
+  }
+  if (sample.down && !move->last.down && !move->suppressed) {
+    move->caption = over_dock_caption(&sample);
+    move->start = sample;
+    if (move->caption && over_dock_caption(&move->last) &&
+        dock_position_changed(&move->last, &sample))
+      move->start = move->last;
+  }
+  if (sample.down && move->caption && !move->moved) {
+    if (sample.client.width != move->start.client.width ||
+        sample.client.height != move->start.client.height)
+      move->caption = FALSE;
+    else
+      move->moved = follows_dock_pointer(&move->start, &sample);
+  }
+  gboolean dropped = !sample.down && move->last.down && move->moved &&
+      dock_position_changed(&move->start, &sample);
+  if (!sample.down) {
+    move->caption = FALSE;
+    move->moved = FALSE;
+    move->suppressed = FALSE;
+  }
+  move->last = sample;
+  if (!dropped)
+    return 0;
+  result[0] = sample.x;
+  result[1] = sample.y;
+  result[2] = sample.frame.x;
+  result[3] = sample.frame.y;
+  result[4] = sample.client.width;
+  result[5] = sample.client.height;
+  return 1;
+}
+#else
+static void cancel_dock_move(Node *node) {}
+int32_t mg_dock_poll_x11(Node *floating, int32_t result[6]) {
+  return -1;
+}
+#endif

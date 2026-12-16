@@ -6,13 +6,16 @@ import std.path as paths;
 import std.process as process;
 import "surface_types.ml2" as types;
 import "clipboard_text.ml2" as clipboard;
+import "minigui.ml" as gui;
 
 extern ptr mgs_open(cstr title, i32 width, i32 height, i32 transient, i32 percent,
     i32 x, i32 y, i32 placed, i32 maximized) from "$ORIGIN/libminigui_gtk.so";
 extern void mgs_close(ptr window) from "$ORIGIN/libminigui_gtk.so";
+extern ptr mgs_host(ptr window, i64 id) from "$ORIGIN/libminigui_gtk.so";
 extern i32 mgs_poll(ptr window, bytes packet) from "$ORIGIN/libminigui_gtk.so";
 extern void mgs_dimensions(ptr window, bytes packet) from "$ORIGIN/libminigui_gtk.so";
 extern void mgs_placement(ptr window, bytes packet) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_client_position(ptr window, i32 samplePointer, bytes packet) from "$ORIGIN/libminigui_gtk.so";
 extern i32 mgs_pointer(ptr window, cstr shape) from "$ORIGIN/libminigui_gtk.so";
 extern i32 mgs_shape(ptr window, i32 shape, i32 x, i32 y, i32 width, i32 height,
     i32 radius, u32 color) from "$ORIGIN/libminigui_gtk.so";
@@ -40,6 +43,8 @@ struct Window
     int dpi;
     bool closed;
     dynamic packet;
+    string title;
+    dynamic application;
 }
 
 bool windowOpen = false;
@@ -93,7 +98,20 @@ dynamic open(string title, int width, int height, bool transient = false, int pe
     dynamic packet = bytes(40, 0);
     mgs_dimensions(handle, packet);
     windowOpen = true;
-    return Window(handle, bin.readU32LE(packet, 0), bin.readU32LE(packet, 4), bin.readU32LE(packet, 8), false, packet);
+    return Window(handle, bin.readU32LE(packet, 0), bin.readU32LE(packet, 4), bin.readU32LE(packet, 8), false, packet, title, null);
+}
+
+dynamic hostApplication(dynamic window)
+{
+    if (!(window is Window) || window.closed) { return error(7182, "Surface has already closed or cannot host native controls"); }
+    if (window.application == null)
+    {
+        dynamic parent = mgs_host(window.handle, 1000);
+        if (parent == 0) { return error(7182, "Could not create the GTK control layer"); }
+        window.application = gui.Application._attachSurface(parent, window.title, window.width, window.height);
+    }
+    if (window.application.surfaceRoot.handle == 0) { return error(7182, "The surface application's controls have been disposed"); }
+    return window.application;
 }
 
 dynamic windowPlacement(dynamic window)
@@ -107,11 +125,23 @@ dynamic windowPlacement(dynamic window)
     return placement;
 }
 
+dynamic _clientPosition(dynamic window, int samplePointer)
+{
+    if (window.closed) { return null; }
+    dynamic packet = window.packet;
+    if (mgs_client_position(window.handle, samplePointer, packet) == 0) { return null; }
+    return [signed32(packet, 0), signed32(packet, 4)];
+}
+
+dynamic screenOrigin(dynamic window) { return _clientPosition(window, 0); }
+dynamic pointerPosition(dynamic window) { return _clientPosition(window, 1); }
+
 dynamic close(dynamic window)
 {
     global windowOpen;
     if (window.closed) { return true; }
     window.closed = true;
+    if (window.application != null) { gui.Application.dispose(window.application); }
     mgs_close(window.handle);
     window.handle = 0;
     windowOpen = false;
@@ -123,9 +153,8 @@ bool setPointer(dynamic window, string shape)
     return !window.closed && mgs_pointer(window.handle, shape) != 0;
 }
 
-dynamic poll(dynamic window)
+dynamic pollSurface(dynamic window)
 {
-    if (window.closed) { return types.event("close"); }
     dynamic packet = window.packet;
     int kind = mgs_poll(window.handle, packet);
     window.width = bin.readU32LE(packet, 20);
@@ -154,6 +183,26 @@ dynamic poll(dynamic window)
     int modifiers = bin.readU32LE(packet, 12);
     return types.event(label, input, signed32(packet, 0), signed32(packet, 4), signed32(packet, 8), 0, 0,
         (modifiers & 1) != 0, (modifiers & 2) != 0, (modifiers & 4) != 0, bin.readU32LE(packet, 16));
+}
+
+dynamic poll(dynamic window)
+{
+    if (window.closed) { return types.event("close"); }
+    dynamic event = pollSurface(window);
+    if (window.application != null && event.kind != "close")
+    {
+        dynamic app = window.application;
+        if (app.surfaceRoot.handle != 0)
+        {
+            gui.Application.resizeWindow(app, app.surfaceRoot, window.width, window.height);
+            for (int i = 0; i < 32 && !window.closed; i++)
+            {
+                if (!gui.Application.pump(app, false)) { break; }
+            }
+        }
+    }
+    if (window.closed) { return types.event("close"); }
+    return event;
 }
 
 dynamic getClipboardText(dynamic window)
@@ -269,6 +318,12 @@ dynamic setTitle(dynamic window, string title)
 {
     if (window.closed) { return false; }
     mgs_set_title(window.handle, title);
+    window.title = title;
+    if (window.application != null)
+    {
+        window.application.surfaceRoot.text = title;
+        window.application.surfaceRoot.lastText = title;
+    }
     return true;
 }
 

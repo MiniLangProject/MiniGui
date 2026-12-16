@@ -5,10 +5,18 @@ import "presentation.ml2" as geometry;
 import "dock_host.ml2" as dockHosts;
 import "surface_types.ml2" as dockEvents;
 #if TARGET_OS == "windows"
-import "surface_windows.ml2" as dockWindows;
+import "surface_windows.ml2" as dockDesktop;
+#if !defined(MINIGUI_SYSTEM_ONLY)
 import std.bytes as dockBytes;
 extern i32 mg_dock_watch(ptr window) from "minigui_desktop.dll";
 extern i32 mg_dock_poll(ptr floating, ptr surface, bytes result) from "minigui_desktop.dll";
+#endif
+#elif TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY)
+import "surface_linux.ml2" as dockDesktop;
+import "minigui.ml" as gui;
+import std.bytes as dockBytes;
+extern i32 mg_dock_poll_x11(ptr floating, bytes result) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_dock_poll(ptr floating, ptr surfaceWindow, bytes result) from "$ORIGIN/libminigui_gtk.so";
 #endif
 
 struct DockTarget { string area; dynamic bounds; }
@@ -195,40 +203,98 @@ dynamic present(dynamic state, dynamic dockHost, dynamic normalBounds, dynamic t
     return dockHosts.show(dockHost, normalBounds);
 }
 
-#if TARGET_OS == "windows"
+#if TARGET_OS == "windows" || (TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY))
 // Pointer sampling also sees moves over native children and outside the surface.
 dynamic handleWindow(dynamic state, dynamic window, dynamic event, dynamic headers,
     dynamic targets, dynamic tabs, int now, dynamic floatSize, bool focusInsideOverlay)
 {
-    dynamic origin = dockWindows.screenOrigin(window);
+    dynamic origin = null;
+#if TARGET_OS == "windows"
+    origin = dockDesktop.screenOrigin(window);
     if (origin == null) { return false; }
-    dynamic changed = handle(state, event, headers, targets, tabs, now, origin[0], origin[1], floatSize);
+#else
+    if (state.dragging && event.kind == "mouseup" && event.key == 1)
+    { origin = dockDesktop.screenOrigin(window); }
+#endif
+    // Drop coordinates stay client-relative when the compositor has no global origin.
+    int screenX = 0;
+    int screenY = 0;
+    if (origin != null)
+    {
+        screenX = origin[0];
+        screenY = origin[1];
+    }
+    dynamic changed = handle(state, event, headers, targets, tabs, now, screenX, screenY, floatSize);
     if ((state.revealed != "" || state.hovered != "") && state.pressed == "")
     {
-        dynamic pointer = dockWindows.pointerPosition(window);
+        dynamic pointer = dockDesktop.pointerPosition(window);
         if (pointer != null)
         {
             handle(state, dockEvents.event("move", "", 0, pointer[0], pointer[1]), [], [], tabs,
-                now, origin[0], origin[1], floatSize);
+                now, screenX, screenY, floatSize);
         }
+#if TARGET_OS == "linux"
+        else
+        {
+            // A compositor can stop reporting the pointer after it leaves the surface.
+            state.hovered = "";
+            if (state.revealed != "" && state.hideAt < 0) { state.hideAt = now + 250; }
+        }
+#endif
     }
     return tick(state, now, focusInsideOverlay) || changed;
 }
-// Observe the standard title-bar drag of a floating native pane.
+#endif
+#if TARGET_OS == "windows" || TARGET_OS == "linux"
+// Complete a title-bar drag or a Wayland dock-grip drop.
 dynamic pollFloating(dynamic state, dynamic surfaceWindow, dynamic pane, dynamic targets)
 {
-    if (pane.window == null) { return false; }
+#if defined(MINIGUI_SYSTEM_ONLY)
+#if TARGET_OS == "windows"
+    return error(7184, "System title-bar docking requires the MiniGui desktop extension");
+#else
+    return error(7184, "Native docking requires the MiniGui GTK surface");
+#endif
+#else
+    if (pane.window == null || surfaceWindow.closed) { return false; }
     dynamic model = dock.find(state.workspace, pane.id);
     if (model == null || model.mode != "floating") { return false; }
-    if (mg_dock_watch(pane.window.handle) == 0) { return error(7184, "Cannot observe the floating pane"); }
     dynamic drop = bytes(24, 0);
+    int originX = 0;
+    int originY = 0;
+#if TARGET_OS == "windows"
+    if (mg_dock_watch(pane.window.handle) == 0) { return error(7184, "Cannot observe the floating pane"); }
     if (mg_dock_poll(pane.window.handle, surfaceWindow.handle, drop) == 0) { return false; }
-    dynamic target = findTarget(targets, dockWindows.signed32(drop, 0), dockWindows.signed32(drop, 4));
+#else
+    int status = mg_dock_poll_x11(pane.window.handle, drop);
+    if (status < 0)
+    {
+        if (mgs_dock_poll(pane.window.handle, surfaceWindow.handle, drop) == 0) { return false; }
+        dynamic target = findTarget(targets, dockDesktop.signed32(drop, 0), dockDesktop.signed32(drop, 4));
+        if (target == null) { return false; }
+        return dock.move(state.workspace, pane.id, target.area, "docked");
+    }
+    if (status == 0) { return false; }
+    dynamic origin = dockDesktop.screenOrigin(surfaceWindow);
+    if (origin == null) { return false; }
+    originX = origin[0];
+    originY = origin[1];
+#endif
+    dynamic target = findTarget(targets, dockDesktop.signed32(drop, 0) - originX, dockDesktop.signed32(drop, 4) - originY);
     if (target != null) { dock.move(state.workspace, pane.id, target.area, "docked"); }
-    else {
-        model.bounds = geometry.Rect(dockWindows.signed32(drop, 8), dockWindows.signed32(drop, 12),
-            dockBytes.readU32LE(drop, 16), dockBytes.readU32LE(drop, 20));
+    else
+    {
+        int width = dockBytes.readU32LE(drop, 16);
+        int height = dockBytes.readU32LE(drop, 20);
+#if TARGET_OS == "linux"
+        // The GTK bridge reports client dimensions. Window.setBounds takes the
+        // portable outer dimensions used by the docking model.
+        width += gui._referenceWindowFrameWidth;
+        height += gui._referenceWindowFrameHeight;
+#endif
+        model.bounds = geometry.Rect(dockDesktop.signed32(drop, 8), dockDesktop.signed32(drop, 12), width, height);
     }
     return true;
+#endif
 }
 #endif

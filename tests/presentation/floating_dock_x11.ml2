@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.dock_host as panes;
+import MiniGuiLib.dock_interaction as drag;
+import MiniGuiLib.docking as dock;
+import MiniGuiLib.minigui as gui;
+import MiniGuiLib.presentation as presentation;
+import MiniGuiLib.surface as surface;
+import MiniGuiLib.surface_linux as desktop;
+import MiniGuiLib.view_host as hosts;
+import std.fs as fs;
+import std.time as clock;
+
+struct Probe { bool clicked; }
+
+dynamic require(bool condition, string detail)
+{
+    if (!condition) { return error(7908, "X11 floating dock: " + detail); }
+    return true;
+}
+
+dynamic createContent(dynamic app, dynamic panel, string id, int x, int y)
+{
+    return gui.Button.create(app, panel, id, "Docked content", x, y, 80, 28);
+}
+
+dynamic onClick(dynamic probe, dynamic event)
+{
+    probe.clicked = true;
+    return 0;
+}
+
+void pump(dynamic window)
+{
+    dynamic event = surface.poll(window);
+    require(event.kind != "close", "the presentation surface closed early");
+    if (event.kind == "redraw" || event.kind == "resize")
+    {
+        surface.clear(window, 0xDCE8F0);
+        surface.present(window);
+    }
+}
+
+void waitWithoutDrop(dynamic window, dynamic state, dynamic pane, dynamic targets, string marker)
+{
+    int deadline = clock.ticks() + 8000;
+    while (!fs.isFile(marker))
+    {
+        pump(window);
+        require(!drag.pollFloating(state, window, pane, targets), "programmatic reposition emitted a drop");
+        drag.present(state, pane, pane.docked.bounds, []);
+        require(clock.ticks() < deadline, "test driver did not advance");
+        clock.sleep(6);
+    }
+}
+
+void waitForDrop(dynamic window, dynamic state, dynamic pane, dynamic targets)
+{
+    int deadline = clock.ticks() + 8000;
+    while (true)
+    {
+        pump(window);
+        bool dropped = drag.pollFloating(state, window, pane, targets);
+        drag.present(state, pane, pane.docked.bounds, []);
+        if (dropped) { return; }
+        require(clock.ticks() < deadline, "title-bar gesture did not produce a drop");
+        clock.sleep(6);
+    }
+}
+
+int main(dynamic args)
+{
+    if (len(args) != 1) { return 2; }
+    string signals = args[0];
+    dynamic window = surface.openPlaced("MiniGui X11 dock starting", [80, 80, 600, 440, false]);
+    defer surface.close(window);
+    dynamic bounds = presentation.Rect(105, 100, 200, 140);
+    dynamic host = hosts.fromSurface(window, "docked", bounds);
+    dynamic home = presentation.Rect(680, 90, 220, 165);
+    dynamic model = dock.Pane("pane", "MiniGui X11 floating pane", "left", "floating", home, true);
+    dynamic workspace = dock.Workspace([model]);
+    dynamic pane = panes.create(workspace, "pane", host, createContent);
+    dynamic state = drag.create(workspace);
+    dynamic targets = [drag.DockTarget("right", bounds)];
+    panes.show(pane, bounds);
+
+    surface.setTitle(window, "MiniGui X11 dock observing");
+    waitWithoutDrop(window, state, pane, targets, signals + "/move");
+    dynamic origin = desktop.screenOrigin(window);
+    require(origin != null, "X11 window has no screen origin");
+    gui.Control.setPosition(pane.window, origin[0] + 112, origin[1] + 112);
+    surface.setTitle(window, "MiniGui X11 dock programmatic move");
+    waitWithoutDrop(window, state, pane, targets, signals + "/restore");
+    require(model.mode == "floating" && model.bounds.x == home.x && model.bounds.y == home.y,
+        "programmatic reposition changed the docking model");
+
+    gui.Control.setPosition(pane.window, home.x, home.y);
+    surface.setTitle(window, "MiniGui X11 dock drag ready");
+    waitForDrop(window, state, pane, targets);
+    require(model.mode == "floating" && model.bounds.y > home.y + 100
+        && model.bounds.width > 0 && model.bounds.height > 0,
+        "drag outside any target did not preserve the new floating bounds");
+
+    surface.setTitle(window, "MiniGui X11 dock outside drop");
+    waitForDrop(window, state, pane, targets);
+    require(model.mode == "docked" && model.area == "right", "drop did not dock into the target");
+    panes.show(pane, bounds);
+    require(pane.mounted == host && host.content.handle != 0, "redocking did not remount the native component");
+    dynamic probe = Probe(false);
+    gui.Events.bindClick(host.app, host.content, onClick, probe);
+    surface.setTitle(window, "MiniGui X11 dock redocked");
+    int deadline = clock.ticks() + 8000;
+    while (!probe.clicked)
+    {
+        pump(window);
+        require(clock.ticks() < deadline, "redocked button did not receive its click");
+        clock.sleep(6);
+    }
+    panes.detach(pane);
+    print("MiniGui X11 floating dock passed");
+    return 0;
+}

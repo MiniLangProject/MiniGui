@@ -1,9 +1,13 @@
 /* Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0 */
 #include <gtk/gtk.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 #include <libayatana-appindicator/app-indicator.h>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+#include "minigui_host.h"
 
 enum { CLOSE = 1, REDRAW, RESIZE, DPI_CHANGED, CAPTURE_LOST, DOWN, UP, MOVE, WHEEL, KEY,
        TRAY_RESTORE, TRAY_EXIT };
@@ -14,7 +18,8 @@ typedef struct {
 } SurfaceEvent;
 
 typedef struct {
-    GtkWidget *window, *area;
+    GtkWidget *window, *area, *overlay;
+    Node *host;
     cairo_surface_t *back, *front;
     cairo_t *paint;
     PangoLayout *layout;
@@ -37,6 +42,12 @@ typedef struct {
 } Surface;
 
 static void close_tray(Surface *s);
+GtkWidget *mg_accessible_canvas_new(void);
+
+GtkWidget *mgs_accessibility_widget(void *surface)
+{
+    return ((Surface *)surface)->area;
+}
 
 static void enqueue(Surface *s, SurfaceEvent event)
 {
@@ -273,8 +284,10 @@ Surface *mgs_open(const char *title, int width, int height, int transient, int p
     if (!gtk_init_check(NULL, NULL)) return NULL;
     Surface *s = g_new0(Surface, 1);
     s->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    s->area = gtk_drawing_area_new();
-    gtk_container_add(GTK_CONTAINER(s->window), s->area);
+    s->area = mg_accessible_canvas_new();
+    s->overlay = gtk_overlay_new();
+    gtk_container_add(GTK_CONTAINER(s->overlay), s->area);
+    gtk_container_add(GTK_CONTAINER(s->window), s->overlay);
     if (transient) {
         gtk_window_set_decorated(GTK_WINDOW(s->window), FALSE);
         gtk_window_set_skip_taskbar_hint(GTK_WINDOW(s->window), TRUE);
@@ -347,10 +360,17 @@ Surface *mgs_open(const char *title, int width, int height, int transient, int p
     return s;
 }
 
+Node *mgs_host(Surface *s, int64_t id)
+{
+    if (!s->host) s->host = mg_attach_surface(s->window, GTK_OVERLAY(s->overlay), id);
+    return s->host;
+}
+
 void mgs_close(Surface *s)
 {
     close_tray(s);
     gtk_im_context_set_client_window(s->input, NULL);
+    if (s->host) mg_release_surface(s->host);
     gtk_widget_destroy(s->window);
     while (!g_queue_is_empty(&s->events)) g_free(g_queue_pop_head(&s->events));
     g_hash_table_destroy(s->images);
@@ -391,6 +411,39 @@ void mgs_placement(Surface *s, int32_t *packet)
         (s->normal_x + s->normal_width) * s->scale, (s->normal_y + s->normal_height) * s->scale,
         gtk_window_is_maximized(GTK_WINDOW(s->window)) };
     memcpy(packet, placement, sizeof(placement));
+}
+
+int mgs_client_position(Surface *s, int pointer_position, int32_t *packet)
+{
+    GdkWindow *client = gtk_widget_get_window(s->area);
+    if (!client) return FALSE;
+    GdkDisplay *display = gdk_window_get_display(client);
+    gboolean global_position = FALSE;
+#ifdef GDK_WINDOWING_X11
+    global_position = GDK_IS_X11_DISPLAY(display);
+#endif
+    if (!pointer_position) {
+        int x, y;
+        if (!global_position || !gdk_window_get_origin(client, &x, &y)) return FALSE;
+        int32_t coordinates[] = { x * s->scale, y * s->scale };
+        memcpy(packet, coordinates, sizeof(coordinates));
+        return TRUE;
+    }
+
+    GdkSeat *seat = gdk_display_get_default_seat(display);
+    GdkDevice *pointer = seat ? gdk_seat_get_pointer(seat) : NULL;
+    if (!pointer) return FALSE;
+    if (!global_position) {
+        GdkWindow *under_pointer = gdk_device_get_window_at_position(pointer, NULL, NULL);
+        if (!under_pointer || gdk_window_get_toplevel(under_pointer) != gtk_widget_get_window(s->window))
+            return FALSE;
+    }
+    double x = NAN, y = NAN;
+    gdk_window_get_device_position_double(client, pointer, &x, &y, NULL);
+    if (!isfinite(x) || !isfinite(y)) return FALSE;
+    int32_t coordinates[] = { x * s->scale, y * s->scale };
+    memcpy(packet, coordinates, sizeof(coordinates));
+    return TRUE;
 }
 
 int mgs_pointer(Surface *s, const char *shape)

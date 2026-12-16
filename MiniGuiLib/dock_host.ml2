@@ -5,6 +5,10 @@ import "minigui.ml" as gui;
 import "presentation.ml2" as geometry;
 import "view_host.ml2" as hosts;
 
+#if TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY)
+extern i32 mgs_dock_grip(ptr floating) from "$ORIGIN/libminigui_gtk.so";
+#endif
+
 struct DockHost
 {
     dynamic workspace;
@@ -16,6 +20,7 @@ struct DockHost
     dynamic context;
     dynamic onDetach;
     dynamic mounted;
+    dynamic appliedBounds = null;
 }
 
 dynamic create(dynamic workspace, string id, dynamic docked, dynamic factory,
@@ -28,6 +33,7 @@ bool hideFloating(dynamic pane)
 {
     if (pane.window == null) { return true; }
     gui.Control.setVisible(pane.window, false);
+    pane.appliedBounds = null;
     return true;
 }
 
@@ -63,6 +69,13 @@ dynamic ensureFloating(dynamic pane, dynamic model)
         dynamic rect = model.bounds;
         dynamic window = gui.Window.create(pane.docked.app, pane.id + "_floating", model.title, rect.width, rect.height);
         if (window.handle == 0) { return error(7184, "Could not create floating pane window"); }
+#if TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY)
+        if (pane.docked.app.surfaceRoot != null && mgs_dock_grip(window.handle) < 0)
+        {
+            gui.Window.close(window);
+            return error(7184, "Could not install the floating pane's dock grip");
+        }
+#endif
         pane.window = window;
         pane.floating = hosts.create(pane.docked.app, window, pane.id + "_floating_host",
             geometry.Rect(0, 0, window.width, window.height));
@@ -101,9 +114,21 @@ dynamic show(dynamic pane, dynamic bounds)
     if (model.mode == "floating")
     {
         dynamic rect = model.bounds;
-        gui.Control.setBounds(pane.window, rect.x, rect.y, rect.width, rect.height);
+        dynamic previous = pane.appliedBounds;
+        bool showWindow = previous == null || !pane.window.visible;
+        // Reapplying placement during a native drag would interrupt the window manager.
+        if (previous == null || previous.x != rect.x || previous.y != rect.y ||
+            previous.width != rect.width || previous.height != rect.height)
+        {
+            if (!gui.Control.setBounds(pane.window, rect.x, rect.y, rect.width, rect.height)) { return false; }
+            pane.appliedBounds = geometry.Rect(rect.x, rect.y, rect.width, rect.height);
+        }
         hosts.arrange(target, geometry.Rect(0, 0, gui.Window.getClientWidth(pane.window), gui.Window.getClientHeight(pane.window)));
-        gui.Window.show(pane.window);
+        if (showWindow)
+        {
+            if (!gui.Window.show(pane.window)) { pane.appliedBounds = null; return false; }
+            pane.window.visible = true;
+        }
     }
     else
     {

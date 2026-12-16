@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.automation_linux;
+import "automation_tree.ml2" as automationTree;
+import "surface_linux.ml2" as gtkSurfaceTypes;
+import std.bytes as bin;
+import std.ds.list as lists;
+import std.ds.hashmap as maps;
+
+extern i32 mgs_atk_begin(ptr surfaceWindow, i32 focused) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_atk_add(ptr surfaceWindow, i32 id, i32 parent, cstr role, cstr name, cstr description,
+    cstr accessibleId, i32 x, i32 y, i32 width, i32 height, u32 flags) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_atk_commit(ptr surfaceWindow) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_atk_poll(ptr surfaceWindow, bytes output) from "$ORIGIN/libminigui_gtk.so";
+extern void mgs_atk_focus(ptr surfaceWindow) from "$ORIGIN/libminigui_gtk.so";
+
+struct Automation { dynamic window; dynamic ids; int nextId; dynamic active; dynamic focusChanged; dynamic context; }
+
+dynamic create(dynamic surfaceWindow, dynamic focusChanged = null, dynamic context = null)
+{
+    if (!(surfaceWindow is gtkSurfaceTypes.Window) || surfaceWindow.closed)
+    { return error(7186, "Accessibility requires an open native surface"); }
+    return Automation(surfaceWindow, maps.HashMap.@new(), 2, [], focusChanged, context);
+}
+
+bool add(dynamic automation, int id, int parent, dynamic element, int flags)
+{
+    dynamic r = element.bounds;
+    return mgs_atk_add(automation.window.handle, id, parent, element.role, element.name, element.description,
+        element.id, r.x, r.y, r.width, r.height, flags) != 0;
+}
+
+dynamic publish(dynamic automation, dynamic root, string focused = "")
+{
+    if (automation.window.closed || root == null) { return error(7186, "Accessibility requires an open surface and a tree root"); }
+    if (mgs_atk_begin(automation.window.handle, automationTree.focusId(automation, root, focused)) == 0)
+    { return error(7186, "Could not install GTK accessibility"); }
+    dynamic staged = lists.List.@new();
+    automationTree.stage(automation, staged, maps.HashMap.@new(), root, 1, 0, true, add);
+    if (mgs_atk_commit(automation.window.handle) == 0) { return error(7186, "Could not publish GTK accessibility tree"); }
+    automation.active = staged.toArray();
+    return true;
+}
+
+dynamic grabFocus(dynamic automation)
+{
+    mgs_atk_focus(automation.window.handle);
+    return true;
+}
+
+// AT-SPI queues requests in GTK. Application callbacks still run in the surface loop.
+int drain(dynamic automation, int budget = 32)
+{
+    dynamic message = bytes(8, 0);
+    int processed = 0;
+    while (processed < budget && !automation.window.closed && mgs_atk_poll(automation.window.handle, message) != 0)
+    {
+        automationTree.dispatch(automation, bin.readU32LE(message, 0), bin.readU32LE(message, 4), grabFocus);
+        processed += 1;
+    }
+    return processed;
+}

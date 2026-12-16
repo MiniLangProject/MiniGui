@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.automation_tree;
+import "accessibility.ml2" as elements;
+
+int stableId(dynamic automation, string id)
+{
+    int value = automation.ids.getOr(id, 0);
+    if (value != 0) { return value; }
+    value = automation.nextId;
+    automation.nextId = value + 1;
+    automation.ids.set(id, value);
+    return value;
+}
+
+int focusId(dynamic automation, dynamic root, string focused)
+{
+    dynamic focus = elements.find(root, focused, true);
+    if (focus == null || !focus.focusable) { return 0; }
+    if (focus.id == root.id) { return 1; }
+    return stableId(automation, focus.id);
+}
+
+dynamic stage(dynamic automation, dynamic staged, dynamic seen, dynamic element, int id, int parent,
+    bool enabled, dynamic append)
+{
+    if (staged.len() >= 8192) { return error(7186, "Accessibility tree is too large"); }
+    if (element.id == "" || seen.has(element.id)) { return error(7186, "Missing or duplicate accessibility element ID"); }
+    seen.set(element.id, true);
+    enabled = enabled && element.enabled;
+    int flags = 0;
+    if (enabled) { flags = flags | 1; }
+    if (element.focusable) { flags = flags | 2; }
+    if (element.invoke != null) { flags = flags | 4; }
+    if (!append(automation, id, parent, element, flags)) { return error(7186, "Cannot stage accessibility element"); }
+    staged.add([id, element, enabled]);
+    foreach (child in element.children)
+    { stage(automation, staged, seen, child, stableId(automation, child.id), id, enabled, append); }
+    return true;
+}
+
+dynamic dispatch(dynamic automation, int id, int action, dynamic focus)
+{
+    foreach (entry in automation.active)
+    {
+        if (entry[0] != id || !entry[2]) { continue; }
+        dynamic element = entry[1];
+        if (action == 1 && element.invoke != null) { element.invoke(element.context); }
+        if (action == 2 && element.focusable)
+        {
+            focus(automation);
+            if (automation.focusChanged != null) { automation.focusChanged(automation.context, element.id); }
+        }
+        break;
+    }
+    return true;
+}

@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.minigui as gui;
+import std.fs as fs;
+import std.string as strings;
+import std.time as clock;
+
+#if TARGET_OS == "windows"
+extern ptr SendMessageW(ptr window, u32 message, ptr key, ptr data) from "user32.dll";
+#endif
+
+struct Changes
+{
+    int count;
+}
+
+void onChange(dynamic changes, dynamic event)
+{
+    changes.count = changes.count + 1;
+}
+
+string normalized(dynamic editor)
+{
+    return strings.replaceAll(strings.replaceAll(gui.Control.getText(editor), "\r\n", "\n"), "\r", "\n");
+}
+
+dynamic require(bool condition, string detail)
+{
+    if (!condition) { return error(7913, "CodeEditor gutter: " + detail); }
+    return true;
+}
+
+void waitStage(dynamic app, dynamic window, string stages, string phase)
+{
+    gui.Window.setTitle(window, "MiniGui CodeEditor gutter " + phase);
+    int deadline = clock.ticks() + 7000;
+    while (!fs.isFile(stages + "/" + phase))
+    {
+        gui.Application.pump(app, false);
+        require(clock.ticks() < deadline, "test driver timed out during " + phase);
+        clock.sleep(4);
+    }
+}
+
+void navigate(dynamic app, dynamic window, dynamic editor, string stages, string phase, int offset)
+{
+    gui.Control.focus(editor);
+#if TARGET_OS == "windows"
+    SendMessageW(editor.handle, 0x00b1, offset, offset); // EM_SETSEL
+    SendMessageW(editor.handle, 0x00b7, 0, 0); // EM_SCROLLCARET
+#else
+    waitStage(app, window, stages, "scroll-" + phase);
+#endif
+}
+
+void checkClick(dynamic app, dynamic window, dynamic editor, dynamic changes, string phase, string expected)
+{
+    gui.Control.setText(editor, "one\ntwo\nthree");
+    gui.Control.focus(editor);
+    while (gui.Application.pump(app, false)) {}
+    changes.count = 0;
+    gui.Window.setTitle(window, "MiniGui CodeEditor gutter " + phase);
+    int deadline = clock.ticks() + 7000;
+    while (normalized(editor) != expected || changes.count == 0)
+    {
+        gui.Application.pump(app, false);
+        require(clock.ticks() < deadline, phase + " produced " + strings.replaceAll(normalized(editor), "\n", "<LF>"));
+        clock.sleep(4);
+    }
+    require(changes.count == 1, "gutter navigation and typing issue one text change");
+}
+
+int main(dynamic args)
+{
+    if (len(args) != 1) { return 2; }
+    string stages = args[0];
+    dynamic app = gui.Application.create();
+    dynamic window = gui.Window.create(app, "gutter", "MiniGui CodeEditor gutter loading", 480, 300);
+    dynamic editor = gui.CodeEditor.create(app, window, "code", "", 8, 8, 420, 174);
+    dynamic other = gui.Button.create(app, window, "other", "Other focus", 8, 192, 106, 26);
+    dynamic changes = Changes(0);
+    gui.Events.bindChanged(app, editor, onChange, changes);
+    gui.Window.show(window);
+
+    gui.Control.focus(other);
+    waitStage(app, window, stages, "empty");
+    string many = "";
+    for (int line = 0; line < 129; line++) { many = many + "\n"; }
+    gui.Control.setText(editor, many);
+    navigate(app, window, editor, stages, "top", 0);
+    gui.Control.focus(other);
+    waitStage(app, window, stages, "top");
+    navigate(app, window, editor, stages, "bottom", len(many));
+    gui.Control.focus(other);
+    waitStage(app, window, stages, "bottom");
+    navigate(app, window, editor, stages, "returned", 0);
+    gui.Control.focus(other);
+    waitStage(app, window, stages, "returned");
+    require(normalized(editor) == many, "painting and scrolling preserve the document text");
+
+    checkClick(app, window, editor, changes, "click", "one\nXtwo\nthree");
+    checkClick(app, window, editor, changes, "ctrl-click", "one\nX\nthree");
+    checkClick(app, window, editor, changes, "shift-click", "X\nthree");
+    checkClick(app, window, editor, changes, "double-click", "one\nX\nthree");
+    gui.Application.dispose(app);
+    print("MiniGui native CodeEditor gutter passed");
+    return 0;
+}

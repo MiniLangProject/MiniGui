@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.minigui as gui;
+import std.string as strings;
+import std.time as clock;
+
+#if TARGET_OS == "windows"
+extern ptr SendMessageW(ptr window, u32 message, ptr key, ptr data) from "user32.dll";
+extern bool GetKeyboardState(bytes state) from "user32.dll";
+extern bool SetKeyboardState(bytes state) from "user32.dll";
+#endif
+
+struct Probe
+{
+    string text;
+    int calls;
+}
+
+string normalized(string text)
+{
+    return strings.replaceAll(strings.replaceAll(text, "\r\n", "\n"), "\r", "\n");
+}
+
+void changed(dynamic probe, dynamic event)
+{
+    probe.text = normalized(event.newValue);
+    probe.calls = probe.calls + 1;
+}
+
+void prepare(dynamic app, dynamic window, dynamic editor, dynamic probe, string phase, string initial, int limit)
+{
+    gui.Control.setMaxLength(editor, 0);
+    gui.Control.setText(editor, initial);
+    if (limit > 0) { gui.Control.setMaxLength(editor, limit); }
+    gui.Control.focus(editor);
+    while (gui.Application.pump(app, false)) {}
+    probe.text = "";
+    probe.calls = 0;
+    gui.Window.setTitle(window, "MiniGui CodeEditor " + phase);
+}
+
+dynamic verify(dynamic app, dynamic editor, dynamic probe, string phase, string expected)
+{
+    int deadline = clock.ticks() + 5000;
+    while (normalized(gui.Control.getText(editor)) != expected || probe.text != expected)
+    {
+        gui.Application.pump(app, false);
+        if (clock.ticks() >= deadline)
+        {
+            return error(7912, "CodeEditor " + phase + " produced text "
+                + strings.replaceAll(normalized(gui.Control.getText(editor)), "\n", "<LF>")
+                + " and callback " + strings.replaceAll(probe.text, "\n", "<LF>"));
+        }
+        clock.sleep(4);
+    }
+    if (probe.calls != 1)
+    {
+        return error(7912, "CodeEditor " + phase + " reported " + str(probe.calls) + " change callbacks");
+    }
+    return true;
+}
+
+dynamic check(dynamic app, dynamic window, dynamic editor, dynamic probe, string phase, string initial, string expected, int limit)
+{
+    prepare(app, window, editor, probe, phase, initial, limit);
+    return verify(app, editor, probe, phase, expected);
+}
+
+dynamic checkTab(dynamic app, dynamic window, dynamic editor, dynamic probe, string phase, string initial,
+                 string expected, int anchor, int caret, bool outdent, int limit)
+{
+    prepare(app, window, editor, probe, phase, initial, limit);
+#if TARGET_OS == "windows"
+    SendMessageW(editor.handle, 0x00b1, anchor, caret); // EM_SETSEL
+    dynamic keys = bytes(256, 0);
+    if (!GetKeyboardState(keys)) { return error(7912, "Could not read the native keyboard state"); }
+    int savedShift = keys[16];
+    keys[16] = 0;
+    if (outdent) { keys[16] = 128; }
+    if (!SetKeyboardState(keys)) { return error(7912, "Could not set the test modifier"); }
+    SendMessageW(editor.handle, 0x0100, 9, 0x000f0001); // WM_KEYDOWN, VK_TAB
+    SendMessageW(editor.handle, 0x0102, 9, 0x000f0001); // Translated WM_CHAR
+    keys[16] = savedShift;
+    SetKeyboardState(keys);
+#endif
+    return verify(app, editor, probe, phase, expected);
+}
+
+dynamic checkHistory(dynamic app, dynamic window, dynamic editor, dynamic probe, string phase, string expected, bool redo)
+{
+    probe.text = "";
+    probe.calls = 0;
+    gui.Window.setTitle(window, "MiniGui CodeEditor " + phase);
+#if TARGET_OS == "windows"
+    if (redo) { SendMessageW(editor.handle, 0x0454, 0, 0); } // EM_REDO
+    else { SendMessageW(editor.handle, 0x00c7, 0, 0); } // EM_UNDO
+#endif
+    return verify(app, editor, probe, phase, expected);
+}
+
+int main(dynamic args)
+{
+    dynamic app = gui.Application.create();
+    dynamic window = gui.Window.create(app, "indent", "MiniGui CodeEditor loading", 480, 280);
+    dynamic editor = gui.CodeEditor.create(app, window, "code", "", 8, 8, 420, 210);
+    dynamic probe = Probe("", 0);
+    gui.Events.bindChanged(app, editor, changed, probe);
+    gui.CodeEditor.setLanguage(editor, "minilang");
+    gui.Window.show(window);
+    check(app, window, editor, probe, "mixed", "  \tcode", "  \tcode\n  \t", 0);
+    check(app, window, editor, probe, "split", "    code", "  \n    code", 0);
+    check(app, window, editor, probe, "column-zero", "    code", "\n    code", 0);
+    check(app, window, editor, probe, "blank", "    ", "    \n    ", 0);
+    check(app, window, editor, probe, "plain", "code", "code\n", 0);
+    check(app, window, editor, probe, "bounded", "    x", "    x\n ", 7);
+    checkTab(app, window, editor, probe, "tab-empty", "", "\t", 0, 0, false, 0);
+    checkTab(app, window, editor, probe, "tab-partial", "abcde", "ab\te", 2, 4, false, 0);
+    checkTab(app, window, editor, probe, "tab-boundary", "one\ntwo", "\tone\ntwo", 0, 4, false, 0);
+    string block = "if\n\n        return";
+    string indentedBlock = "\tif\n\n\t\treturn";
+    checkTab(app, window, editor, probe, "tab-block", block, indentedBlock, 0, len(block), false, 0);
+    int redrawDeadline = clock.ticks() + 200;
+    while (clock.ticks() < redrawDeadline)
+    {
+        gui.Application.pump(app, false);
+        clock.sleep(4);
+    }
+    checkHistory(app, window, editor, probe, "tab-undo", block, false);
+    checkHistory(app, window, editor, probe, "tab-redo", indentedBlock, true);
+    string indented = "\t  first\n   \tsecond\n           third\n\nend";
+    checkTab(app, window, editor, probe, "tab-outdent", indented, "  first\nsecond\n   third\n\nend",
+             len(indented), 0, true, 0);
+    checkTab(app, window, editor, probe, "tab-limited", "a\nb", "\ta\nb", 0, 3, false, 4);
+    gui.Application.dispose(app);
+    print("MiniGui native CodeEditor indentation passed");
+    return 0;
+}

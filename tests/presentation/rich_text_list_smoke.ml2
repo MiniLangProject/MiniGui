@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.minigui as gui;
+import MiniGuiLib.rich_text as rich;
+import std.fs as fs;
+import std.string as strings;
+import std.time as clock;
+
+dynamic require(bool condition, string detail)
+{
+    if (!condition) { return error(7908, "Native RTF list regression: " + detail); }
+    return true;
+}
+
+string documentText(dynamic editor)
+{
+    return strings.replaceAll(strings.replaceAll(gui.Control.getText(editor), "\r\n", "\n"), "\r", "\n");
+}
+
+void present(dynamic app, dynamic window, dynamic editor, dynamic focus, string expected, string phases, string phase)
+{
+    require(documentText(editor) == expected, "list markers leave the logical text unchanged during " + phase);
+    rich.select(editor, 0, 0);
+    gui.Control.focus(focus);
+    gui.Window.setTitle(window, "MiniGui rich lists " + phase);
+    int deadline = clock.ticks() + 10000;
+    while (!fs.isFile(phases + "/" + phase))
+    {
+        gui.Application.pump(app, false);
+        require(clock.ticks() < deadline, "test driver did not capture " + phase);
+        clock.sleep(6);
+    }
+}
+
+void nativeInput(dynamic app, dynamic window, dynamic editor, string expected, string phase)
+{
+    int finish = len(documentText(editor));
+    require(rich.select(editor, finish, finish) && gui.Control.focus(editor), "focus the terminal caret");
+    gui.Window.setTitle(window, "MiniGui rich lists " + phase);
+    int deadline = clock.ticks() + 10000;
+    while (documentText(editor) != expected)
+    {
+        gui.Application.pump(app, false);
+        require(clock.ticks() < deadline, "native key did not produce the expected text during " + phase
+            + ", got " + strings.replaceAll(documentText(editor), "\n", "<LF>"));
+        clock.sleep(6);
+    }
+}
+
+void checkOrdinals(dynamic editor, int count)
+{
+    string document = decode(rich.saveRtf(editor));
+    int cursor = 0;
+    for (int i = 0; i < count; i++)
+    {
+        int marker = strings.indexOf(document, "{\\pntext", cursor);
+        require(marker >= 0, "export every decimal label");
+        int close = strings.indexOf(document, "}", marker);
+        string label = " " + str(i) + ")\\tab";
+        int labelStart = strings.indexOf(document, label, marker);
+        require(labelStart >= 0 && labelStart + len(label) == close, "export consecutive decimal labels");
+        cursor = close + 1;
+    }
+    require(strings.indexOf(document, "{\\pntext", cursor) < 0, "export only the expected decimal labels");
+}
+
+void checkExitIndent(dynamic editor)
+{
+    string document = decode(rich.saveRtf(editor));
+    int lastNumber = strings.indexOf(document, " 1)\\tab}", 0);
+    int plain = strings.indexOf(document, "\\pard", lastNumber + 1);
+    require(lastNumber >= 0 && plain > lastNumber, "exit resets the formatting of the following paragraphs");
+    dynamic encoded = bytes(document);
+    foreach (command in ["\\li", "\\fi"])
+    {
+        int at = strings.indexOf(document, command, plain);
+        while (at >= 0)
+        {
+            int value = at + len(command);
+            require(encoded[value] == 48 && (encoded[value + 1] < 48 || encoded[value + 1] > 57),
+                "exit clears indentation in both trailing blank paragraphs");
+            at = strings.indexOf(document, command, value + 1);
+        }
+    }
+}
+
+void checkTerminalList(dynamic app, dynamic window, dynamic editor, dynamic focus, string phases, string prefix, string line)
+{
+    string filled = line + "\n" + line;
+    require(rich.loadRtf(editor, bytes(prefix + line + "}")), "load a single paragraph");
+    require(rich.select(editor, 0, len(line)) && rich.formatParagraph(editor, 1, 1080, 600, 0, 2),
+        "format a single decimal item");
+
+    nativeInput(app, window, editor, line + "\n", "enter-terminal");
+    checkOrdinals(editor, 2);
+    present(app, window, editor, focus, line + "\n", phases, "terminal-empty");
+
+    nativeInput(app, window, editor, filled, "type-terminal");
+    checkOrdinals(editor, 2);
+    present(app, window, editor, focus, filled, phases, "terminal-typed");
+
+    nativeInput(app, window, editor, filled + "\n", "enter-next");
+    checkOrdinals(editor, 3);
+    present(app, window, editor, focus, filled + "\n", phases, "terminal-next");
+
+    nativeInput(app, window, editor, filled + "\n\n", "exit-terminal");
+    checkOrdinals(editor, 2);
+    checkExitIndent(editor);
+    present(app, window, editor, focus, filled + "\n\n", phases, "terminal-exited");
+    require(rich.undo(editor), "undo exiting the list in one action");
+    checkOrdinals(editor, 3);
+    present(app, window, editor, focus, filled + "\n", phases, "terminal-undo");
+    require(rich.redo(editor), "redo exiting the list in one action");
+    checkOrdinals(editor, 2);
+    checkExitIndent(editor);
+    present(app, window, editor, focus, filled + "\n\n", phases, "terminal-redo");
+
+    require(rich.loadRtf(editor, bytes(prefix + line + "\\par\\par}")), "load a plain final empty paragraph");
+    require(rich.select(editor, len(line) + 1, len(line) + 1)
+        && rich.formatParagraph(editor, 1, 1080, 600, 0, 2), "format only the final empty paragraph");
+    checkOrdinals(editor, 1);
+    present(app, window, editor, focus, line + "\n", phases, "terminal-formatted");
+    require(rich.loadRtf(editor, rich.saveRtf(editor)), "reopen RTF with a final empty list item");
+    checkOrdinals(editor, 1);
+    present(app, window, editor, focus, line + "\n", phases, "terminal-reopened");
+}
+
+int main(dynamic args)
+{
+    if (len(args) != 1) { return 2; }
+    string phases = args[0];
+    dynamic app = gui.Application.create();
+    dynamic window = gui.Window.create(app, "list-oracle", "MiniGui rich lists loading", 480, 315);
+    dynamic editor = gui.RichTextBox.create(app, window, "rich", "", 8, 8, 430, 225);
+    dynamic focus = gui.Button.create(app, window, "focus", "Focus", 8, 235, 80, 28);
+    gui.Window.show(window);
+
+    string line = "MMMMMMMMMM";
+    string expected = line + "\n" + line + "\n" + line + "\n" + line;
+    string prefix = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\fnil Courier New;}}\\pard\\li1680\\fi-600\\f0\\fs36 ";
+    dynamic document = bytes(prefix + strings.replaceAll(expected, "\n", "\\par ") + "}");
+    require(rich.loadRtf(editor, document), "load the plain list sample");
+    present(app, window, editor, focus, expected, phases, "plain");
+
+    require(rich.select(editor, 0, len(expected)) && rich.formatParagraph(editor, 1, 1080, 600, 0, 1),
+        "format bullet paragraphs");
+    dynamic bullets = rich.saveRtf(editor);
+    require(rich.loadRtf(editor, bullets), "reopen the bullet list from RTF");
+    present(app, window, editor, focus, expected, phases, "bullets");
+
+    require(rich.select(editor, 0, len(expected)) && rich.formatParagraph(editor, 1, 1080, 600, 0, 2),
+        "format decimal paragraphs");
+    checkOrdinals(editor, 4);
+    present(app, window, editor, focus, expected, phases, "decimals");
+
+    require(rich.undo(editor), "undo decimal formatting");
+    present(app, window, editor, focus, expected, phases, "undone");
+
+    require(rich.loadRtf(editor, document), "restore plain paragraphs");
+    require(rich.select(editor, 0, len(line)) && rich.formatParagraph(editor, 1, 1080, 600, 0, 2),
+        "format a first decimal list");
+    int third = (len(line) + 1) * 2;
+    require(rich.select(editor, third, len(expected)) && rich.formatParagraph(editor, 1, 1080, 600, 0, 2),
+        "format a second decimal list after a plain paragraph");
+    present(app, window, editor, focus, expected, phases, "reset");
+
+    checkTerminalList(app, window, editor, focus, phases, prefix, line);
+
+    gui.Application.dispose(app);
+    print("MiniGui native list markers passed");
+    return 0;
+}

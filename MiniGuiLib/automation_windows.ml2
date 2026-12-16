@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package MiniGuiLib.automation_windows;
-import "accessibility.ml2" as elements;
+import "automation_tree.ml2" as automationTree;
 import std.bytes as bin;
 import std.ds.list as lists;
 import std.ds.hashmap as maps;
@@ -39,46 +39,36 @@ int roleId(string role)
 
 int stableId(dynamic automation, string id)
 {
-    int value = automation.ids.getOr(id, 0);
-    if (value != 0) { return value; }
-    value = automation.nextId;
-    automation.nextId = value + 1;
-    automation.ids.set(id, value);
-    return value;
+    return automationTree.stableId(automation, id);
+}
+
+bool add(dynamic automation, int id, int parent, dynamic element, int flags)
+{
+    dynamic r = element.bounds;
+    return mg_uia_add(automation.hwnd, id, parent, roleId(element.role), element.name, element.description, element.id,
+        r.x, r.y, r.width, r.height, flags) != 0;
 }
 
 dynamic stage(dynamic automation, dynamic staged, dynamic seen, dynamic element, int id, int parent, bool enabled)
 {
-    if (staged.len() >= 8192) { return error(7186, "UI Automation tree is too large"); }
-    if (element.id == "" || seen.has(element.id)) { return error(7186, "Missing or duplicate UI Automation element ID"); }
-    seen.set(element.id, true);
-    enabled = enabled && element.enabled;
-    int flags = 0;
-    if (enabled) { flags = flags | 1; }
-    if (element.focusable) { flags = flags | 2; }
-    if (element.invoke != null) { flags = flags | 4; }
-    dynamic r = element.bounds;
-    if (mg_uia_add(automation.hwnd, id, parent, roleId(element.role), element.name, element.description, element.id,
-        r.x, r.y, r.width, r.height, flags) == 0) { return error(7186, "Cannot stage UI Automation element"); }
-    staged.add([id, element, enabled]);
-    foreach (child in element.children) { stage(automation, staged, seen, child, stableId(automation, child.id), id, enabled); }
-    return true;
+    return automationTree.stage(automation, staged, seen, element, id, parent, enabled, add);
 }
 
 // Publish client-pixel geometry after layout or focus changes.
 dynamic publish(dynamic automation, dynamic root, string focused = "")
 {
-    int focusId = 0;
-    dynamic focus = elements.find(root, focused, true);
-    if (focus != null && focus.focusable) {
-        focusId = 1;
-        if (focus.id != root.id) { focusId = stableId(automation, focus.id); }
-    }
-    if (mg_uia_begin(automation.hwnd, focusId) == 0) { return error(7186, "Could not install Windows UI Automation"); }
+    if (mg_uia_begin(automation.hwnd, automationTree.focusId(automation, root, focused)) == 0)
+    { return error(7186, "Could not install Windows UI Automation"); }
     dynamic staged = lists.List.@new();
     stage(automation, staged, maps.HashMap.@new(), root, 1, 0, true);
     if (mg_uia_commit(automation.hwnd) == 0) { return error(7186, "Could not commit UI Automation tree"); }
     automation.active = staged.toArray();
+    return true;
+}
+
+dynamic grabFocus(dynamic automation)
+{
+    SetFocus(automation.hwnd);
     return true;
 }
 
@@ -89,20 +79,7 @@ int drain(dynamic automation, int budget = 32)
     int processed = 0;
     while (processed < budget && mg_uia_poll(automation.hwnd, message) != 0)
     {
-        int id = bin.readU32LE(message, 0);
-        int action = bin.readU32LE(message, 4);
-        foreach (entry in automation.active)
-        {
-            if (entry[0] != id || !entry[2]) { continue; }
-            dynamic element = entry[1];
-            if (action == 1 && element.invoke != null) { element.invoke(element.context); }
-            if (action == 2 && element.focusable)
-            {
-                SetFocus(automation.hwnd);
-                if (automation.focusChanged != null) { automation.focusChanged(automation.context, element.id); }
-            }
-            break;
-        }
+        automationTree.dispatch(automation, bin.readU32LE(message, 0), bin.readU32LE(message, 4), grabFocus);
         processed += 1;
     }
     return processed;

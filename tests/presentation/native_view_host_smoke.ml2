@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.minigui as gui;
+import MiniGuiLib.presentation as presentation;
+import MiniGuiLib.surface as surface;
+import MiniGuiLib.view_host as hosts;
+import std.time as clock;
+#if TARGET_OS == "linux"
+import MiniGuiLib.dock_interaction as drag;
+import MiniGuiLib.docking as dock;
+import MiniGuiLib.surface_linux as desktop;
+import MiniGuiLib.surface_types as events;
+#endif
+
+struct Probe
+{
+    int canvasClicks;
+    int hostedClicks;
+    int classicClicks;
+    int detachCount;
+}
+
+dynamic require(bool condition, string detail)
+{
+    if (!condition) { return error(7908, "Native view host regression: " + detail); }
+    return true;
+}
+
+dynamic makeButton(dynamic app, dynamic panel, string id, int x, int y)
+{
+    return gui.Button.create(app, panel, id, "Hosted button", x, y, 80, 30);
+}
+
+dynamic onHostedClick(dynamic probe, dynamic event)
+{
+    probe.hostedClicks = probe.hostedClicks + 1;
+    return 0;
+}
+
+dynamic onClassicClick(dynamic probe, dynamic event)
+{
+    probe.classicClicks = probe.classicClicks + 1;
+    return 0;
+}
+
+dynamic onDetach(dynamic probe)
+{
+    probe.detachCount = probe.detachCount + 1;
+    return true;
+}
+
+dynamic closeFromClick(dynamic window, dynamic event)
+{
+    surface.close(window);
+    return 0;
+}
+
+bool pumpSurface(dynamic window, dynamic probe)
+{
+    dynamic event = surface.poll(window);
+    require(event.kind != "close", "surface remains open during the probe");
+    if (event.kind == "mouse" && event.key == 1) { probe.canvasClicks = probe.canvasClicks + 1; }
+    if (event.kind == "redraw" || event.kind == "resize")
+    {
+        surface.clear(window, 0xDCE8F0);
+        surface.present(window);
+    }
+    return event.kind != "none";
+}
+
+dynamic settleSurface(dynamic window, dynamic probe)
+{
+    int deadline = clock.ticks() + 70;
+    bool idle = false;
+    while (clock.ticks() < deadline)
+    {
+        if (!pumpSurface(window, probe)) { idle = true; clock.sleep(2); }
+    }
+    require(idle, "the native poll reaches idle between inputs");
+    return true;
+}
+
+dynamic checkSurfaceClicks(dynamic window, dynamic probe, int canvas, int hosted)
+{
+    int deadline = clock.ticks() + 5000;
+    while (probe.canvasClicks < canvas || probe.hostedClicks < hosted)
+    {
+        if (clock.ticks() >= deadline)
+        {
+            return error(7908, "Timed out waiting for canvas/hosted clicks "
+                + str(canvas) + "/" + str(hosted) + ", received "
+                + str(probe.canvasClicks) + "/" + str(probe.hostedClicks));
+        }
+        if (!pumpSurface(window, probe)) { clock.sleep(2); }
+    }
+    settleSurface(window, probe);
+    require(probe.canvasClicks == canvas && probe.hostedClicks == hosted,
+        "each native click is delivered to exactly one target");
+    return true;
+}
+
+#if TARGET_OS == "linux"
+dynamic checkDockWrapper(dynamic window)
+{
+    dynamic origin = desktop.screenOrigin(window);
+    dynamic pointer = desktop.pointerPosition(window);
+    require(origin != null && pointer != null && pointer[0] == 304 && pointer[1] == 136,
+        "X11 reports physical pointer coordinates over native controls");
+    dynamic workspace = dock.Workspace([dock.Pane("pane", "Panel", "left", "docked", null, true)]);
+    dynamic state = drag.create(workspace);
+    dynamic titleBounds = presentation.Rect(12, 12, 100, 24);
+    dynamic floatSize = presentation.Rect(0, 0, 150, 100);
+    dynamic headers = [drag.DockHeader("pane", titleBounds)];
+    drag.handleWindow(state, window, events.event("mouse", "", 1, 24, 24), headers, [], [], 0, floatSize, false);
+    drag.handleWindow(state, window, events.event("move", "", 0, 160, 100), headers, [], [], 10, floatSize, false);
+    drag.handleWindow(state, window, events.event("mouseup", "", 1, 160, 100), headers, [], [], 20, floatSize, false);
+    dynamic pane = dock.find(workspace, "pane");
+    require(pane.mode == "floating" && pane.bounds.x == origin[0] + 160 && pane.bounds.y == origin[1] + 100,
+        "painted drag uses the native client origin");
+    dock.move(workspace, "pane", "left", "autoHide");
+    drag.reveal(state, "pane");
+    dynamic tab = drag.DockTab("pane", titleBounds, presentation.Rect(12, 36, 200, 150));
+    dynamic idle = events.event("none");
+    drag.handleWindow(state, window, idle, [], [], [tab], 100, floatSize, false);
+    require(state.hideAt == 350, "sampling over a hosted button starts the auto-hide timer");
+    require(drag.handleWindow(state, window, idle, [], [], [tab], 350, floatSize, false) && !pane.active,
+        "auto-hide dismisses when the tracked pointer is outside the overlay");
+    return true;
+}
+
+dynamic showClassic(dynamic probe, string title)
+{
+    dynamic app = gui.Application.create();
+    dynamic window = gui.Window.create(app, "classic", title, 210, 135, false, false, 500, 60);
+    dynamic panel = gui.Panel.create(app, window, "panel", "", 0, 0, 130, 70);
+    dynamic button = gui.Button.create(app, panel, "classicButton", "Classic button", 8, 8, 85, 35);
+    gui.Events.bindClick(app, button, onClassicClick, probe);
+    gui.Window.show(window);
+    return app;
+}
+
+dynamic checkClassicClick(dynamic app, dynamic probe, int expected)
+{
+    int deadline = clock.ticks() + 5000;
+    while (probe.classicClicks < expected)
+    {
+        if (clock.ticks() >= deadline) { return error(7908, "Classic application did not receive its click"); }
+        if (!gui.Application.pump(app, false)) { clock.sleep(2); }
+    }
+    require(probe.classicClicks == expected, "only the classic application dispatches its native click");
+    return true;
+}
+#endif
+
+int main(dynamic args)
+{
+    dynamic probe = Probe(0, 0, 0, 0);
+    dynamic window = surface.open("MiniGui host loading", 480, 300);
+    defer surface.close(window);
+    dynamic host = hosts.fromSurface(window, "host", presentation.Rect(80, 48, 140, 56));
+    dynamic button = hosts.attach(host, makeButton, probe, onDetach);
+    gui.Events.bindClick(host.app, button, onHostedClick, probe);
+#if TARGET_OS == "linux"
+    dynamic classic = showClassic(probe, "MiniGui classic before disposal");
+#endif
+    settleSurface(window, probe);
+    require(window.width == 480 && window.height == 300, "host preserves physical client size");
+    surface.setTitle(window, "MiniGui host ready");
+    checkSurfaceClicks(window, probe, 1, 1);
+#if TARGET_OS == "linux"
+    require(probe.classicClicks == 0, "surface poll leaves the classic event queued");
+    checkClassicClick(classic, probe, 1);
+    gui.Application.dispose(classic);
+#endif
+
+    hosts.arrange(host, presentation.Rect(232, 104, 152, 64));
+    settleSurface(window, probe);
+    surface.setTitle(window, "MiniGui host moved");
+    checkSurfaceClicks(window, probe, 2, 2);
+
+    require(hosts.visible(host, false), "hide native host");
+    settleSurface(window, probe);
+    surface.setTitle(window, "MiniGui host hidden");
+    checkSurfaceClicks(window, probe, 3, 2);
+
+    require(hosts.visible(host, true), "show native host");
+    settleSurface(window, probe);
+    surface.setTitle(window, "MiniGui host shown");
+    checkSurfaceClicks(window, probe, 3, 3);
+#if TARGET_OS == "linux"
+    checkDockWrapper(window);
+#endif
+
+    require(hosts.detach(host), "detach native host");
+    require(host.panel == null && probe.detachCount == 1 && button.handle == 0,
+        "detach releases controls and invokes cleanup once");
+#if TARGET_OS == "linux"
+    dynamic survivor = showClassic(probe, "MiniGui classic after disposal");
+#endif
+    require(surface.close(window), "close surface");
+    require(typeof(try(hosts.fromSurface(window, "closed", presentation.Rect(0, 0, 80, 80)))) == "error",
+        "closed surface rejects new hosts");
+#if TARGET_OS == "linux"
+    gui.Window.setTitle(survivor.windows[0], "MiniGui classic survives surface close");
+    checkClassicClick(survivor, probe, 2);
+    gui.Application.dispose(survivor);
+#endif
+
+    dynamic reopened = surface.open("MiniGui host reopening", 480, 300);
+    defer surface.close(reopened);
+    dynamic newHost = hosts.fromSurface(reopened, "host", presentation.Rect(80, 48, 140, 56));
+    dynamic newButton = hosts.attach(newHost, makeButton);
+    require(newButton.handle != 0, "a reopened surface mounts a fresh native host");
+    gui.Events.bindClick(newHost.app, newButton, closeFromClick, reopened);
+    settleSurface(reopened, probe);
+    surface.setTitle(reopened, "MiniGui host reopened");
+    int deadline = clock.ticks() + 5000;
+    while (true)
+    {
+        dynamic event = surface.poll(reopened);
+        if (event.kind == "close") { break; }
+        require(clock.ticks() < deadline, "closing the surface from a hosted click returns promptly");
+        if (event.kind == "none") { clock.sleep(2); }
+    }
+    require(reopened.closed, "the native callback closed the surface");
+    print("MiniGui native view host passed");
+    return 0;
+}

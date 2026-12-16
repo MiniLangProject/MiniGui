@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.dock_host as panes;
+import MiniGuiLib.dock_interaction as drag;
+import MiniGuiLib.docking as dock;
+import MiniGuiLib.minigui as gui;
+import MiniGuiLib.presentation as presentation;
+import MiniGuiLib.surface as surface;
+import MiniGuiLib.view_host as hosts;
+import std.time as clock;
+
+dynamic createContent(dynamic app, dynamic panel, string id, int x, int y)
+{
+    return gui.Panel.create(app, panel, id, "", x, y, 100, 100);
+}
+
+int main(dynamic args)
+{
+    dynamic window = surface.open("MiniGui Wayland dock target", 680, 460);
+    defer surface.close(window);
+    dynamic bounds = presentation.Rect(12, 12, 190, 130);
+    dynamic host = hosts.fromSurface(window, "docked", bounds);
+    dynamic model = dock.Pane("pane", "MiniGui Wayland floating pane", "left", "floating",
+        presentation.Rect(0, 0, 240, 190), true);
+    dynamic workspace = dock.Workspace([model]);
+    dynamic pane = panes.create(workspace, model.id, host, createContent);
+    dynamic state = drag.create(workspace);
+    if (!panes.show(pane, bounds)) { return 1; }
+    dynamic targets = [drag.DockTarget("right", presentation.Rect(0, 0, window.width, window.height))];
+    int deadline = clock.ticks() + 15000;
+    while (clock.ticks() < deadline)
+    {
+        dynamic event = surface.poll(window);
+        if (event.kind == "close") { break; }
+        if (event.kind == "redraw" || event.kind == "resize")
+        {
+            surface.clear(window, 0x26AB87);
+            surface.present(window);
+        }
+        if (drag.pollFloating(state, window, pane, targets))
+        {
+            panes.show(pane, bounds);
+            if (model.mode != "docked" || model.area != "right" ||
+                pane.mounted != host || host.content.handle == 0) { return 2; }
+            print("MiniGui Wayland drag grip redocked the native component");
+            return 0;
+        }
+        clock.sleep(6);
+    }
+    return 3;
+}

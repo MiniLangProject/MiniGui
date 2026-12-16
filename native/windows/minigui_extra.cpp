@@ -2,6 +2,7 @@
 // Additional native controls. Their HWNDs are ordinary MiniGui child windows.
 #define NOMINMAX
 #include "../image_layout.h"
+#include "minigui_json_highlight.h"
 #include <WebView2.h>
 #include <algorithm>
 #include <climits>
@@ -9,9 +10,11 @@
 #include <memory>
 #include <new>
 #include <richedit.h>
+#include <richole.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <string>
+#include <tom.h>
 #include <vector>
 #include <wincodec.h>
 #include <windows.h>
@@ -28,13 +31,15 @@ struct Draw {
 struct State {
   HWND hwnd{};
   std::wstring kind, pending;
-  bool html{}, alive{true}, highlighting{};
+  bool html{}, alive{true}, highlighting{}, syntaxColored{}, jsonErrors{};
   std::wstring language;
   NOTIFYICONDATAW tray{};
   HICON ownedTrayIcon{};
   bool trayVisible{};
   HMENU menu{};
   HFONT font{};
+  HFONT lineNumberFont{}, lineNumberBaseFont{};
+  int gutterWidth{}, gutterDigits{}, gutterPadding{}, gutterHeight{};
   HBITMAP image{};
   SIZE imageSize{};
   MiniGuiImageStretch imageStretch{MINIGUI_IMAGE_NONE};
@@ -260,62 +265,233 @@ static LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   }
   return DefWindowProcW(hwnd, msg, wp, lp);
 }
-static void highlight(const std::shared_ptr<State> &s) {
-  if (!s || s->language.empty() || s->highlighting)
+static ComPtr<ITextDocument> editorDocument(HWND hwnd) {
+  ComPtr<IRichEditOle> rich;
+  ComPtr<ITextDocument> document;
+  if (SendMessageW(hwnd, EM_GETOLEINTERFACE, 0,
+                   reinterpret_cast<LPARAM>(rich.GetAddressOf())))
+    rich.As(&document);
+  return document;
+}
+
+static void sizeCodeGutter(State &editor) {
+  HWND hwnd = editor.hwnd;
+  HFONT font = reinterpret_cast<HFONT>(SendMessageW(hwnd, WM_GETFONT, 0, 0));
+  if (!font)
+    font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+  int rows = static_cast<int>(SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0));
+  int digits = 2;
+  for (int extra = rows / 100; extra > 0; extra /= 10)
+    ++digits;
+  if (font == editor.lineNumberBaseFont && digits == editor.gutterDigits)
     return;
-  s->highlighting = true;
-  HWND h = s->hwnd;
-  int length = GetWindowTextLengthW(h);
-  std::wstring text(length + 1, 0);
-  GetWindowTextW(h, text.data(), length + 1);
-  text.resize(length);
-  CHARRANGE selected;
-  SendMessageW(h, EM_EXGETSEL, 0, (LPARAM)&selected);
-  auto paint = [&](int start, int end, COLORREF color) {
-    CHARRANGE r{start, end};
-    SendMessageW(h, EM_EXSETSEL, 0, (LPARAM)&r);
-    CHARFORMAT2W cf{};
-    cf.cbSize = sizeof cf;
-    cf.dwMask = CFM_COLOR;
-    cf.crTextColor = color;
-    SendMessageW(h, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
-  };
-  SendMessageW(h, WM_SETREDRAW, FALSE, 0);
-  paint(0, length, RGB(32, 32, 32));
-  const std::wstring keywords =
-      L" function end if then else for each in while return print import "
-      L"package struct static const global true false void class def pass from "
-      L"as and or not switch case break continue ";
-  for (int i = 0; i < length;) {
-    int begin = i;
-    if (text[i] == L'"' || text[i] == L'\'') {
-      wchar_t q = text[i++];
-      while (i < length) {
-        if (text[i] == L'\\') {
-          i = std::min(i + 2, length);
-          continue;
-        }
-        if (text[i++] == q)
-          break;
-      }
-      paint(begin, i, RGB(160, 60, 40));
-    } else if (text[i] == L'#' ||
-               (i + 1 < length && text[i] == L'/' && text[i + 1] == L'/')) {
-      while (i < length && text[i] != L'\n')
-        i++;
-      paint(begin, i, RGB(40, 130, 65));
-    } else if (iswalpha(text[i]) || text[i] == L'_') {
-      while (i < length && (iswalnum(text[i]) || text[i] == L'_'))
-        i++;
-      if (keywords.find(L" " + text.substr(begin, i - begin) + L" ") !=
-          std::wstring::npos)
-        paint(begin, i, RGB(55, 80, 185));
-    } else
-      i++;
+
+  if (font != editor.lineNumberBaseFont) {
+    if (editor.lineNumberFont)
+      DeleteObject(editor.lineNumberFont);
+    LOGFONTW weight{};
+    editor.lineNumberFont = nullptr;
+    if (GetObjectW(font, sizeof weight, &weight)) {
+      weight.lfWeight = FW_BOLD;
+      editor.lineNumberFont = CreateFontIndirectW(&weight);
+    }
+    editor.lineNumberBaseFont = font;
   }
-  SendMessageW(h, EM_EXSETSEL, 0, (LPARAM)&selected);
-  SendMessageW(h, WM_SETREDRAW, TRUE, 0);
+  HDC dc = GetDC(hwnd);
+  if (!dc)
+    return;
+  HFONT old = static_cast<HFONT>(SelectObject(dc, editor.lineNumberFont ? editor.lineNumberFont : font));
+  SIZE size{};
+  TEXTMETRICW metrics{};
+  std::wstring sample(digits, L'8');
+  GetTextExtentPoint32W(dc, sample.c_str(), digits, &size);
+  GetTextMetricsW(dc, &metrics);
+  SelectObject(dc, old);
+  ReleaseDC(hwnd, dc);
+  editor.gutterDigits = digits;
+  editor.gutterPadding = std::max(2L, (metrics.tmHeight + 2) / 4);
+  editor.gutterHeight = metrics.tmHeight;
+  editor.gutterWidth = size.cx + 2 * editor.gutterPadding;
+  SendMessageW(hwnd, EM_SETMARGINS, EC_LEFTMARGIN, editor.gutterWidth + 1);
+}
+
+static POINTL codePosition(HWND hwnd, LONG offset) {
+  POINTL position{LONG_MIN, LONG_MIN};
+  SendMessageW(hwnd, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&position), offset);
+  return position;
+}
+
+static void redrawCodeGutter(const State &editor) {
+  RECT dirty;
+  if (editor.gutterWidth && GetClientRect(editor.hwnd, &dirty)) {
+    dirty.right = std::min(dirty.right, static_cast<LONG>(editor.gutterWidth));
+    InvalidateRect(editor.hwnd, &dirty, FALSE);
+  }
+}
+
+static void paintCodeGutter(const State &editor, HDC dc) {
+  HWND hwnd = editor.hwnd;
+  RECT gutter;
+  if (!GetClientRect(hwnd, &gutter) || editor.gutterWidth <= 0 || !editor.gutterHeight)
+    return;
+  gutter.right = std::min(gutter.right, static_cast<LONG>(editor.gutterWidth));
+  if (gutter.right <= 0)
+    return;
+  FillRect(dc, &gutter, GetSysColorBrush(COLOR_3DFACE));
+
+  auto document = editorDocument(hwnd);
+  if (!document)
+    return;
+  LRESULT row = SendMessageW(hwnd, EM_GETFIRSTVISIBLELINE, 0, 0);
+  LONG visible = static_cast<LONG>(SendMessageW(hwnd, EM_LINEINDEX, row, 0));
+  ComPtr<ITextRange> range;
+  LONG line, storyLength, offset;
+  if (visible < 0 || FAILED(document->Range(visible, visible, &range)) ||
+      FAILED(range->StartOf(tomParagraph, tomMove, nullptr)) ||
+      FAILED(range->GetIndex(tomParagraph, &line)) ||
+      FAILED(range->GetStoryLength(&storyLength)) ||
+      FAILED(range->GetStart(&offset)))
+    return;
+  // The number belongs to the first display row of a logical line.
+  if (offset < visible) {
+    if (FAILED(range->Move(tomParagraph, 1, nullptr)) ||
+        FAILED(range->GetStart(&offset)) || offset <= visible)
+      return;
+    ++line;
+  }
+
+  LONG caret = -1;
+  ComPtr<ITextSelection> selection;
+  if (SUCCEEDED(document->GetSelection(&selection))) {
+    LONG flags = 0;
+    selection->GetFlags(&flags);
+    if (flags & tomSelStartActive)
+      selection->GetStart(&caret);
+    else
+      selection->GetEnd(&caret);
+    caret = std::min(caret, storyLength - 1);
+  }
+  int saved = SaveDC(dc);
+  if (!saved)
+    return;
+  IntersectClipRect(dc, gutter.left, gutter.top, gutter.right, gutter.bottom);
+  SetBkMode(dc, TRANSPARENT);
+  SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+  while (offset < storyLength) {
+    POINTL position = codePosition(hwnd, offset);
+    if (position.y == LONG_MIN || position.y >= gutter.bottom)
+      break;
+    LONG next;
+    if (FAILED(range->Move(tomParagraph, 1, nullptr)) ||
+        FAILED(range->GetStart(&next)) || next <= offset)
+      next = storyLength;
+    if (position.y + editor.gutterHeight > gutter.top) {
+      bool current = caret >= offset && caret < next;
+      HFONT font = current && editor.lineNumberFont ? editor.lineNumberFont : editor.lineNumberBaseFont;
+      SelectObject(dc, font);
+      RECT cell{gutter.left, position.y, gutter.right - editor.gutterPadding,
+                position.y + editor.gutterHeight};
+      std::wstring number = std::to_wstring(line);
+      DrawTextW(dc, number.c_str(), static_cast<int>(number.size()), &cell,
+                DT_SINGLELINE | DT_TOP | DT_RIGHT | DT_NOPREFIX);
+    }
+    offset = next;
+    ++line;
+  }
+  RestoreDC(dc, saved);
+}
+
+static void highlight(const std::shared_ptr<State> &s) {
+  if (!s || (s->language.empty() && !s->syntaxColored) || s->highlighting)
+    return;
+  HWND h = s->hwnd;
+  auto document = editorDocument(h);
+  ComPtr<ITextRange> range;
+  LONG storyLength;
+  if (!document || FAILED(document->Range(0, 0, &range)) ||
+      FAILED(range->GetStoryLength(&storyLength)) || storyLength < 1)
+    return;
+  // Read Rich Edit's logical offsets, including one unit per paragraph break.
+  LONG length = storyLength - 1;
+  BSTR raw = nullptr;
+  if (!s->language.empty() && length &&
+      (FAILED(range->SetRange(0, length)) || FAILED(range->GetText(&raw)) || !raw))
+    return;
+  std::unique_ptr<OLECHAR, decltype(&SysFreeString)> owned(raw, SysFreeString);
+  std::wstring_view text(raw ? raw : L"", SysStringLen(raw));
+  s->highlighting = true;
+  // Syntax coloring must leave the user's edit at the top of the undo stack.
+  bool suspended = SUCCEEDED(document->Undo(tomSuspend, nullptr));
+  LONG freezeCount = 0;
+  bool frozen = SUCCEEDED(document->Freeze(&freezeCount));
+  auto fontAt = [&](LONG start, LONG end) {
+    ComPtr<ITextFont> font;
+    if (SUCCEEDED(range->SetRange(start, end)))
+      range->GetFont(&font);
+    return font;
+  };
+  auto paint = [&](LONG start, LONG end, LONG color) {
+    if (auto font = fontAt(start, end))
+      font->SetForeColor(color);
+  };
+  paint(0, length, s->language.empty() || s->language == L"json" ? tomAutoColor : RGB(32, 32, 32));
+  if (s->jsonErrors) {
+    if (auto font = fontAt(0, length))
+      font->SetBackColor(tomAutoColor);
+    s->jsonErrors = false;
+  }
+  if (s->language == L"json") {
+    // Match the constant and escape colors in GtkSourceView's Classic scheme.
+    minigui::highlightJson(text, [&](size_t start, size_t end, minigui::JsonColor kind) {
+      auto font = fontAt(static_cast<LONG>(start), static_cast<LONG>(end));
+      if (!font)
+        return;
+      if (kind == minigui::JsonColor::Error) {
+        s->jsonErrors |= SUCCEEDED(font->SetBackColor(RGB(255, 0, 0)));
+      } else {
+        font->SetForeColor(kind == minigui::JsonColor::Escape ? RGB(106, 90, 205) : RGB(255, 0, 255));
+      }
+    });
+  } else if (!s->language.empty()) {
+    const std::wstring keywords =
+        L" function end if then else for each in while return print import "
+        L"package struct static const global true false void class def pass from "
+        L"as and or not switch case break continue ";
+    for (size_t i = 0; i < text.size();) {
+      size_t begin = i;
+      if (text[i] == L'"' || text[i] == L'\'') {
+        wchar_t q = text[i++];
+        while (i < text.size()) {
+          if (text[i] == L'\\') {
+            i = std::min(i + 2, text.size());
+            continue;
+          }
+          if (text[i++] == q)
+            break;
+        }
+        paint(static_cast<LONG>(begin), static_cast<LONG>(i), RGB(160, 60, 40));
+      } else if (text[i] == L'#' ||
+                 (i + 1 < text.size() && text[i] == L'/' && text[i + 1] == L'/')) {
+        while (i < text.size() && text[i] != L'\n' && text[i] != L'\r')
+          ++i;
+        paint(static_cast<LONG>(begin), static_cast<LONG>(i), RGB(40, 130, 65));
+      } else if (iswalpha(text[i]) || text[i] == L'_') {
+        while (i < text.size() && (iswalnum(text[i]) || text[i] == L'_'))
+          ++i;
+        if (keywords.find(L" " + std::wstring(text.substr(begin, i - begin)) + L" ") !=
+            std::wstring::npos)
+          paint(static_cast<LONG>(begin), static_cast<LONG>(i), RGB(55, 80, 185));
+      } else {
+        ++i;
+      }
+    }
+  }
+  if (suspended)
+    document->Undo(tomResume, nullptr);
+  if (frozen)
+    document->Unfreeze(&freezeCount);
   InvalidateRect(h, nullptr, FALSE);
+  s->syntaxColored = !s->language.empty();
   s->highlighting = false;
 }
 static LRESULT CALLBACK fontProc(HWND h, UINT m, WPARAM w, LPARAM l,
@@ -431,14 +607,319 @@ static bool setControlBorder(HWND hwnd, const char *hex, int width) {
   return true;
 }
 
+struct EditorSelection {
+  ComPtr<ITextDocument> document;
+  LONG start, end, length;
+  bool backwards;
+};
+
+static bool readEditorSelection(HWND hwnd, EditorSelection &edit) {
+  edit.document = editorDocument(hwnd);
+  ComPtr<ITextSelection> selection;
+  LONG flags, storyLength;
+  if (!edit.document ||
+      FAILED(edit.document->GetSelection(&selection)) ||
+      FAILED(selection->GetStart(&edit.start)) || FAILED(selection->GetEnd(&edit.end)) ||
+      FAILED(selection->GetFlags(&flags)) ||
+      FAILED(selection->GetStoryLength(&storyLength)) || storyLength < 1)
+    return false;
+  // TOM includes Rich Edit's implicit final paragraph marker in the story.
+  edit.length = storyLength - 1;
+  edit.start = std::min(edit.start, edit.length);
+  edit.end = std::min(edit.end, edit.length);
+  edit.backwards = (flags & tomSelStartActive) != 0;
+  return true;
+}
+
+static bool insertIndentedLine(HWND hwnd) {
+  EditorSelection edit;
+  if (!readEditorSelection(hwnd, edit))
+    return false;
+  LONG caret = edit.backwards ? edit.start : edit.end;
+  LONG paragraph;
+  ComPtr<ITextRange> prefix;
+  if (FAILED(edit.document->Range(caret, caret, &prefix)) ||
+      FAILED(prefix->StartOf(tomParagraph, tomMove, nullptr)) ||
+      FAILED(prefix->GetStart(&paragraph)) || paragraph >= caret)
+    return false;
+
+  LRESULT available = SendMessageW(hwnd, EM_GETLIMITTEXT, 0, 0) - edit.length + (edit.end - edit.start);
+  if (available <= 1)
+    return false;
+
+  // Match GtkSourceView's leading whitespace up to the active selection end.
+  VARIANT spaces{};
+  spaces.vt = VT_BSTR;
+  spaces.bstrVal = SysAllocString(L" \t\v\f\u00a0\u1680\u2000\u2001\u2002\u2003"
+                                L"\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000");
+  if (!spaces.bstrVal)
+    return false;
+  LONG count = static_cast<LONG>(std::min<LRESULT>(caret - paragraph, available - 1));
+  LONG copied = 0;
+  HRESULT result = prefix->MoveEndWhile(&spaces, count, &copied);
+  VariantClear(&spaces);
+  if (FAILED(result) || !copied)
+    return false;
+  BSTR raw = nullptr;
+  if (FAILED(prefix->GetText(&raw)) || !raw)
+    return false;
+  std::unique_ptr<OLECHAR, decltype(&SysFreeString)> indent(raw, SysFreeString);
+  std::wstring insertion(1, L'\r');
+  insertion.append(indent.get(), SysStringLen(indent.get()));
+  SendMessageW(hwnd, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(insertion.c_str()));
+  return true;
+}
+
+struct IndentEdit {
+  LONG position, removed, tabs, spaces;
+};
+
+static constexpr LONG CodeTabWidth = 8;
+
+static LONG moveSelectionMark(LONG mark, LONG position, LONG removed, LONG inserted) {
+  if (mark < position)
+    return mark;
+  return std::max(position, mark - removed) + inserted;
+}
+
+static std::vector<IndentEdit> lineIndentEdits(const wchar_t *text, LONG length, bool outdent) {
+  std::vector<IndentEdit> edits;
+  LONG line = 0;
+  while (line < length) {
+    LONG end = line;
+    while (end < length && text[end] != L'\r')
+      ++end;
+    LONG position = line;
+    if (!outdent) {
+      while (position < end && text[position] == L'\t')
+        ++position;
+    }
+    LONG spaces = 0;
+    while (spaces < CodeTabWidth && position + spaces < end && text[position + spaces] == L' ')
+      ++spaces;
+    if (outdent) {
+      LONG remove = spaces;
+      if (spaces < CodeTabWidth && position + spaces < end && text[position + spaces] == L'\t')
+        ++remove;
+      if (remove)
+        edits.push_back({position, remove, 0, 0});
+    } else if (line != end) {
+      // Replacing a full tab stop of spaces with a tab leaves the same column.
+      edits.push_back({position, spaces, 1 + spaces / CodeTabWidth, spaces % CodeTabWidth});
+    }
+    if (end == length)
+      break;
+    line = end + 1;
+  }
+  return edits;
+}
+
+static void applyIndentEdits(HWND hwnd, EditorSelection &edit, ITextRange *range, LONG first,
+                             const std::vector<IndentEdit> &edits) {
+  if (edits.empty() || FAILED(edit.document->BeginEditCollection()))
+    return;
+  LONG frozen = 0;
+  bool redrawDeferred = SUCCEEDED(edit.document->Freeze(&frozen));
+  LRESULT mask = SendMessageW(hwnd, EM_GETEVENTMASK, 0, 0);
+  SendMessageW(hwnd, EM_SETEVENTMASK, 0, mask & ~ENM_CHANGE);
+  const LRESULT limit = SendMessageW(hwnd, EM_GETLIMITTEXT, 0, 0);
+  LONG offset = 0;
+  bool changed = false;
+  for (const IndentEdit &line : edits) {
+    LONG at = first + line.position + offset;
+    LONG room = static_cast<LONG>(std::clamp<LRESULT>(
+        limit - edit.length + line.removed, 0, line.tabs + line.spaces));
+    if (!room && !line.removed)
+      continue;
+    wchar_t replacement[CodeTabWidth + 1]{};
+    std::fill_n(replacement, std::min(room, line.tabs), L'\t');
+    std::fill(replacement + std::min(room, line.tabs), replacement + room, L' ');
+    std::unique_ptr<OLECHAR, decltype(&SysFreeString)> text(
+        SysAllocStringLen(replacement, room), SysFreeString);
+    if (!text || FAILED(range->SetRange(at, at + line.removed)) ||
+        FAILED(range->SetText(text.get())))
+      break;
+    edit.start = moveSelectionMark(edit.start, at, line.removed, room);
+    edit.end = moveSelectionMark(edit.end, at, line.removed, room);
+    edit.length += room - line.removed;
+    offset += room - line.removed;
+    changed = true;
+  }
+  if (changed) {
+    SendMessageW(hwnd, EM_SETSEL, edit.backwards ? edit.end : edit.start,
+                 edit.backwards ? edit.start : edit.end);
+  }
+  edit.document->EndEditCollection();
+  if (redrawDeferred)
+    edit.document->Unfreeze(&frozen);
+  SendMessageW(hwnd, EM_SETEVENTMASK, 0, mask);
+  if (changed) {
+    SendMessageW(hwnd, EM_SCROLLCARET, 0, 0);
+    if (mask & ENM_CHANGE) {
+      SendMessageW(GetParent(hwnd), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(hwnd), EN_CHANGE),
+                   reinterpret_cast<LPARAM>(hwnd));
+    }
+  }
+}
+
+static void editTab(HWND hwnd, bool outdent) {
+  EditorSelection edit;
+  if (!readEditorSelection(hwnd, edit))
+    return;
+  ComPtr<ITextRange> range;
+  LONG first, last, stop;
+  if (FAILED(edit.document->Range(edit.start, edit.start, &range)) ||
+      FAILED(range->StartOf(tomParagraph, tomMove, nullptr)) ||
+      FAILED(range->GetStart(&first)) ||
+      FAILED(range->SetRange(edit.end, edit.end)) ||
+      FAILED(range->StartOf(tomParagraph, tomMove, nullptr)) ||
+      FAILED(range->GetStart(&last)))
+    return;
+  stop = last;
+  if (first == last || edit.end != last) {
+    // At a paragraph boundary, TOM can resolve the end to the previous line.
+    LONG inside = std::max(edit.end, std::min(last + 1, edit.length));
+    if (FAILED(range->SetRange(inside, inside)) ||
+        FAILED(range->EndOf(tomParagraph, tomMove, nullptr)) ||
+        FAILED(range->GetEnd(&stop)))
+      return;
+    stop = std::min(stop, edit.length);
+  }
+  LONG lastContent = stop;
+  if (stop > last) {
+    LONG tail;
+    if (FAILED(range->SetRange(stop - 1, stop - 1)) || FAILED(range->GetChar(&tail)))
+      return;
+    if (tail == L'\r')
+      --lastContent;
+  }
+  bool wholeLine = edit.start == first && edit.end == lastContent && edit.start != edit.end;
+  if (!outdent && first == last && !wholeLine) {
+    LRESULT available = SendMessageW(hwnd, EM_GETLIMITTEXT, 0, 0) - edit.length + (edit.end - edit.start);
+    if (available > 0 || edit.start != edit.end)
+      SendMessageW(hwnd, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(available > 0 ? L"\t" : L""));
+    return;
+  }
+  BSTR raw = nullptr;
+  if (first >= stop || FAILED(range->SetRange(first, stop)) ||
+      FAILED(range->GetText(&raw)) || !raw)
+    return;
+  std::unique_ptr<OLECHAR, decltype(&SysFreeString)> text(raw, SysFreeString);
+  auto edits = lineIndentEdits(text.get(), static_cast<LONG>(SysStringLen(text.get())), outdent);
+  applyIndentEdits(hwnd, edit, range.Get(), first, edits);
+}
+
+static bool clickCodeGutter(const State &editor, UINT message, WPARAM buttons, LPARAM point) {
+  HWND hwnd = editor.hwnd;
+  LONG x = static_cast<short>(LOWORD(point));
+  LONG y = static_cast<short>(HIWORD(point));
+  if (x < 0 || x >= editor.gutterWidth)
+    return false;
+  RECT area{};
+  SendMessageW(hwnd, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&area));
+  POINTL hit{area.left, y};
+  LONG offset = static_cast<LONG>(SendMessageW(hwnd, EM_CHARFROMPOS, 0, reinterpret_cast<LPARAM>(&hit)));
+  EditorSelection edit;
+  if (offset < 0 || !readEditorSelection(hwnd, edit))
+    return true;
+  ComPtr<ITextRange> range;
+  LONG first, end;
+  offset = std::min(offset, edit.length);
+  if (FAILED(edit.document->Range(offset, offset, &range)) ||
+      FAILED(range->StartOf(tomParagraph, tomMove, nullptr)) ||
+      FAILED(range->GetStart(&first)))
+    return true;
+  LONG inside = std::max(offset, std::min(first + 1, edit.length));
+  if (FAILED(range->SetRange(inside, inside)) ||
+      FAILED(range->EndOf(tomParagraph, tomMove, nullptr)) || FAILED(range->GetEnd(&end)))
+    return true;
+  end = std::min(end, edit.length);
+  if (end > first) {
+    LONG last;
+    if (SUCCEEDED(range->SetRange(end - 1, end - 1)) &&
+        SUCCEEDED(range->GetChar(&last)) && last == L'\r')
+      --end;
+  }
+  POINTL top = codePosition(hwnd, first);
+  POINTL bottom = codePosition(hwnd, end);
+  if (y < top.y || y >= bottom.y + editor.gutterHeight)
+    return true;
+
+  LONG anchor = first, caret = first;
+  if (message == WM_LBUTTONDBLCLK || (buttons & MK_CONTROL)) {
+    caret = end;
+  } else if (buttons & MK_SHIFT) {
+    if (edit.start < first) {
+      anchor = end;
+      caret = edit.start;
+    } else {
+      caret = std::max(edit.end, end);
+    }
+  }
+  SetFocus(hwnd);
+  if (editor.alive)
+    SendMessageW(hwnd, EM_SETSEL, anchor, caret);
+  return true;
+}
+
 static LRESULT CALLBACK richProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                  UINT_PTR id, DWORD_PTR data) {
-  if (msg == WM_CHAR || msg == WM_PASTE || msg == WM_SETTEXT)
-    SetTimer(hwnd, 42, 100, nullptr);
+  if (msg == WM_PAINT || msg == WM_PRINTCLIENT) {
+    auto editor = find(hwnd);
+    if (editor && editor->kind == L"CodeEditor") {
+      sizeCodeGutter(*editor);
+      LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+      if (editor->alive) {
+        HDC dc = msg == WM_PAINT ? GetDC(hwnd) : reinterpret_cast<HDC>(wp);
+        if (dc) {
+          paintCodeGutter(*editor, dc);
+          if (msg == WM_PAINT)
+            ReleaseDC(hwnd, dc);
+        }
+      }
+      return result;
+    }
+  }
+  if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {
+    auto editor = find(hwnd);
+    if (editor && editor->kind == L"CodeEditor" && clickCodeGutter(*editor, msg, wp, lp))
+      return 0;
+  }
+  if (msg == WM_CHAR || msg == WM_PASTE || msg == WM_SETTEXT || msg == WM_CUT ||
+      msg == WM_CLEAR || msg == WM_UNDO || msg == EM_UNDO || msg == EM_REDO ||
+      msg == EM_REPLACESEL || (msg == WM_KEYDOWN && wp == VK_DELETE)) {
+    auto editor = find(hwnd);
+    if (editor && !editor->language.empty() && !editor->highlighting)
+      SetTimer(hwnd, 42, 100, nullptr);
+  }
+  // Rich Edit inserts the default line break on key-down.
+  if (msg == WM_KEYDOWN && wp == VK_RETURN &&
+      !(GetKeyState(VK_SHIFT) & 0x8000) && !(GetKeyState(VK_CONTROL) & 0x8000) &&
+      !(GetWindowLongPtrW(hwnd, GWL_STYLE) & ES_READONLY)) {
+    auto state = find(hwnd);
+    if (state && state->kind == L"CodeEditor" && insertIndentedLine(hwnd)) {
+      if (state->alive) {
+        SendMessageW(hwnd, EM_SCROLLCARET, 0, 0);
+        if (!state->language.empty())
+          SetTimer(hwnd, 42, 100, nullptr);
+      }
+      return 0;
+    }
+  }
   if (msg == WM_TIMER && wp == 42) {
     KillTimer(hwnd, 42);
     highlight(find(hwnd));
     return 0;
+  }
+  if ((msg == WM_KEYDOWN && wp == VK_TAB) || (msg == WM_CHAR && wp == L'\t')) {
+    auto state = find(hwnd);
+    if (state && state->kind == L"CodeEditor") {
+      if (msg == WM_KEYDOWN && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & ES_READONLY) &&
+          !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
+        editTab(hwnd, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+      }
+      return 0;
+    }
   }
   if (msg == WM_KEYDOWN && wp == VK_TAB) {
     SendMessageW(hwnd, EM_REPLACESEL, TRUE, (LPARAM)L"  ");
@@ -450,11 +931,20 @@ static LRESULT CALLBACK richProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
       s->alive = false;
       if (s->font)
         DeleteObject(s->font);
+      if (s->lineNumberFont)
+        DeleteObject(s->lineNumberFont);
       states.erase(std::remove(states.begin(), states.end(), s), states.end());
     }
     RemoveWindowSubclass(hwnd, richProc, id);
   }
-  return DefSubclassProc(hwnd, msg, wp, lp);
+  LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+  if (msg == WM_KEYDOWN || msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK ||
+      (msg == WM_MOUSEMOVE && (wp & MK_LBUTTON)) || msg == EM_SETSEL || msg == EM_EXSETSEL) {
+    auto editor = find(hwnd);
+    if (editor && editor->kind == L"CodeEditor" && !editor->highlighting)
+      redrawCodeGutter(*editor);
+  }
+  return result;
 }
 API HWND mx_create(const char *kind, HWND parent, int64_t id, const char *text,
                    int64_t x, int64_t y, int64_t width, int64_t height) {
@@ -494,6 +984,7 @@ API HWND mx_create(const char *kind, HWND parent, int64_t id, const char *text,
                             DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY,
                             FIXED_PITCH, L"Consolas");
       SendMessageW(hwnd, WM_SETFONT, (WPARAM)s->font, TRUE);
+      sizeCodeGutter(*s);
     }
   }
   if (s->kind == L"TrayIcon") {
@@ -652,6 +1143,7 @@ API int64_t mx_property(HWND hwnd, const char *key, const char *text,
         t != L"cpp" && t != L"")
       return 0;
     s->language = t;
+    KillTimer(hwnd, 42);
     highlight(s);
     return 1;
   }

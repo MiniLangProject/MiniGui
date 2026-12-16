@@ -14,17 +14,39 @@ visibility and layout properties.
 Gui.RichTextBox.formatRange(ui.richText, 0, 7, "#3867d6", true, false)
 ```
 
-The last two arguments select bold and italic. The range end is exclusive.
-Windows RichEdit ranges currently use UTF-16 positions; GTK uses Unicode
-character positions. Plain-text get/set remains UTF-8 on both targets.
-Rich-text document import/export (RTF, DOCX or HTML) is not part of this API.
+The last two arguments select bold and italic. Both runtimes use UTF-16
+positions with an exclusive range end. Plain-text get/set uses UTF-8.
+Use [`MiniGuiLib.rich_text`](VIEW_COMPOSITION.md#rich-text-and-rtf) for RTF
+import and export, selection, clipboard editing, and paragraph formatting.
 
 `CodeEditor` adds a monospace editing surface and syntax coloring. Its `language`
 property accepts `minilang`, `python`, `json`, `c`, `cpp` or an empty string.
-Windows uses a lightweight keyword/string/comment highlighter over RichEdit;
-Linux uses GtkSourceView with a MiniLang highlighter. GtkSourceView also provides
-line numbers and auto-indentation. Completion, diagnostics and debugging are
-not implemented.
+Windows uses a lightweight keyword/string/comment highlighter over RichEdit.
+Linux uses GtkSourceView with a MiniLang highlighter. Both editors display line
+numbers in the gutter, including the first number in an empty document.
+Click a line number to move the caret to the start of its line. Ctrl+click or
+double-click selects that line, and Shift+click extends the selection to it.
+Both editors preserve leading whitespace on Enter, up to the caret when it is
+inside the indentation. The change callback receives the completed edit once.
+Completion, diagnostics and debugging are not implemented.
+
+JSON mode colors keys, strings, numbers, Boolean values, `null`, and escapes
+using the Classic scheme on both targets. Set the language to an empty string
+to clear syntax colors. Both targets use a red background for unexpected
+tokens in `{"value": ++1}` and invalid escapes such as `"bad\q"`. GtkSourceView
+also uses bold text for these marks. Windows uses a common lexer for the other
+modes. GtkSourceView supplies individual grammars for Python, C, and C++.
+
+Run `tests/presentation/run.ps1 -NativeCodeEditor` on Windows or
+`TEST_NATIVE_CODE_EDITOR=1 bash tests/presentation/run.sh` on Linux to test
+native keys, change callbacks, line-number rendering, gutter clicks, and JSON
+color updates after fixing a token.
+
+Tab inserts a tab at the caret or replaces a partial selection on one line.
+It indents the selection by one level when it covers a whole line or crosses
+a line break. Shift+Tab removes one level from the affected lines. When a
+selection ends at the start of a line, the edit excludes that line. A block
+edit takes one undo or redo and delivers one change callback.
 
 ## PropertyGrid
 

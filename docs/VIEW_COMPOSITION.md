@@ -30,9 +30,19 @@ A replacement releases the previous subtree first. The optional fourth
 argument to `attach` is a cleanup callback. It receives the third argument
 and can remove model subscriptions before the native subtree is destroyed.
 
-For painted components use the owner-drawn surface and workspace primitives.
-Native child windows have a separate painting and clipping region. The
-Windows surface forwards their input and paint messages to Win32.
+On Windows and Linux, `hosts.fromSurface` mounts the component above the
+painted workspace. The controls own input inside their native region.
+Clicks outside that region reach the painted surface with client-pixel
+coordinates. Use the same `surface.poll` loop to receive workspace input and
+dispatch callbacks for hosted controls.
+
+Run `tests/presentation/run.ps1 -NativeViewHost` on Windows or
+`TEST_NATIVE_VIEW_HOST=1 bash tests/presentation/run.sh` on Linux to check
+click routing, moving and hiding a native view, and reopening the surface.
+The probe uses Python with Pillow. On Linux it also uses Xvfb, XTest and
+`xdotool` to check physical coordinates at normal and double display scaling,
+including pointer sampling over a hosted button for auto-hide. It verifies
+that a separate classic window retains its callbacks when the surface closes.
 
 ## Scheduling and layout
 
@@ -69,46 +79,75 @@ Windows surface forwards their input and paint messages to Win32.
 | `MiniGuiLib.accessibility` | Describe owner-drawn elements with stable IDs, roles, names, bounds, focus order and actions. |
 
 Bind properties and run view callbacks on the GUI thread. Pass model snapshots
-from workers through the dispatcher. ## Interactive docking
+from workers through the dispatcher.
+
+## Interactive docking
 
 Pass the shell's title-bar rectangles, drop targets and auto-hide tab rectangles
-to `dock_interaction.handleWindow` on each Windows surface poll. The controller
+to `dock_interaction.handleWindow` on each Windows or Linux surface poll. The controller
 tracks capture, applies a drag threshold and exposes the current drop target
 through `drawPreview`. A drop on a target docks the pane. A drop away from the
-targets opens a floating pane through `present`. From the same loop, call
-`pollFloating` for mounted floating panes. Dragging their native title bars
-back over a target docks them again.
+targets opens a floating pane through `present`. Wayland uses the client
+drop coordinates and the compositor chooses the floating window's position.
+Call `pollFloating` for mounted floating panes. On Windows and X11, dragging
+the system title bar over a target docks the pane again. Windows requires
+`minigui_desktop.dll` and the default build profile for this operation. On
+Wayland, drag the **Drag to dock** grip in the floating pane's title bar.
+The rest of the title bar moves the window through the compositor.
 
 Use `pin` for a title-bar pin button. Hovering over an unpinned tab reveals its
 overlay after 140 ms. Moving away starts a 250 ms dismissal timer. Pass the
 overlay's current focus state to `handleWindow` so editing inside it keeps it open.
 The application supplies the shell's rectangles and renders its own chrome.
 
-## Windows UI Automation
+Run `TEST_NATIVE_FLOATING_DOCK=1 bash tests/presentation/run.sh` to check X11
+redocking with a real Openbox title bar. The probe uses Python 3, Openbox, Xvfb,
+`xdotool`, `xwininfo` and `xprop` at normal and double display scaling. Set
+`OPENBOX` to a custom executable path when needed.
 
-Build `native/windows/build.ps1` and deploy `minigui_desktop.dll` beside the
-application. Import `MiniGuiLib.automation_windows` in the Windows host, create
-an automation bridge for the surface, and publish the accessibility tree in
+Run `TEST_NATIVE_WAYLAND_DOCK=1 bash tests/presentation/run.sh` to check the
+Wayland grip and canceled drops in Weston. The probe uses Weston's X11 backend
+inside Xvfb, `xdotool`, and Python 3 with Pillow's X11 capture support. Set
+`WESTON` to a custom compositor executable when needed.
+
+## Native accessibility
+
+Import `MiniGuiLib.automation` to expose the owner-drawn semantic tree to
+Windows UI Automation and Linux AT-SPI. Build and deploy `minigui_desktop.dll`
+beside the application on Windows. The existing `MiniGuiLib.automation_windows`
+import still works. Linux uses `libminigui_gtk.so` and the desktop's
+accessibility bus.
+
+Create a bridge with `automation.create(surfaceWindow, focusChanged, context)`.
+Publish the root with `automation.publish(bridge, root, focusedId)` in
 client-pixel coordinates whenever its structure, positions or focus change.
-IDs must be unique within the tree and stable across updates. UI Automation
-clients can enumerate elements, navigate between relatives, inspect roles and
-bounds, set focus, and use the Invoke pattern on actionable elements.
+Use unique, stable element IDs. Assistive clients can navigate the tree,
+read names, roles, descriptions and bounds, invoke actions and request focus.
+Native child controls retain their platform accessibility providers.
 
-Call `automation.drain` from the UI loop to deliver actions to MiniLang.
-The native provider handles WM_GETOBJECT, owns the published snapshot, and
-posts actions back to the window. Native child HWNDs continue to use Windows'
-own providers. The custom provider covers the owner-drawn semantic tree with
-Invoke and focus. Text and Value patterns for custom nodes are outside this API.
+Call `automation.drain(bridge)` in the UI loop. A focus request calls
+`focusChanged(context, elementId)`. Publish again after changing the
+application's logical focus. Closing the surface releases its providers.
+The custom tree exposes roles, bounds, actions and focus. Custom Text and
+Value patterns are outside this API.
+
+On Linux, `TEST_NATIVE_AUTOMATION=1 ./tests/presentation/run.sh` exercises the
+published tree from a separate AT-SPI client at display scales 1 and 2. It
+requires D-Bus, Xvfb, xdotool, and the Python GI bindings with the AT-SPI 2.0
+typelib. On Windows, `tests/presentation/run.ps1 -DesktopServices` checks the
+portable facade and the existing desktop integration.
 
 ## Rich Text and RTF
 
-Place a standard `RichTextBox` in MSON. From Windows code-behind, import
-`MiniGuiLib.rich_text_windows` and pass the resulting control to `openFile`
-or `loadRtf`. Use `saveFile` or `saveRtf` for export. The document functions
-keep RTF bytes and support streams for the whole document or the selection.
-`RichTextBox` uses the Windows Rich Edit engine.
+Place a standard `RichTextBox` in MSON and import `MiniGuiLib.rich_text`
+from Windows or Linux code-behind. Pass the control to `openFile` or
+`loadRtf`. Use `saveFile` or `saveRtf` to export. The stream functions
+accept RTF bytes and work on the whole document or the current selection.
+Windows uses the Rich Edit engine and requires `minigui_desktop.dll`.
+Linux uses the GTK text editor in `libminigui_gtk.so`. The existing
+`MiniGuiLib.rich_text_windows` import remains available on Windows.
 
-The editor API exposes selection and replacement, undo and redo, clipboard,
+The editor API exposes selection and replacement, clipboard,
 font, colors, bold, italics, underline, strikethrough, paragraph alignment,
 indentation, spacing and numbering. Selection offsets are native UTF-16
 positions. Font sizes and paragraph distances are in twips. These operations
@@ -116,6 +155,39 @@ can be bound to the app's toolbar or workspace commands. RTF inputs and outputs
 are limited to 16 MiB. The drawing-surface annotations are independent of this
 editor and retain their formatted-run and BMP presentation API.
 
+Undo and redo restore text, formatting and selection for replacements,
+formatted insertions, and character and paragraph formatting. Loading an
+entire RTF document or setting the entire text through `Control.setText`
+clears the editing history.
+
+The GTK editor renders bullets and numbering beside the paragraph text.
+Markers appear in exported RTF as paragraph formatting and leave the text
+and UTF-16 offsets intact. Embedded pictures and objects are outside the
+GTK editor's supported RTF subset. When inserting an RTF stream into a
+selection, GTK uses the stream's defaults for unspecified styles. Rich Edit
+can inherit existing formatting for those attributes.
+
+For centered list items, GTK centers the text and places the marker beside it.
+Rich Edit centers the marker and text together. The two editors also apply
+first-line indentation from opposite sides for right-aligned paragraphs.
+
+At the end of the document, Enter in a numbered item starts a numbered empty
+paragraph. Enter again while that paragraph is empty exits the list.
+`formatParagraph` can set the final empty item's format, and whole-document
+RTF streams preserve it. In a GTK empty final paragraph, the caret uses the
+native empty-line position until text is entered. Rich Edit places the caret
+after the marker.
+
 Run `tests/presentation/run.ps1 -DesktopServices` on Windows after building the
-native backends to include the UI Automation registration and RTF round-trip
-smoke test.
+native backends, or `TEST_NATIVE_RICH_TEXT=1 bash tests/presentation/run.sh` on
+Linux. The RTF round-trip test covers Unicode selections, styles, file I/O and
+undo/redo of text and formatting. The Linux runner checks clipboard editing
+inside Xvfb.
+
+Run `tests/presentation/run.ps1 -NativeRichTextVisual` on Windows or
+`TEST_NATIVE_RICH_TEXT_VISUAL=1 bash tests/presentation/run.sh` on Linux to
+check list markers in captured client pixels. The probe verifies imported
+bullets, consecutive decimal labels, restarting after a plain paragraph,
+native editing of a final list item, and repainting after undo and redo. It
+uses Python 3 with Pillow. The Linux run uses Xvfb, XTest and `xdotool` at
+normal and double display scaling.

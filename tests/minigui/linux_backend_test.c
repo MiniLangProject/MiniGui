@@ -160,6 +160,17 @@ static void test_time_and_text(Node *window) {
     gtk_text_buffer_get_end_iter(buffer, &end);
     gtk_text_buffer_insert(buffer, &end, "🚀BC", -1);
     assert(!strcmp(mg_get_text(area), "A🚀B"));
+    if (i == 1) {
+      GtkSourceBuffer *history = GTK_SOURCE_BUFFER(buffer);
+      GdkEventKey key = {.state = GDK_CONTROL_MASK, .keyval = GDK_KEY_z};
+      assert(gtk_source_buffer_can_undo(history));
+      assert(rich_text_undo_key(area->widget, &key, area));
+      assert(!strcmp(mg_get_text(area), "A"));
+      assert(gtk_source_buffer_can_redo(history));
+      key.keyval = GDK_KEY_y;
+      assert(rich_text_undo_key(area->widget, &key, area));
+      assert(!strcmp(mg_get_text(area), "A🚀B"));
+    }
     GtkTextIter start;
     gtk_text_buffer_get_iter_at_offset(buffer, &start, 1);
     GtkTextIter after_rocket = start;
@@ -190,7 +201,21 @@ static void test_time_and_text(Node *window) {
       gtk_text_iter_forward_char(&character);
       GSList *tags = gtk_text_iter_get_tags(&character);
       assert(tags);
+      GtkTextTag *tag = tags->data;
       g_slist_free(tags);
+      gtk_text_buffer_get_iter_at_offset(buffer, &start, 1);
+      gtk_text_buffer_get_end_iter(buffer, &end);
+      gtk_text_buffer_apply_tag(buffer, tag, &start, &end);
+      assert(gtk_text_iter_has_tag(&start, tag));
+      gtk_source_buffer_undo(GTK_SOURCE_BUFFER(buffer));
+      gtk_text_buffer_get_iter_at_offset(buffer, &start, 1);
+      gtk_text_buffer_get_iter_at_offset(buffer, &character, 2);
+      assert(!gtk_text_iter_has_tag(&start, tag) && gtk_text_iter_has_tag(&character, tag));
+      gtk_source_buffer_redo(GTK_SOURCE_BUFFER(buffer));
+      assert(gtk_text_iter_has_tag(&start, tag) && gtk_text_iter_has_tag(&character, tag));
+      gtk_text_buffer_remove_tag(buffer, tag, &start, &character);
+      gtk_source_buffer_undo(GTK_SOURCE_BUFFER(buffer));
+      assert(gtk_text_iter_has_tag(&start, tag) && gtk_text_iter_has_tag(&character, tag));
     }
     mg_destroy(area);
   }
@@ -459,8 +484,63 @@ static void test_image_tray_and_color(Node *window) {
   assert(!strcmp(mg_dialog(window, 3, "Accept color", "#12cd78"), "#12CD78"));
 }
 
+static gboolean activate_scoped_button(gpointer control) {
+  Node *button = control;
+  gtk_button_clicked(GTK_BUTTON(button->widget));
+  return G_SOURCE_REMOVE;
+}
+
+static void test_scoped_modal(void) {
+  GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+  GtkWidget *overlay = gtk_overlay_new();
+  GtkWidget *canvas = gtk_drawing_area_new();
+  gtk_widget_set_can_focus(canvas, TRUE);
+  gtk_container_add(GTK_CONTAINER(window), overlay);
+  gtk_container_add(GTK_CONTAINER(overlay), canvas);
+  Node *surface = mg_attach_surface(window, GTK_OVERLAY(overlay), 410);
+  assert(surface);
+  Node *hosted = mg_create("Button", surface, 413, "Surface action", 10, 10, 85, 30);
+  assert(hosted);
+  gtk_widget_show_all(window);
+  gtk_widget_grab_focus(hosted->widget);
+  assert(gtk_window_get_focus(GTK_WINDOW(window)) == hosted->widget);
+  mg_show(hosted, 0);
+  assert(gtk_window_get_focus(GTK_WINDOW(window)) == canvas);
+  mg_show(hosted, 1);
+  gtk_widget_grab_focus(hosted->widget);
+  mg_destroy(hosted);
+  assert(gtk_window_get_focus(GTK_WINDOW(window)) == canvas);
+
+  Node *dialog = mg_create_scoped(surface, "Window", NULL, 411, "Dialog",
+                                  60, 60, 220, 100);
+  assert(dialog);
+  Node *button = mg_create("Button", dialog, 412, "OK", 10, 10, 80, 30);
+  assert(button);
+  mg_modal(dialog, surface, 1);
+  assert(gtk_window_get_modal(GTK_WINDOW(dialog->widget)));
+  assert(gtk_window_get_transient_for(GTK_WINDOW(dialog->widget)) == GTK_WINDOW(window));
+  mg_show(dialog, 1);
+  for (int i = 0; i < 32 && mg_poll_surface(surface, 0); i++) {}
+
+  // A hosted modal waits on the scoped loop, even when GTK originally had
+  // nothing queued for this surface.
+  g_idle_add(activate_scoped_button, button);
+  gboolean activated = FALSE;
+  for (int i = 0; i < 32 && !activated; i++) {
+    int kind = mg_poll_surface(surface, i == 0);
+    activated = kind == 1 && mg_event(0) == 412;
+  }
+  assert(activated);
+  for (int kind; (kind = mg_poll(0));)
+    assert(kind != 1 || mg_event(0) != 412);
+  mg_release_surface(surface);
+  assert(gtk_widget_get_mapped(window));
+  gtk_widget_destroy(window);
+}
+
 int main(void) {
   assert(mg_init());
+  test_scoped_modal();
   test_canvas();
   Node *window = mg_create("Window", NULL, 1, "Backend test", 0, 0, 640, 480);
   Node *button = mg_create("Button", window, 2, "Click", 10, 10, 100, 30);

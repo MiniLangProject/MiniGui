@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.minigui as gui;
+import MiniGuiLib.rich_text as rich;
+import std.string as strings;
+
+dynamic require(bool condition, string detail)
+{
+    if (!condition) { return error(7908, "Native RTF regression: " + detail); }
+    return true;
+}
+
+string normalizedText(dynamic control)
+{
+    return strings.replaceAll(strings.replaceAll(gui.Control.getText(control), "\r\n", "\n"), "\r", "\n");
+}
+
+void checkSelection(dynamic control, int start, int finish)
+{
+    dynamic range = rich.selection(control);
+    require(range[0] == start && range[1] == finish, "get UTF-16 selection");
+}
+
+void checkRange(dynamic control, int start, int finish)
+{
+    require(rich.select(control, start, finish), "set UTF-16 selection");
+    checkSelection(control, start, finish);
+}
+
+// Use control-word boundaries so the bold check does not match the color table.
+bool hasStyle(string rtf, string name)
+{
+    string word = "\\" + name;
+    dynamic encoded = bytes(rtf);
+    int start = 0;
+    while (true)
+    {
+        int index = strings.indexOf(rtf, word, start);
+        if (index < 0 || index + len(word) >= len(encoded)) { return false; }
+        int next = encoded[index + len(word)];
+        bool letter = (next >= 65 && next <= 90) || (next >= 97 && next <= 122);
+        if (!letter && next != 48) { return true; }
+        start = index + len(word);
+    }
+}
+
+void checkFormat(dynamic document)
+{
+    string rtf = decode(document);
+    require(strings.contains(rtf, "{\\rtf1"), "export standard RTF");
+    require(strings.contains(rtf, "Arial") && strings.contains(rtf, "\\fs28"),
+        "serialize the selected font family and size");
+    require(strings.contains(rtf, "\\red18\\green52\\blue86")
+        && strings.contains(rtf, "\\red241\\green238\\blue221"), "serialize both character colors");
+    require(hasStyle(rtf, "b") && hasStyle(rtf, "i") && hasStyle(rtf, "ul") && hasStyle(rtf, "strike"),
+        "serialize bold, italic, underline and strikethrough");
+    require(hasStyle(rtf, "qc") && strings.contains(rtf, "\\li")
+        && strings.contains(rtf, "\\fi") && strings.contains(rtf, "\\sa100"),
+        "serialize paragraph alignment, indentation and spacing");
+}
+
+string rangeRtf(dynamic control, int start, int finish)
+{
+    dynamic original = rich.selection(control);
+    checkRange(control, start, finish);
+    string document = decode(rich.saveRtf(control, true));
+    checkRange(control, original[0], original[1]);
+    return document;
+}
+
+bool styledRange(dynamic control, int start, int finish)
+{
+    string document = rangeRtf(control, start, finish);
+    return hasStyle(document, "b") && hasStyle(document, "ul") && hasStyle(document, "cf")
+        && strings.contains(document, "\\red17\\green34\\blue51");
+}
+
+void checkStyledHistory(dynamic control)
+{
+    rich.loadRtf(control, bytes("{\\rtf1\\ansi{\\colortbl;\\red17\\green34\\blue51;}a{\\b\\ul\\cf1 b}c}"));
+    checkRange(control, 1, 2);
+    require(rich.replace(control, "XYZ") && normalizedText(control) == "aXYZc", "replace the styled selection");
+    checkSelection(control, 4, 4);
+    require(styledRange(control, 1, 4), "replacement inherits the selected character style");
+    require(rich.undo(control) && normalizedText(control) == "abc", "undo the styled replacement");
+    checkSelection(control, 1, 2);
+    require(styledRange(control, 1, 2) && !hasStyle(rangeRtf(control, 0, 1), "b")
+        && !hasStyle(rangeRtf(control, 2, 3), "b"), "undo restores only the originally styled span");
+    require(typeof(try(rich.loadRtf(control, bytes("plain text")))) == "error", "reject a non-RTF stream with redo pending");
+    require(rich.redo(control) && normalizedText(control) == "aXYZc", "redo survives the rejected import");
+    checkSelection(control, 4, 4);
+    require(styledRange(control, 1, 4), "redo restores the replacement style");
+
+    rich.loadRtf(control, bytes("{\\rtf1\\ansi abc}"));
+    require(!rich.undo(control) && !rich.redo(control), "loading a whole document clears both history stacks");
+    checkRange(control, 1, 2);
+    require(rich.formatSelection(control, "", 0, 0x112233, -1, 5, 5), "format a character without editing text");
+    require(styledRange(control, 1, 2), "apply style to the selected character");
+    require(rich.undo(control) && normalizedText(control) == "abc", "undo a character-format edit");
+    checkSelection(control, 1, 2);
+    require(!hasStyle(rangeRtf(control, 1, 2), "b"), "character-format undo restores regular weight");
+    require(rich.redo(control), "redo a character-format edit");
+    checkSelection(control, 1, 2);
+    require(styledRange(control, 1, 2), "character-format redo restores the style");
+}
+
+bool centeredParagraph(dynamic control, int start, int finish)
+{
+    string document = rangeRtf(control, start, finish);
+    return hasStyle(document, "qc") && strings.contains(document, "\\fi-120")
+        && strings.contains(document, "\\li360") && strings.contains(document, "\\sa100");
+}
+
+void checkRichTransactions(dynamic control)
+{
+    rich.loadRtf(control, bytes("{\\rtf1\\ansi One\\par Two\\par Three}"));
+    checkRange(control, 1, 6);
+    require(rich.formatParagraph(control, 3, 240, 120, 100), "format two paragraphs at once");
+    require(centeredParagraph(control, 0, 3) && centeredParagraph(control, 4, 7), "format both paragraphs");
+    require(rich.undo(control), "undo both paragraph changes in one operation");
+    checkSelection(control, 1, 6);
+    require(!hasStyle(rangeRtf(control, 0, 3), "qc") && !hasStyle(rangeRtf(control, 4, 7), "qc"),
+        "undo restores alignment of both paragraphs");
+    require(rich.redo(control) && normalizedText(control) == "One\nTwo\nThree", "redo paragraph styles without changing text");
+    checkSelection(control, 1, 6);
+    require(centeredParagraph(control, 0, 3) && centeredParagraph(control, 4, 7), "redo restores both paragraph styles");
+
+    rich.loadRtf(control, bytes("{\\rtf1\\ansi a{\\b b}c}"));
+    checkRange(control, 1, 2);
+    require(rich.loadRtf(control, bytes("{\\rtf1\\ansi\\b0\\i XY}"), true) && normalizedText(control) == "aXYc",
+        "insert formatted RTF into a selection");
+    checkSelection(control, 3, 3);
+    require(rich.undo(control) && normalizedText(control) == "abc", "undo insertion of styled RTF");
+    checkSelection(control, 1, 2);
+    require(hasStyle(rangeRtf(control, 1, 2), "b"), "insertion undo restores the original bold text");
+    require(rich.redo(control) && normalizedText(control) == "aXYc", "redo insertion of styled RTF");
+    checkSelection(control, 3, 3);
+    string document = rangeRtf(control, 1, 3);
+    require(hasStyle(document, "i") && !hasStyle(document, "b"), "insertion redo restores the explicitly assigned styles");
+}
+
+int main(dynamic args)
+{
+    if (len(args) < 1) { return 2; }
+    string path = args[0];
+    dynamic app = gui.Application.create();
+    dynamic window = gui.Window.create(app, "rtf", "MiniGui rich text contract", 460, 360);
+    dynamic editor = gui.RichTextBox.create(app, window, "editor", "", 0, 0, 420, 120);
+    dynamic second = gui.RichTextBox.create(app, window, "second", "", 0, 130, 420, 120);
+    require(editor.handle != 0 && second.handle != 0, "create native RTF editors");
+    require(!rich.undo(editor) && !rich.redo(editor), "a new document has no editing history");
+
+    dynamic input = bytes("{\\rtf1\\ansi\\uc1 A\\u-10179?\\u-8576?\\u233?\\par B}");
+    string expected = "A🚀é\nB";
+    require(rich.loadRtf(editor, input) && normalizedText(editor) == expected, "load Unicode RTF");
+    // Rich Edit streams include an implicit final paragraph and a NUL terminator.
+    dynamic stream = bytes("{\\rtf1\\ansi\\uc1 A\\u-10179?\\u-8576?\\u233?\\par B\\par}\r\n");
+    dynamic terminated = bytes(len(stream) + 1, 0);
+    for (int i = 0; i < len(stream); i++) { terminated[i] = stream[i]; }
+    require(rich.loadRtf(second, terminated) && normalizedText(second) == expected,
+        "open a NUL-terminated native stream without an extra paragraph break");
+    checkRange(editor, 1, 3);
+    dynamic selected = rich.saveRtf(editor, true);
+    require(rich.loadRtf(second, selected) && normalizedText(second) == "🚀",
+        "export exactly one supplementary character from its UTF-16 range");
+    checkRange(editor, 5, 6);
+    require(rich.loadRtf(second, rich.saveRtf(editor, true)) && normalizedText(second) == "B",
+        "UTF-16 offsets also span a paragraph break");
+    checkRange(editor, 4, 5);
+    dynamic selectedBreak = rich.saveRtf(editor, true);
+    gui.Control.setText(second, "LR");
+    checkRange(second, 1, 1);
+    require(rich.loadRtf(second, selectedBreak, true) && normalizedText(second) == "L\nR",
+        "preserve a selected paragraph break when inserting RTF");
+    gui.Control.setText(second, "L🙂R");
+    checkRange(second, 1, 3);
+    require(rich.loadRtf(second, selected, true) && normalizedText(second) == "L🚀R",
+        "import RTF into the selected range");
+
+    checkRange(editor, 0, 4);
+    require(rich.formatSelection(editor, "Arial", 280, 0x123456, 0xF1EEDD, 15, 15), "apply character styles");
+    require(rich.formatParagraph(editor, 3, 240, 120, 100), "apply paragraph style");
+    dynamic exported = rich.saveRtf(editor);
+    checkFormat(exported);
+    require(rich.loadRtf(second, exported) && normalizedText(second) == expected, "round-trip the full document");
+    checkFormat(rich.saveRtf(second));
+    require(rich.saveFile(editor, path), "save RTF file");
+    gui.Control.setText(second, "");
+    require(rich.openFile(second, path) && normalizedText(second) == expected, "open RTF file");
+    checkFormat(rich.saveRtf(second));
+
+    checkRange(second, 1, 3);
+    require(typeof(try(rich.loadRtf(second, bytes("plain text")))) == "error", "reject a non-RTF stream");
+    require(typeof(try(rich.loadRtf(second, bytes("{\\rtf1\\ansi Partial"), true))) == "error",
+        "reject truncated RTF imported into a selection");
+    dynamic range = rich.selection(second);
+    require(normalizedText(second) == expected && range[0] == 1 && range[1] == 3,
+        "invalid import preserves document and selection");
+    checkFormat(rich.saveRtf(second));
+    require(rich.replace(second, "z") && normalizedText(second) == "Azé\nB", "replace the UTF-16 selection");
+    require(rich.undo(second) && normalizedText(second) == expected, "undo the replacement");
+    require(rich.redo(second) && normalizedText(second) == "Azé\nB", "redo the replacement");
+    gui.Control.setText(second, "Trailing\n");
+    require(!rich.undo(second) && !rich.redo(second), "setting the entire text clears editing history");
+    require(rich.loadRtf(second, rich.saveRtf(second)) && normalizedText(second) == "Trailing\n",
+        "preserve an intentional trailing line break");
+    checkStyledHistory(second);
+    checkRichTransactions(second);
+
+#if TARGET_OS == "linux"
+    // The test runner supplies this flag inside its isolated Xvfb session.
+    if (len(args) == 2 && args[1] == "--clipboard")
+    {
+        gui.Window.show(window);
+        checkRange(editor, 0, 4);
+        require(rich.copy(editor) && normalizedText(editor) == expected, "copy without deleting text");
+        gui.Control.setText(second, "");
+        require(rich.paste(second) && normalizedText(second) == "A🚀é", "paste Unicode text");
+        require(hasStyle(decode(rich.saveRtf(second)), "b"), "paste preserves rich character style");
+        require(rich.cut(editor) && normalizedText(editor) == "\nB", "cut the selected UTF-16 range");
+        checkRange(editor, 0, 0);
+        require(rich.paste(editor) && normalizedText(editor) == expected, "paste the cut text back");
+    }
+#endif
+
+    gui.Application.dispose(app);
+    print("MiniGui native RTF round-trip passed");
+    return 0;
+}

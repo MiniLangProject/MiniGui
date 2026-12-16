@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.automation;
+
+#const NATIVE_AUTOMATION = TARGET_OS == "windows" || (TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY))
+#if TARGET_OS == "windows"
+import "automation_windows.ml2" as automationBackend;
+#elif NATIVE_AUTOMATION
+import "automation_linux.ml2" as automationBackend;
+#endif
+
+dynamic create(dynamic surfaceWindow, dynamic focusChanged = null, dynamic context = null)
+{
+#if NATIVE_AUTOMATION
+    return automationBackend.create(surfaceWindow, focusChanged, context);
+#else
+    return error(7186, "Native accessibility is unavailable in this build");
+#endif
+}
+
+dynamic publish(dynamic automation, dynamic root, string focused = "")
+{
+#if NATIVE_AUTOMATION
+    return automationBackend.publish(automation, root, focused);
+#else
+    return error(7186, "Native accessibility is unavailable in this build");
+#endif
+}
+
+int drain(dynamic automation, int budget = 32)
+{
+#if NATIVE_AUTOMATION
+    return automationBackend.drain(automation, budget);
+#else
+    return 0;
+#endif
+}

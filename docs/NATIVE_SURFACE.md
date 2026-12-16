@@ -92,9 +92,10 @@ Linux forwards the same pointer event kinds, physical client coordinates,
 button IDs, and wheel direction. GTK uses the desktop's double-click settings
 and implicit drag capture. Window positions on Wayland are controlled by the
 compositor. Linux window decorations, system dialogs, and text rasterization
-follow the desktop settings. Mixing native child controls into the owner-drawn
-surface with `view_host.fromSurface` and the Windows UI Automation provider
-remain Windows implementations.
+follow the desktop settings. Use `view_host.fromSurface` on either target to
+place native controls over a painted region. `MiniGuiLib.automation` publishes
+the painted elements through UI Automation on Windows and AT-SPI on Linux.
+See [composing workspace views](VIEW_COMPOSITION.md) for both APIs.
 
 ## Unicode text clipboard
 

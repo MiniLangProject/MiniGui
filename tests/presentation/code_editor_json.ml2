@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: Apache-2.0
+import MiniGuiLib.minigui as gui;
+import std.fs as fs;
+import std.string as strings;
+import std.time as clock;
+
+#if TARGET_OS == "windows"
+extern ptr SendMessageW(ptr window, u32 message, ptr key, ptr data) from "user32.dll";
+#endif
+
+struct Changes
+{
+    int count;
+}
+
+void onChange(dynamic changes, dynamic event)
+{
+    changes.count = changes.count + 1;
+}
+
+dynamic require(bool condition, string detail)
+{
+    if (!condition) { return error(7914, "CodeEditor JSON: " + detail); }
+    return true;
+}
+
+string normalized(dynamic editor)
+{
+    return strings.replaceAll(strings.replaceAll(gui.Control.getText(editor), "\r\n", "\n"), "\r", "\n");
+}
+
+void waitStage(dynamic app, dynamic window, string stages, string phase)
+{
+    gui.Window.setTitle(window, "MiniGui CodeEditor JSON " + phase);
+    int deadline = clock.ticks() + 7000;
+    while (!fs.isFile(stages + "/" + phase))
+    {
+        gui.Application.pump(app, false);
+        require(clock.ticks() < deadline, "test driver timed out during " + phase);
+        clock.sleep(4);
+    }
+}
+
+void positionCaret(dynamic app, dynamic window, dynamic editor, string stages, string phase, int offset)
+{
+    gui.Control.focus(editor);
+#if TARGET_OS == "windows"
+    SendMessageW(editor.handle, 0x00b1, offset, offset); // EM_SETSEL
+#else
+    waitStage(app, window, stages, phase);
+#endif
+    while (gui.Application.pump(app, false)) {}
+}
+
+void expectEdit(dynamic app, dynamic window, dynamic editor, dynamic changes, string phase, string expected)
+{
+    gui.Control.focus(editor);
+    gui.Window.setTitle(window, "MiniGui CodeEditor JSON " + phase);
+    int deadline = clock.ticks() + 7000;
+    while (normalized(editor) != expected || changes.count == 0)
+    {
+        gui.Application.pump(app, false);
+        require(clock.ticks() < deadline, phase + " produced " + strings.replaceAll(normalized(editor), "\n", "<LF>"));
+        clock.sleep(4);
+    }
+}
+
+int main(dynamic args)
+{
+    if (len(args) != 1) { return 2; }
+    string stages = args[0];
+    dynamic app = gui.Application.create();
+    dynamic window = gui.Window.create(app, "json", "MiniGui CodeEditor JSON loading", 480, 300);
+    dynamic editor = gui.CodeEditor.create(app, window, "code", "", 8, 8, 420, 200);
+    dynamic other = gui.Button.create(app, window, "other", "Other focus", 8, 220, 106, 26);
+    dynamic changes = Changes(0);
+    gui.Events.bindChanged(app, editor, onChange, changes);
+    gui.Window.show(window);
+
+    string prefix = "    [\n    42";
+    string suffix = ",\n    -12.5e-2,\n    true,\n    null,\n    \"é𝐀\\u0042\\n\",\n    {\"value\": false}\n    ]";
+    gui.Control.setText(editor, prefix + suffix);
+    require(gui.CodeEditor.setLanguage(editor, "minilang") != 0, "select MiniLang before switching");
+    positionCaret(app, window, editor, stages, "position", len(prefix));
+    changes.count = 0;
+    require(gui.CodeEditor.setLanguage(editor, "json") != 0, "select JSON grammar");
+    gui.Control.focus(other);
+    waitStage(app, window, stages, "colored");
+    require(normalized(editor) == prefix + suffix && changes.count == 0,
+            "syntax color must leave text and its change callback alone");
+
+    string edited = prefix + "9" + suffix;
+    expectEdit(app, window, editor, changes, "edit", edited);
+    gui.Control.focus(other);
+    waitStage(app, window, stages, "updated");
+    require(gui.CodeEditor.setLanguage(editor, "") != 0, "clear the syntax mode");
+    waitStage(app, window, stages, "plain");
+    require(normalized(editor) == edited && changes.count == 1, "only typing changes the document");
+
+    string errorPrefix = "    [\n    ";
+    string errorSuffix = "12,\n\n    \"bad\\q\",\n\n    {wrong: NaN},\n\n    null\n    ]";
+    gui.Control.setText(editor, errorPrefix + "+" + errorSuffix);
+    require(gui.CodeEditor.setLanguage(editor, "json") != 0, "enable JSON errors again");
+    positionCaret(app, window, editor, stages, "position-error", len(errorPrefix));
+    changes.count = 0;
+    gui.Control.focus(other);
+    waitStage(app, window, stages, "errors");
+    require(normalized(editor) == errorPrefix + "+" + errorSuffix && changes.count == 0,
+            "error highlights are presentation only");
+    expectEdit(app, window, editor, changes, "repair", errorPrefix + errorSuffix);
+    gui.Control.focus(other);
+    waitStage(app, window, stages, "repaired");
+    require(gui.CodeEditor.setLanguage(editor, "") != 0, "clear JSON errors with the syntax mode");
+    waitStage(app, window, stages, "error-plain");
+    require(normalized(editor) == errorPrefix + errorSuffix && changes.count == 1,
+            "only deleting the extra plus changes the document");
+    gui.Application.dispose(app);
+    print("MiniGui native CodeEditor JSON highlighting passed");
+    return 0;
+}

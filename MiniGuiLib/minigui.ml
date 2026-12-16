@@ -6874,6 +6874,11 @@ extern function mg_shutdown() from "libminigui_minux.so" returns void
 #else
 extern function mg_shutdown() from "$ORIGIN/libminigui_gtk.so" returns void
 #endif
+
+#if TARGET_OS == "linux"
+extern function mg_create_scoped(root as ptr, kind as cstr, parent as ptr, id as int, text as cstr, x as int, y as int, width as int, height as int) from "$ORIGIN/libminigui_gtk.so" returns ptr
+extern function mg_poll_surface(root as ptr, wait as int) from "$ORIGIN/libminigui_gtk.so" returns int
+#endif
 /// @internal
 #if TARGET_OS == "minux"
 extern function mg_format(node as ptr, start as int, endIndex as int, color as cstr, bold as int, italic as int) from "libminigui_minux.so" returns int
@@ -7012,6 +7017,10 @@ struct ApplicationState
   eventControls,
   /// Maps the native event ID to its installed handlers.
   eventBindings,
+#if TARGET_OS == "linux"
+  /// Parent that owns the GTK event scope for hosted controls.
+  surfaceRoot = void,
+#endif
 end struct
 
 /// Runtime DialogWindow data.
@@ -7095,11 +7104,27 @@ const _referenceWindowFrameHeight = 39
 /// @param height height supplied by the caller.
 function _new(app, parent, id, kind, text, x, y, width, height)
   handle = 0
-  if parent is void == false then handle = parent.handle end if
+  nativeParent = 0
+  if parent is void == false then nativeParent = parent.handle end if
+  nid = app.nextNativeId
+#if TARGET_OS == "linux"
+  if app.surfaceRoot is void then
+    handle = mg_create(kind, nativeParent, nid, text, x, y, width, height)
+  else
+    if app.surfaceRoot.handle == 0 then return error(700, "The surface application's controls have been disposed") end if
+    handle = mg_create_scoped(app.surfaceRoot.handle, kind, nativeParent, nid, text, x, y, width, height)
+  end if
+#else
+  handle = mg_create(kind, nativeParent, nid, text, x, y, width, height)
+#endif
+  if handle == 0 then return error(700, "Native GUI backend could not create " + kind + " (unsupported control or window/resource limit)") end if
+  return _registerNativeControl(app, parent, id, kind, handle, text, x, y, width, height)
+end function
+
+/// @internal
+function _registerNativeControl(app, parent, id, kind, handle, text, x, y, width, height)
   nid = app.nextNativeId
   app.nextNativeId = nid + 1
-  handle = mg_create(kind, handle, nid, text, x, y, width, height)
-  if handle == 0 then return error(700, "Native GUI backend could not create " + kind + " (unsupported control or window/resource limit)") end if
   pw = width
   ph = height
   if parent is void == false then pw = parent.width; ph = parent.height end if
@@ -7121,6 +7146,43 @@ end function
 
 /// Native Application operations.
 struct Application
+  /// @internal
+  static function _createState()
+    return ApplicationState([], [], [], [], [], [], [], [], [], [], [], void, 1000, false, hashmap.HashMap.new(), hashmap.HashMap.new())
+  end function
+
+#if TARGET_OS == "linux"
+  /// @internal
+  static function _attachSurface(handle, title, width, height)
+    app = Application._createState()
+    app.surfaceRoot = _registerNativeControl(app, void, "__surface", "Window", handle, title, 0, 0, width, height)
+    app.surfaceRoot.windowTransient = true
+    return app
+  end function
+
+  /// @internal
+  static function _disposeSurface(app)
+    i = len(app.controls)
+    while i > 0
+      i = i - 1
+      control = app.controls[i]
+      if control.handle != 0 then mg_destroy(control.handle) end if
+      control.handle = 0
+      control.parent = void
+      control.children = void
+    end while
+    for each window in app.windows
+      if window != app.surfaceRoot and window.handle != 0 then mg_destroy(window.handle) end if
+      window.handle = 0
+      window.children = void
+    end for
+    app.controls = []
+    app.windows = []
+    app.startupWindow = void
+    return true
+  end function
+#endif
+
   /// create for the Application backend implementation.
   static function create()
     if mg_init() == 0 then
@@ -7130,7 +7192,7 @@ struct Application
       return error(700, "GTK cannot connect to a display")
 #endif
     end if
-    return ApplicationState([], [], [], [], [], [], [], [], [], [], [], void, 1000, false, hashmap.HashMap.new(), hashmap.HashMap.new())
+    return Application._createState()
   end function
 
   /// setStartupWindow for the Application backend implementation.
@@ -7164,6 +7226,9 @@ struct Application
     app.running = false
     app.eventControls.clear()
     app.eventBindings.clear()
+#if TARGET_OS == "linux"
+    if app.surfaceRoot is void == false then return Application._disposeSurface(app) end if
+#endif
     mg_shutdown()
     return true
   end function
@@ -7174,10 +7239,21 @@ struct Application
   static function pump(app, wait)
     block = 0
     if wait then block = 1 end if
+#if TARGET_OS == "linux"
+    if app.surfaceRoot is void == false then
+      if app.surfaceRoot.handle == 0 then return false end if
+      return Application._dispatchNative(app, mg_poll_surface(app.surfaceRoot.handle, block))
+    end if
+#endif
     kind = mg_poll(block)
+    return Application._dispatchNative(app, kind)
+  end function
+
+  /// @internal
+  static function _dispatchNative(app, kind)
     if kind == 0 then return false end if
     c = app.eventControls.get(mg_event(0))
-    if c is void then return false end if
+    if c is void then return true end if
     if mg_alive(c.handle) == 0 then return true end if
     if kind == 1 then
       value = true

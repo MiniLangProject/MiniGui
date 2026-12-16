@@ -33,6 +33,9 @@ int main(dynamic args)
     { return 6; }
     drag.pin(state, "inspector");
     if (pane.mode != "docked" || !pane.active) { return 7; }
+#if TARGET_OS == "windows" && defined(MINIGUI_SYSTEM_ONLY)
+    if (typeof(try(drag.pollFloating(state, null, null, targets))) != "error") { return 8; }
+#endif
     print("MiniGui drag docking passed");
     return 0;
 }
