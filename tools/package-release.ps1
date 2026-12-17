@@ -1,6 +1,7 @@
 param(
   [string]$Version = "",
   [string]$Compiler = "",
+  [string]$CompilerVersion = "",
   [string]$OutputDir = "",
   [switch]$IncludeLinux,
   [switch]$IncludeMinux
@@ -52,6 +53,12 @@ if ($Compiler -eq "") {
   } else {
     throw "No compiler provided. Pass -Compiler <path-to-mlc_win64.py-or-mlc.exe>."
   }
+}
+if ($CompilerVersion -eq "") {
+  $probe = if ($Compiler -like "*.py") { & py -3.14 $Compiler --version 2>&1 } else { & $Compiler --version 2>&1 }
+  $match = [regex]::Match(($probe -join "`n"), '(\d+\.\d+\.\d+)')
+  if (-not $match.Success) { throw "Cannot determine the compiler version from: $Compiler`n$probe" }
+  $CompilerVersion = $match.Groups[1].Value
 }
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
@@ -150,7 +157,7 @@ Get-ChildItem -LiteralPath (Join-Path $PackageDir 'build/native') -File -Recurse
   $relative = $_.FullName.Substring($PackageDir.TrimEnd('\').Length + 1).Replace('\','/')
   $runtimeHashes[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 }
-@{ version=$Version; sourceRevision=$packageRevision; testedCompilerVersion='1.3.25'; runtimeSha256=$runtimeHashes } |
+@{ version=$Version; sourceRevision=$packageRevision; testedCompilerVersion=$CompilerVersion; runtimeSha256=$runtimeHashes } |
   ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $PackageDir 'BUILD_INFO.json') -Encoding UTF8
 Compress-Archive -Path (Join-Path $PackageDir "*") -DestinationPath $ZipPath -Force
 $hash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()

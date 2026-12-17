@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0 - 2026-12-17
+
+- Run the native presentation surface on Linux with GTK 3: windows, input,
+  focus, DPI, clipboard, native file dialogs, the notification area and the
+  X11 floating dock.
+- Host native GTK controls in presentation surfaces and expose owner-drawn
+  elements through AT-SPI accessibility.
+- Edit RichText on Linux with RTF import and export, lists, pictures and
+  history.
+- Preserve imported RTF right indents when formatting and exporting paragraphs.
+- Open native dialogs without a MiniGui application and add the suggested-path
+  file dialog on Linux.
+- Expose click counts and contextual cursors; fix Windows surface placement,
+  maximization with the tray, transient surfaces and resource alpha bitmaps.
+
 ## 0.3.0 - 2026-12-11
 
 - Add native workspace content hosts, a UI dispatcher, runtime layout,

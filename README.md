@@ -1,7 +1,7 @@
 # MiniGui
 
-Current version: **0.3.0**. Built with MiniLang Compiler **1.3.25**.
-See the [release notes](RELEASE_NOTES_0.3.0.md).
+Current version: **0.4.0**. Built with MiniLang Compiler **1.3.32**.
+See the [release notes](RELEASE_NOTES_0.4.0.md).
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Language: MiniLang](https://img.shields.io/badge/written%20in-MiniLang-5b5bd6.svg)](.)
@@ -18,7 +18,7 @@ In short:
 - `tools/minigui.ml` is the MiniGui command-line tool.
 - `MiniGuiLib/minigui.ml` selects the Win32 or GTK runtime at compile time.
 
-## Unreleased presentation extensions
+## Presentation extensions
 
 The native presentation extension adds shared DockPanel-style layout,
 pixel/Auto/Star track allocation, ribbon groups and overflow, document tabs,
