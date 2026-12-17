@@ -62,7 +62,7 @@ static void reset_character(Group *g)
 static void reset_paragraph(Group *g)
 {
     g->style.alignment = 1;
-    g->style.left = g->style.first = g->style.after = g->style.numbering = 0;
+    g->style.left = g->style.right = g->style.first = g->style.after = g->style.numbering = 0;
     g->list = -1;
     g->level = 0;
 }
@@ -406,6 +406,7 @@ static void end_paragraph(Reader *r)
         MgRtfStyle *style = &g_array_index(runs, MgRtfRun, i).style;
         style->alignment = g->style.alignment;
         style->left = g->style.left;
+        style->right = g->style.right;
         style->first = g->style.first;
         style->after = g->style.after;
         style->numbering = numbering;
@@ -416,7 +417,7 @@ static void end_paragraph(Reader *r)
         const MgRtfStyle *a = &previous->style;
         const MgRtfStyle *b = &first->style;
         if (same_character(a, b) && a->alignment == b->alignment && a->left == b->left &&
-            a->first == b->first && a->after == b->after && a->numbering == b->numbering) {
+            a->right == b->right && a->first == b->first && a->after == b->after && a->numbering == b->numbering) {
             previous->end = first->end;
             g_array_remove_index(runs, r->paragraph_run);
         }
@@ -630,6 +631,7 @@ static gboolean control_word(Reader *r, const char *word, gboolean has_value, in
     else if (!strcmp(word, "qc")) g->style.alignment = 3;
     else if (!strcmp(word, "qj")) g->style.alignment = 4;
     else if (!strcmp(word, "li")) g->style.left = CLAMP(value, -31680, 31680);
+    else if (!strcmp(word, "ri")) g->style.right = CLAMP(value, -31680, 31680);
     else if (!strcmp(word, "fi")) g->style.first = CLAMP(value, -31680, 31680);
     else if (!strcmp(word, "sa")) g->style.after = CLAMP(value, 0, 31680);
     else if (!strcmp(word, "ls")) {

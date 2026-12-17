@@ -139,14 +139,16 @@ static void set_paragraph_style(GtkTextTag *tag, const MgRtfStyle *style, gboole
  * the priority of manual formatting elsewhere in the buffer. */
 static GtkTextTag *import_tag(GtkTextView *view, GtkTextBuffer *buffer, PangoLayout **measurement, const MgRtfStyle *style)
 {
-    char *key = g_strdup_printf("minigui-rtf:%d,%d,%d,%u,%d,%d,%d,%d,%d:%s",
+    char *key = g_strdup_printf("minigui-rtf:%d,%d,%d,%u,%d,%d,%d,%d,%d,%d:%s",
         style->twips, style->foreground, style->background, style->effects, style->alignment, style->left,
-        style->first, style->after, style->numbering, style->font ? style->font : "");
+        style->right, style->first, style->after, style->numbering, style->font ? style->font : "");
     GtkTextTag *tag = gtk_text_tag_table_lookup(gtk_text_buffer_get_tag_table(buffer), key);
     if (!tag) {
         tag = gtk_text_buffer_create_tag(buffer, key, NULL);
         set_character_style(tag, style, 15);
         set_paragraph_style(tag, style, TRUE, list_label_slot(view, measurement, style->numbering, NULL, style));
+        g_object_set(tag, "right-margin", MAX(0, mg_rtf_pixels(style->right)), NULL);
+        store_twips(tag, MG_RTF_RIGHT_TWIPS, style->right);
     }
     g_free(key);
     return tag;
@@ -212,7 +214,7 @@ static void delete_at_tail(GtkTextBuffer *buffer, GtkTextIter *start, GtkTextIte
     GtkTextTag *tag = NULL;
     if (gtk_text_iter_starts_line(start)) {
         MgRtfStyle style = mg_rtf_style_at(buffer, start);
-        if (style.numbering || style.left || style.first || style.after || style.alignment != 1)
+        if (style.numbering || style.left || style.right || style.first || style.after || style.alignment != 1)
             tag = terminal_style_tag(view, buffer, &style);
         g_free((char *)style.font);
     }

@@ -179,7 +179,8 @@ With right alignment, the marker sits to the left of the text, and the text
 ends at the same right edge as unnumbered text. The native visual test covers
 `formatParagraph` with alignment `2` and `3`, bullet and decimal numbering,
 changing alignment, and reopening the saved RTF.
-Wrapped list items can still differ in their use of indentation.
+Both editors scroll horizontally when a line is too long to fit. Imported RTF
+right indents (`\ri`) are preserved when formatting and saving paragraphs.
 
 At the end of the document, Enter in a numbered item starts a numbered empty
 paragraph. Enter again while that paragraph is empty exits the list.

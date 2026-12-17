@@ -205,9 +205,9 @@ static MgRtfStyle paragraph_style(const GtkTextIter *at, GtkTextTag *terminal)
     GSList *tags = style_tags(&start, terminal);
     for (GSList *link = tags; link; link = link->next) {
         GtkTextTag *tag = link->data;
-        gboolean aligned, left, first, after;
-        g_object_get(tag, "justification-set", &aligned, "left-margin-set", &left, "indent-set", &first,
-                     "pixels-below-lines-set", &after, NULL);
+        gboolean aligned, left, right, first, after;
+        g_object_get(tag, "justification-set", &aligned, "left-margin-set", &left, "right-margin-set", &right,
+                     "indent-set", &first, "pixels-below-lines-set", &after, NULL);
         if (aligned) {
             const int alignment[] = { 1, 2, 3, 4 };
             GtkJustification value;
@@ -215,6 +215,7 @@ static MgRtfStyle paragraph_style(const GtkTextIter *at, GtkTextTag *terminal)
             style.alignment = alignment[value];
         }
         if (left) style.left = tag_twips(tag, MG_RTF_LEFT_TWIPS, "left-margin");
+        if (right) style.right = tag_twips(tag, MG_RTF_RIGHT_TWIPS, "right-margin");
         if (first) style.first = tag_twips(tag, MG_RTF_FIRST_TWIPS, "indent");
         if (after) style.after = tag_twips(tag, MG_RTF_AFTER_TWIPS, "pixels-below-lines");
         gpointer numbering = g_object_get_data(G_OBJECT(tag), MG_RTF_NUMBERING);
@@ -246,7 +247,7 @@ static gboolean same_character(const MgRtfStyle *a, const MgRtfStyle *b)
 
 static gboolean same_paragraph(const MgRtfStyle *a, const MgRtfStyle *b)
 {
-    return a->alignment == b->alignment && a->left == b->left && a->first == b->first &&
+    return a->alignment == b->alignment && a->left == b->left && a->right == b->right && a->first == b->first &&
         a->after == b->after && a->numbering == b->numbering;
 }
 
@@ -284,8 +285,10 @@ static void paragraph(RtfWriter *writer, const MgRtfStyle *style, gboolean chang
     }
     if (changed) {
         const char *alignment[] = { "ql", "qr", "qc", "qj" };
-        write_format(writer, body, "\\%s\\li%d\\fi%d\\sa%d ", alignment[style->alignment - 1],
+        write_format(writer, body, "\\%s\\li%d\\fi%d\\sa%d", alignment[style->alignment - 1],
                      style->left, style->first, style->after);
+        if (style->right) write_format(writer, body, "\\ri%d", style->right);
+        write_text(writer, body, " ");
     }
 }
 

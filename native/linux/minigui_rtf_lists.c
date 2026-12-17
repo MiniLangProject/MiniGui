@@ -244,9 +244,10 @@ static void draw_terminal(Lists *lists, cairo_t *cr, PangoLayout **layout, GtkTe
     GtkTextAttributes *attributes = gtk_text_view_get_default_attributes(lists->view);
     PangoFontDescription *font = NULL;
     GtkJustification justification;
-    g_object_get(tag, "font-desc", &font, "justification", &justification, NULL);
+    int right_margin;
+    g_object_get(tag, "font-desc", &font, "justification", &justification, "right-margin", &right_margin, NULL);
     if (font && attributes->font) pango_font_description_merge(font, attributes->font, FALSE);
-    int64_t right = (int64_t)visible.width - attributes->right_margin;
+    int64_t right = (int64_t)visible.width - right_margin;
     if (justification == GTK_JUSTIFY_CENTER) {
         int64_t start = (int64_t)location.x + MAX(0, mg_rtf_pixels(left));
         origin = CLAMP((start + right) / 2, G_MININT, G_MAXINT);

@@ -77,6 +77,23 @@ def check_right_list(text, listed, scale):
             raise ValueError(f"list marker should extend left from right-aligned text: {(left, right)} -> {(marker, end)}")
 
 
+def check_right_insets(text, listed, scale):
+    expected = [41, 0, 80]  # 615, 0 and 1,200 twips at 96 DPI.
+    offsets = [plain[2] - indented[2] for plain, indented in zip(text, listed)]
+    if len(listed) != len(expected) or any(
+        abs(measured - reference * scale) > 4 * scale for measured, reference in zip(offsets, expected)
+    ):
+        raise ValueError(f"unexpected right indents in the rendered paragraphs: {offsets}")
+    return listed
+
+
+def check_right_inset_terminal(text, listed, scale):
+    check_right_list(text, listed[:-1], scale)
+    left, _, right, _ = listed[-1]
+    if right - left > 40 * scale or abs(right - text[-1][2]) > 8 * scale:
+        raise ValueError(f"the empty list marker did not respect the right indent: {(left, right)}")
+
+
 def check_centered(text, listed, scale):
     if len(text) != 2 or len(listed) != len(text):
         raise ValueError(f"expected two centered rows, found {listed}")
@@ -161,6 +178,12 @@ def main(executable):
                     "right-decimals": (numbered,) * 3,
                     "right-decimals-reopened": (numbered,) * 3,
                     "right-decimals-realigned": (numbered,) * 3,
+                    "right-inset": (plain,) * 3,
+                    "right-inset-decimals": (numbered,) * 3,
+                    "right-inset-reopened": (numbered,) * 3,
+                    "right-inset-enter": "\r",
+                    "right-inset-terminal": (numbered, numbered, numbered, empty),
+                    "right-inset-terminal-reopened": (numbered, numbered, numbered, empty),
                     "centered-text": (plain,) * 2,
                     "centered-bullets": (numbered,) * 2,
                     "centered-realigned": (numbered,) * 2,
@@ -185,6 +208,12 @@ def main(executable):
                             right_aligned = check_right_edges(frame, scale)
                         elif phase.startswith("right-decimals"):
                             check_right_list(right_aligned, row_bounds(frame, scale), scale)
+                        elif phase == "right-inset":
+                            right_indented = check_right_insets(right_aligned, row_bounds(frame, scale), scale)
+                        elif phase.startswith("right-inset-terminal"):
+                            check_right_inset_terminal(right_indented, row_bounds(frame, scale), scale)
+                        elif phase.startswith("right-inset"):
+                            check_right_list(right_indented, row_bounds(frame, scale), scale)
                         elif phase == "centered-text":
                             centered = row_bounds(frame, scale)
                         elif phase.startswith("centered-terminal"):

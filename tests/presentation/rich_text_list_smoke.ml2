@@ -124,6 +124,36 @@ void checkTerminalList(dynamic app, dynamic window, dynamic editor, dynamic focu
     present(app, window, editor, focus, line + "\n", phases, "terminal-reopened");
 }
 
+void checkRightIndent(dynamic app, dynamic window, dynamic editor, dynamic focus, string phases, string line)
+{
+    string sample = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Courier New;}}"
+                  + "\\pard\\qr\\ri615\\f0\\fs36 " + line + "\\par"
+                  + "\\pard\\qr " + line + "\\par"
+                  + "\\pard\\qr\\ri1200 " + line + "}";
+    string expected = line + "\n" + line + "\n" + line;
+    require(rich.loadRtf(editor, bytes(sample)), "load paragraphs with different right indents");
+    present(app, window, editor, focus, expected, phases, "right-inset");
+    require(rich.select(editor, 0, len(expected)) && rich.formatParagraph(editor, 2, 0, 0, 0, 2),
+        "add decimal markers without changing the right indent");
+    checkOrdinals(editor, 3);
+    present(app, window, editor, focus, expected, phases, "right-inset-decimals");
+
+    dynamic document = rich.saveRtf(editor);
+    string rtf = decode(document);
+    require(strings.contains(rtf, "\\ri615") && strings.contains(rtf, "\\ri1200"),
+        "serialize the original right indents");
+    require(rich.loadRtf(editor, document), "reopen the indented RTF list");
+    checkOrdinals(editor, 3);
+    present(app, window, editor, focus, expected, phases, "right-inset-reopened");
+
+    string trailing = expected + "\n";
+    nativeInput(app, window, editor, trailing, "right-inset-enter");
+    checkOrdinals(editor, 4);
+    present(app, window, editor, focus, trailing, phases, "right-inset-terminal");
+    require(rich.loadRtf(editor, rich.saveRtf(editor)), "reopen the indented list with a final empty item");
+    present(app, window, editor, focus, trailing, phases, "right-inset-terminal-reopened");
+}
+
 int main(dynamic args)
 {
     if (len(args) != 1) { return 2; }
@@ -188,6 +218,8 @@ int main(dynamic args)
         && rich.formatParagraph(editor, 2, -1, -1, -1, -1), "realign the list without changing numbering");
     checkOrdinals(editor, 3);
     present(app, window, editor, focus, rightText, phases, "right-decimals-realigned");
+
+    checkRightIndent(app, window, editor, focus, phases, line);
 
     string centered = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Courier New;}}"
                     + "\\pard\\qc\\f0\\fs36 " + line + "\\par " + line + "}";

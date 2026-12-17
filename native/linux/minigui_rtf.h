@@ -9,6 +9,7 @@
 #define MG_RTF_OBJECT_MARKER "\xef\xbf\xbc"
 #define MG_RTF_NUMBERING "minigui-rtf-numbering"
 #define MG_RTF_LEFT_TWIPS "minigui-rtf-left-twips"
+#define MG_RTF_RIGHT_TWIPS "minigui-rtf-right-twips"
 #define MG_RTF_FIRST_TWIPS "minigui-rtf-first-twips"
 #define MG_RTF_AFTER_TWIPS "minigui-rtf-after-twips"
 
@@ -41,7 +42,7 @@ typedef struct {
     const char *font;
     int twips, foreground, background;
     unsigned effects;
-    int alignment, left, first, after, numbering;
+    int alignment, left, right, first, after, numbering;
 } MgRtfStyle;
 
 typedef struct {
