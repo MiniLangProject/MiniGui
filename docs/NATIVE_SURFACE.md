@@ -27,6 +27,10 @@ path, default extension, Unicode filters and `OFN_NOCHANGEDIR`, distinguishes
 cancellation from native errors, and accepts Unicode paths up to the supplied
 32768-character buffer limit.
 
+Linux implements the same `Dialog.fileWithPath` contract with a GTK file
+chooser: an initial folder, file or save name, `Label|pattern;pattern` filters
+and a default save extension, without changing the process working directory.
+
 ## Surface interface
 
 Import `MiniGuiLib/surface.ml2` for native Windows, native Linux and SVG recording.

@@ -2845,6 +2845,81 @@ int64_t mg_event(int64_t field) {
   return current->extra;
 }
 const char *mg_event_text(void) { return current ? current->text : ""; }
+
+// MiniGui filter strings are "Label|pattern;pattern|Label|pattern" pairs.
+static void add_file_filters(GtkFileChooser *chooser, const char *text) {
+  if (!text || !*text)
+    return;
+  gchar **parts = g_strsplit(text, "|", -1);
+  for (int i = 0; parts[i] && parts[i + 1]; i += 2) {
+    GtkFileFilter *filter = gtk_file_filter_new();
+    gtk_file_filter_set_name(filter, parts[i]);
+    gchar **patterns = g_strsplit(parts[i + 1], ";", -1);
+    for (int j = 0; patterns[j]; j++) {
+      const char *pattern = g_strstrip(patterns[j]);
+      gtk_file_filter_add_pattern(filter, !strcmp(pattern, "*.*") ? "*" : pattern);
+    }
+    g_strfreev(patterns);
+    gtk_file_chooser_add_filter(chooser, filter);
+  }
+  g_strfreev(parts);
+}
+
+// Windows appends the default extension when the selected name has none.
+static char *with_default_extension(const char *path, const char *extension) {
+  if (!path || !*path || !extension || !*extension)
+    return g_strdup(path ? path : "");
+  char *name = g_path_get_basename(path);
+  gboolean suffixed = strchr(name, '.') != NULL;
+  g_free(name);
+  return suffixed ? g_strdup(path) : g_strdup_printf("%s.%s", path, extension);
+}
+
+// Suggests a file, folder or name without changing the process working
+// directory and reports cancellation as an empty string.
+const char *mg_file_dialog(Node *parent, int64_t save, const char *title,
+                           const char *filter, const char *initial_path,
+                           const char *extension) {
+  GtkWindow *owner = parent && GTK_IS_WINDOW(parent->widget)
+                         ? GTK_WINDOW(parent->widget)
+                         : NULL;
+  g_free(dialog_result);
+  dialog_result = NULL;
+  GtkWidget *d = gtk_file_chooser_dialog_new(
+      title && *title ? title : (save ? "Save file" : "Open file"), owner,
+      save ? GTK_FILE_CHOOSER_ACTION_SAVE : GTK_FILE_CHOOSER_ACTION_OPEN,
+      "Cancel", GTK_RESPONSE_CANCEL, save ? "Save" : "Open",
+      GTK_RESPONSE_ACCEPT, NULL);
+  GtkFileChooser *chooser = GTK_FILE_CHOOSER(d);
+  if (save)
+    gtk_file_chooser_set_do_overwrite_confirmation(chooser, TRUE);
+  if (initial_path && *initial_path) {
+    char *absolute = g_canonicalize_filename(initial_path, NULL);
+    if (g_file_test(absolute, G_FILE_TEST_IS_DIR)) {
+      gtk_file_chooser_set_current_folder(chooser, absolute);
+    } else if (save) {
+      char *directory = g_path_get_dirname(absolute);
+      char *name = g_path_get_basename(absolute);
+      gtk_file_chooser_set_current_folder(chooser, directory);
+      gtk_file_chooser_set_current_name(chooser, name);
+      g_free(directory);
+      g_free(name);
+    } else {
+      gtk_file_chooser_set_filename(chooser, absolute);
+    }
+    g_free(absolute);
+  }
+  add_file_filters(chooser, filter);
+  if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT) {
+    char *selected = gtk_file_chooser_get_filename(chooser);
+    dialog_result = save ? with_default_extension(selected, extension)
+                         : g_strdup(selected);
+    g_free(selected);
+  }
+  gtk_widget_destroy(d);
+  return dialog_result ? dialog_result : "";
+}
+
 const char *mg_dialog(Node *parent, int64_t kind, const char *title,
                       const char *text) {
   GtkWindow *owner = parent && GTK_IS_WINDOW(parent->widget)
@@ -2863,22 +2938,8 @@ const char *mg_dialog(Node *parent, int64_t kind, const char *title,
                                     GTK_RESPONSE_ACCEPT, NULL);
     if (kind == 1)
       gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(d), TRUE);
-    if (kind != 2 && text && *text) {
-      gchar **parts = g_strsplit(text, "|", -1);
-      for (int i = 0; parts[i] && parts[i + 1]; i += 2) {
-        GtkFileFilter *filter = gtk_file_filter_new();
-        gtk_file_filter_set_name(filter, parts[i]);
-        gchar **patterns = g_strsplit(parts[i + 1], ";", -1);
-        for (int j = 0; patterns[j]; j++) {
-          const char *pattern = g_strstrip(patterns[j]);
-          gtk_file_filter_add_pattern(filter,
-                                      !strcmp(pattern, "*.*") ? "*" : pattern);
-        }
-        g_strfreev(patterns);
-        gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(d), filter);
-      }
-      g_strfreev(parts);
-    }
+    if (kind != 2)
+      add_file_filters(GTK_FILE_CHOOSER(d), text);
     if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT)
       dialog_result = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(d));
   } else if (kind == 3) {

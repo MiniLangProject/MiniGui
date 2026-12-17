@@ -23,6 +23,8 @@ cc -std=c11 -O1 -g tests/minigui/linux_backend_test.c \
 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/linux-backend-test"
 compile tests/minigui/cross_platform_smoke.ml "$out/cross-smoke" --target linux-x64 -I . -I ../MiniLangCompilerPy
 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/cross-smoke"
+compile tests/minigui/file_dialog_api_smoke.ml "$out/file-dialog-api-smoke" --target linux-x64 -I . -I ../MiniLangCompilerPy
+GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/file-dialog-api-smoke"
 compile tests/minigui/resize_smoke.ml "$out/resize-smoke" --target linux-x64 -I . -I ../MiniLangCompilerPy
 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$out/resize-smoke"
 compile tools/minigui.ml "$out/minigui" --target linux-x64 -I . -I ../MiniLangCompilerPy

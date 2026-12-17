@@ -131,6 +131,10 @@ Menu callbacks remain available on older StatusNotifier setups.
 
 - `Window.show` runs each registered `load` handler when the window is shown.
   Custom modal dialogs hold input until they close.
+- `Dialog.fileWithPath` suggests an initial folder, file or save name and
+  appends the default extension on save. Windows keeps the process working
+  directory; GTK canonicalizes the suggestion without changing it. Cancellation
+  returns an empty string on both targets.
 - A click dispatches both `click` and `clicked` bindings. Image controls load
   PNG, BMP and JPEG and display their label when a source cannot be loaded.
   The `stretch` modes are `none`, `fill`, `uniform` and `uniformToFill`.

@@ -7017,6 +7017,12 @@ extern function mg_dialog(parent as ptr, kind as int, title as cstr, text as cst
 #endif
 /// @internal
 #if TARGET_OS == "minux"
+extern function mg_file_dialog(parent as ptr, save as int, title as cstr, filter as cstr, initialPath as cstr, extension as cstr) from "libminigui_minux.so" returns cstr
+#else
+extern function mg_file_dialog(parent as ptr, save as int, title as cstr, filter as cstr, initialPath as cstr, extension as cstr) from "$ORIGIN/libminigui_gtk.so" returns cstr
+#endif
+/// @internal
+#if TARGET_OS == "minux"
 extern function mg_shutdown() from "libminigui_minux.so" returns void
 #else
 extern function mg_shutdown() from "$ORIGIN/libminigui_gtk.so" returns void
@@ -9600,6 +9606,22 @@ struct Dialog
     owner = 0
     if app.startupWindow is void == false then owner = app.startupWindow.handle end if
     return mg_dialog(owner, 3, title, initialColor)
+  end function
+  /// Native file dialog with a suggested path, extension and unchanged CWD.
+  /// Cancellation returns an empty string; the initial path may name a folder,
+  /// an existing file or, when saving, a new file in an existing folder.
+  /// @param app app supplied by the caller.
+  /// @param title title supplied by the caller.
+  /// @param filter MiniGui filter string such as "Text files (*.txt)|*.txt".
+  /// @param saveDialog saveDialog supplied by the caller.
+  /// @param initialPath initialPath supplied by the caller.
+  /// @param extension Default extension appended to a save name without one.
+  static function fileWithPath(app, title, filter, saveDialog, initialPath, extension)
+    owner = 0
+    if app.startupWindow is void == false then owner = app.startupWindow.handle end if
+    save = 0
+    if saveDialog then save = 1 end if
+    return mg_file_dialog(owner, save, title, filter, initialPath, extension)
   end function
 
 end struct

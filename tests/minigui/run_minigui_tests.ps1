@@ -666,6 +666,10 @@ $smokeExe = Join-Path $Tmp "runtime-smoke.exe"
 Assert-Ok (Invoke-Compiler @((Join-Path $Root "tests\minigui\runtime_smoke.ml"), $smokeExe, "-I", $Root, "--subsystem", "gui")) "compile runtime smoke"
 Assert-Ok (Invoke-Capture $smokeExe @()) "run runtime smoke"
 
+$fileDialogApiExe = Join-Path $Tmp "file-dialog-api-smoke.exe"
+Assert-Ok (Invoke-Compiler @((Join-Path $Root "tests\minigui\file_dialog_api_smoke.ml"), $fileDialogApiExe, "-I", $Root, "--subsystem", "gui")) "compile file dialog API smoke"
+Assert-Ok (Invoke-Capture $fileDialogApiExe @()) "run file dialog API smoke"
+
 $emptyStateExe = Join-Path $Tmp "empty-state-smoke.exe"
 Assert-Ok (Invoke-Compiler @((Join-Path $Root "tests\minigui\empty_state_smoke.ml"), $emptyStateExe, "-I", $Root, "--subsystem", "gui")) "compile empty-state smoke"
 Assert-OkWithoutRuntimeError (Invoke-Capture $emptyStateExe @()) "run empty-state smoke"
