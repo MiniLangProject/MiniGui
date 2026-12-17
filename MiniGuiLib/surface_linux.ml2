@@ -150,7 +150,9 @@ dynamic close(dynamic window)
 
 bool setPointer(dynamic window, string shape)
 {
-    return !window.closed && mgs_pointer(window.handle, shape) != 0;
+    // Recording targets and host-supplied doubles are not native GTK windows.
+    if (!(window is Window) || window.closed) { return false; }
+    return mgs_pointer(window.handle, shape) != 0;
 }
 
 dynamic pollSurface(dynamic window)
