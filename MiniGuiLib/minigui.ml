@@ -9379,8 +9379,11 @@ end struct
 /// Native Dialog operations.
 struct Dialog
   /// Finds the native owner of a dialog.
+  /// An owner-drawn surface window may not have a MiniGui application, so a
+  /// missing application or startup window yields an unowned but usable dialog.
   /// @param app app supplied by the caller.
   static function _owner(app)
+    if app is void then return 0 end if
     if app.startupWindow is void then return 0 end if
     return app.startupWindow.handle
   end function

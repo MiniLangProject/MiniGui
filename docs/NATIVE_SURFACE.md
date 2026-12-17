@@ -30,6 +30,9 @@ cancellation from native errors, and accepts Unicode paths up to the supplied
 Linux implements the same `Dialog.fileWithPath` contract with a GTK file
 chooser: an initial folder, file or save name, `Label|pattern;pattern` filters
 and a default save extension, without changing the process working directory.
+An owner-drawn surface window has no MiniGui `Application`, so its dialogs are
+unowned: `Dialog._owner` returns 0 for a missing application instead of
+failing, and the dialog is still modal and usable.
 
 ## Surface interface
 
