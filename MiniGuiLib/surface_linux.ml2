@@ -1,7 +1,7 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 package MiniGuiLib.surface_linux;
 import std.bytes as bin;
-import std.fs as files;
+import std.fs as fs;
 import std.path as paths;
 import std.process as process;
 import "surface_types.ml2" as types;
@@ -264,14 +264,14 @@ int measureText(dynamic window, string label, int size, bool bold)
 
 string resolveAsset(string path)
 {
-    if (files.isFile(path)) { return path; }
+    if (fs.isFile(path)) { return path; }
     dynamic executable = try(process.executablePath());
     if (typeof(executable) != "string") { return path; }
     string directory = paths.directoryName(executable);
     for (int i = 0; i < 4; i++)
     {
         string candidate = paths.join(directory, path);
-        if (files.isFile(candidate)) { return candidate; }
+        if (fs.isFile(candidate)) { return candidate; }
         directory = paths.directoryName(directory);
     }
     return path;
