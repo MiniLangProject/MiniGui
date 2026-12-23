@@ -1,0 +1,129 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Single-owner fixed storage. Logical indexes run from oldest to newest.
+package MiniGuiLib.timeseries;
+import std.ds.list as lists;
+
+struct Series { dynamic times; dynamic values; int capacity; int head; int size; }
+struct Statistics { int count; dynamic minimum; dynamic maximum; dynamic average; }
+
+dynamic create(int capacity)
+{
+    if (capacity < 1 || capacity > 1048576) { return error(7193,"Invalid history capacity"); }
+    return Series(array(capacity,0),array(capacity,0),capacity,0,0);
+}
+
+bool validValue(dynamic value)
+{
+    return (typeof(value) == "int" || typeof(value) == "float") &&
+        value >= -288230376151711744 && value <= 288230376151711744;
+}
+
+dynamic append(dynamic series, int ms, dynamic value)
+{
+    // Bounded timestamps keep the pixel mapping safe for 16K surfaces.
+    if (ms < 0 || ms > 35184372088831 || !validValue(value))
+    { return error(7193,"Timestamp or sample outside supported range"); }
+    int at = (series.head + series.size) % series.capacity;
+    if (series.size > 0)
+    {
+        int last = (at + series.capacity - 1) % series.capacity;
+        if (ms < series.times[last]) { return error(7193,"Samples must be chronological"); }
+        if (ms == series.times[last]) { series.values[last] = value; return true; }
+    }
+    series.times[at] = ms;
+    series.values[at] = value;
+    if (series.size == series.capacity) { series.head = (series.head + 1) % series.capacity; }
+    else { series.size = series.size + 1; }
+    return true;
+}
+
+dynamic slot(dynamic series, int index)
+{
+    if (index < 0 || index >= series.size) { return error(7193,"Sample index out of bounds"); }
+    return (series.head + index) % series.capacity;
+}
+
+int timestamp(dynamic series, int index) { return series.times[slot(series,index)]; }
+dynamic valueAt(dynamic series, int index) { return series.values[slot(series,index)]; }
+
+int lowerBound(dynamic series, int ms)
+{
+    int low = 0;
+    int high = series.size;
+    while (low < high)
+    {
+        int middle = (low + high) div 2;
+        if (timestamp(series,middle) < ms) { low = middle + 1; }
+        else { high = middle; }
+    }
+    return low;
+}
+
+int nearest(dynamic series, int ms)
+{
+    if (series.size == 0) { return -1; }
+    int at = lowerBound(series,ms);
+    if (at == 0) { return 0; }
+    if (at == series.size || ms - timestamp(series,at-1) <= timestamp(series,at) - ms) { return at-1; }
+    return at;
+}
+
+bool validRange(int startMs, int endMs)
+{ return startMs >= 0 && startMs <= endMs && endMs <= 35184372088831; }
+
+dynamic statistics(dynamic series, int startMs, int endMs)
+{
+    if (!validRange(startMs,endMs)) { return error(7193,"Invalid time window"); }
+    int first = lowerBound(series,startMs);
+    int stopIndex = lowerBound(series,endMs+1);
+    if (first == stopIndex) { return Statistics(0,null,null,null); }
+    dynamic low = valueAt(series,first);
+    dynamic high = low;
+    dynamic mean = low;
+    for (int i = first + 1; i < stopIndex; i++)
+    {
+        dynamic value = valueAt(series,i);
+        if (value < low) { low = value; }
+        if (value > high) { high = value; }
+        mean = mean + (value - mean) / (i - first + 1);
+    }
+    return Statistics(stopIndex-first,low,high,mean);
+}
+
+int column(int ms, int startMs, int endMs, int width)
+{
+    if (startMs == endMs) { return 0; }
+    return ((ms - startMs) * (width - 1)) div (endMs - startMs);
+}
+
+// Preserve first, extrema in chronological order, and last in each pixel.
+// Store only logical indexes. No sample arrays proportional to history length.
+dynamic visible(dynamic series, int startMs, int endMs, int width)
+{
+    if (!validRange(startMs,endMs) || width < 1 || width > 16384)
+    { return error(7193,"Invalid time window or plot width"); }
+    dynamic result = lists.List.@new();
+    int first = lowerBound(series,startMs);
+    int stopIndex = lowerBound(series,endMs+1);
+    while (first < stopIndex)
+    {
+        int pixel = column(timestamp(series,first),startMs,endMs,width);
+        int low = first;
+        int high = first;
+        int next = first+1;
+        while (next < stopIndex && column(timestamp(series,next),startMs,endMs,width) == pixel)
+        {
+            dynamic value = valueAt(series,next);
+            if (value < valueAt(series,low)) { low = next; }
+            if (value > valueAt(series,high)) { high = next; }
+            next++;
+        }
+        if (high < low) { int swap = low; low = high; high = swap; }
+        result.add(first);
+        if (low > first && low < next-1) { result.add(low); }
+        if (high > low && high < next-1) { result.add(high); }
+        if (next-1 > first) { result.add(next-1); }
+        first = next;
+    }
+    return result.toArray();
+}

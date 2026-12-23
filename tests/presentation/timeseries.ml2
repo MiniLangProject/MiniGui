@@ -1,0 +1,51 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+import "../../MiniGuiLib/timeseries.ml2" as history;
+import std.time as clock;
+
+dynamic expect(bool condition, string message)
+{
+    if (!condition) { return error(7902,"History regression: " + message); }
+    return true;
+}
+
+int main(dynamic args)
+{
+    expect(typeof(try(history.create(0))) == "error","capacity");
+    dynamic data = history.create(4);
+    expect(history.nearest(data,0) == -1 && history.statistics(data,0,1).count == 0,"empty");
+    for (int i = 0; i < 10; i++) { history.append(data,i*10,i); }
+    expect(data.size == 4 && history.timestamp(data,0) == 60 && history.valueAt(data,3) == 9,"wrap");
+    history.append(data,90,9.5);
+    expect(data.size == 4 && history.valueAt(data,3) == 9.5,"replace newest");
+    expect(typeof(try(history.append(data,89,12))) == "error","order");
+    expect(typeof(try(history.append(data,91,"invalid"))) == "error","numeric");
+    expect(history.nearest(data,75) == 1 && history.nearest(data,99) == 3,"nearest");
+    dynamic stats = history.statistics(data,70,80);
+    expect(stats.count == 2 && stats.minimum == 7 && stats.maximum == 8 && stats.average == 7.5,"inclusive range");
+    dynamic large = history.create(30000);
+    int started = clock.ticks();
+    int before = gc_stat(22);
+    for (int i = 0; i < 100000; i++) { history.append(large,i,0); }
+    int allocations = gc_stat(22) - before;
+    print("100000 integer appends: " + str(allocations) + " allocations in " + str(clock.ticks()-started) + " ms");
+    expect(allocations == 0,"append allocations");
+    history.append(large,100000,100);
+    history.append(large,100001,-100);
+    history.append(large,100002,0);
+    dynamic indices = history.visible(large,0,100003,500);
+    expect(len(indices) <= 2000,"column budget");
+    bool peak = false;
+    bool dip = false;
+    int previous = -1;
+    foreach (index in indices)
+    {
+        expect(index > previous,"strict order");
+        previous = index;
+        if (history.valueAt(large,index) == 100) { peak = true; }
+        if (history.valueAt(large,index) == -100) { dip = true; }
+    }
+    expect(peak && dip,"subpixel extrema");
+    expect(len(history.visible(large,100001,100001,1)) == 1,"single sample");
+    print("MiniGui history passed");
+    return 0;
+}

@@ -38,7 +38,7 @@ int main(dynamic args)
     next.user100ns = start.user100ns + 5000000;
     next.kernel100ns = start.kernel100ns;
     expect(diag.cpuPercent(start,next,2) == 25,"normalization");
-    next.created100ns++;
+    next.created100ns = next.created100ns + 1;
     expect(typeof(try(diag.cpuPercent(start,next))) == "error","recycled ID");
 #else
     expect(!diag.available() && typeof(try(diag.processMemory())) == "error","unsupported platform");
