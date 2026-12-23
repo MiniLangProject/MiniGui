@@ -1,0 +1,43 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Pull-only diagnostics. Callers own the sampling policy and all history.
+package MiniGuiLib.diagnostics;
+#if TARGET_OS == "windows"
+import "diagnostics_windows.ml2" as backend;
+#endif
+
+#if TARGET_OS == "windows"
+bool available() { return true; }
+dynamic processMemory() { return backend.processMemory(); }
+dynamic systemMemory() { return backend.systemMemory(); }
+dynamic processIo() { return backend.processIo(); }
+dynamic processorCount() { return backend.processorCount(); }
+dynamic threadStackLimits() { return backend.threadStackLimits(); }
+dynamic processCpuTimes() { return backend.processCpuTimes(); }
+dynamic threadCpuTimes(int id) { return backend.threadCpuTimes(id); }
+dynamic processThreadCount() { return backend.processThreadCount(); }
+dynamic processThreads() { return backend.processThreads(); }
+#else
+bool available() { return false; }
+dynamic unsupported() { return error(7190,"Process diagnostics require the Windows backend"); }
+dynamic processMemory() { return unsupported(); }
+dynamic systemMemory() { return unsupported(); }
+dynamic processIo() { return unsupported(); }
+dynamic processorCount() { return unsupported(); }
+dynamic threadStackLimits() { return unsupported(); }
+dynamic processCpuTimes() { return unsupported(); }
+dynamic threadCpuTimes(int id) { return unsupported(); }
+dynamic processThreadCount() { return unsupported(); }
+dynamic processThreads() { return unsupported(); }
+#endif
+
+// 100% = one logical processor by default. Pass processorCount() for machine share.
+dynamic cpuPercent(dynamic before, dynamic after, int processors = 1)
+{
+    int elapsed = after.timestampMs - before.timestampMs;
+    int kernel = after.kernel100ns - before.kernel100ns;
+    int user = after.user100ns - before.user100ns;
+    if (processors < 1 || elapsed <= 0 || before.id != after.id ||
+        before.created100ns != after.created100ns || kernel < 0 || user < 0)
+    { return error(7192,"CPU samples require the same lifetime and increasing time"); }
+    return (kernel + user) / (100.0 * elapsed * processors);
+}

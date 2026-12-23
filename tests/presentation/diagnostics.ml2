@@ -1,0 +1,48 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+import "../../MiniGuiLib/diagnostics.ml2" as diag;
+import "../../MiniGuiLib/dispatcher.ml2" as dispatcher;
+import std.time as clock;
+
+dynamic expect(bool condition, string message)
+{
+    if (!condition) { return error(7902,"Diagnostics regression: " + message); }
+    return true;
+}
+
+int main(dynamic args)
+{
+#if TARGET_OS == "windows"
+    expect(diag.available() && diag.processorCount() > 0,"backend");
+    dynamic memory = diag.processMemory();
+    dynamic system = diag.systemMemory();
+    expect(memory.workingSet > 0 && memory.peakWorkingSet >= memory.workingSet && memory.privateBytes > 0,"process memory");
+    expect(system.totalBytes > 0 && system.availableBytes <= system.totalBytes,"physical memory");
+    dynamic io = diag.processIo();
+    expect(io.readBytes >= 0 && io.writtenBytes >= 0 && io.otherBytes >= 0,"I/O");
+    dynamic stack = diag.threadStackLimits();
+    expect(stack.low > 0 && stack.high > stack.low,"caller stack");
+    int id = dispatcher.threadIdentity();
+    bool present = false;
+    dynamic start = diag.processCpuTimes();
+    dynamic thread = diag.threadCpuTimes(id);
+    expect(diag.processThreadCount() > 0,"thread count");
+    foreach (item in diag.processThreads()) { if (item == id) { present = true; } }
+    expect(present && thread.id == id && thread.created100ns > 0,"native identity");
+    clock.sleep(35);
+    expect(diag.cpuPercent(start,diag.processCpuTimes(),diag.processorCount()) >= 0,"process delta");
+    expect(diag.cpuPercent(thread,diag.threadCpuTimes(id)) >= 0,"thread delta");
+    expect(typeof(try(diag.threadCpuTimes(0))) == "error","zero ID");
+    expect(typeof(try(diag.cpuPercent(start,start))) == "error","zero interval");
+    dynamic next = diag.processCpuTimes();
+    next.timestampMs = start.timestampMs + 1000;
+    next.user100ns = start.user100ns + 5000000;
+    next.kernel100ns = start.kernel100ns;
+    expect(diag.cpuPercent(start,next,2) == 25,"normalization");
+    next.created100ns++;
+    expect(typeof(try(diag.cpuPercent(start,next))) == "error","recycled ID");
+#else
+    expect(!diag.available() && typeof(try(diag.processMemory())) == "error","unsupported platform");
+#endif
+    print("MiniGui diagnostics passed");
+    return 0;
+}

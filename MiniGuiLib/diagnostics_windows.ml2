@@ -1,0 +1,138 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Win64, read-only diagnostics of the calling process. No retained handles.
+package MiniGuiLib.diagnostics_windows;
+import std.bytes as raw;
+import std.ds.list as lists;
+import std.process as process;
+import std.time as clock;
+
+extern ptr GetCurrentProcess() from "kernel32.dll";
+extern bool K32GetProcessMemoryInfo(ptr owner, bytes data, u32 size) from "kernel32.dll";
+extern bool GlobalMemoryStatusEx(bytes data) from "kernel32.dll";
+extern bool GetProcessIoCounters(ptr owner, bytes data) from "kernel32.dll";
+// Win64 passes WORD in the low bits of the first integer argument.
+extern u32 GetActiveProcessorCount(u32 group) from "kernel32.dll";
+extern void GetCurrentThreadStackLimits(bytes low, bytes high) from "kernel32.dll";
+extern bool GetProcessTimes(ptr owner, bytes created, bytes exited, bytes kernel, bytes user) from "kernel32.dll";
+extern bool GetThreadTimes(ptr handle, bytes created, bytes exited, bytes kernel, bytes user) from "kernel32.dll";
+extern ptr OpenThread(u32 access, bool inherit, u32 id) from "kernel32.dll";
+extern u32 GetProcessIdOfThread(ptr handle) from "kernel32.dll";
+extern bool CloseHandle(ptr handle) from "kernel32.dll";
+extern ptr CreateToolhelp32Snapshot(u32 flags, u32 pid) from "kernel32.dll";
+extern bool Process32FirstW(ptr snapshot, bytes data) from "kernel32.dll";
+extern bool Process32NextW(ptr snapshot, bytes data) from "kernel32.dll";
+extern bool Thread32First(ptr snapshot, bytes data) from "kernel32.dll";
+extern bool Thread32Next(ptr snapshot, bytes data) from "kernel32.dll";
+extern u32 GetLastError() from "kernel32.dll";
+
+struct ProcessMemory { int workingSet; int peakWorkingSet; int privateBytes; }
+struct SystemMemory { int totalBytes; int availableBytes; }
+struct IoCounters { int readBytes; int writtenBytes; int otherBytes; }
+struct StackLimits { int low; int high; }
+struct CpuTimes { int id; int created100ns; int kernel100ns; int user100ns; int timestampMs; }
+
+dynamic processMemory()
+{
+    // PROCESS_MEMORY_COUNTERS_EX (x64)
+    dynamic data = bytes(80);
+    raw.writeU32LE(data,0,80);
+    if (!K32GetProcessMemoryInfo(GetCurrentProcess(),data,80))
+    { return error(7191,"Cannot read process memory"); }
+    return ProcessMemory(raw.readU64LE(data,16),raw.readU64LE(data,8),raw.readU64LE(data,72));
+}
+
+dynamic systemMemory()
+{
+    dynamic data = bytes(64);
+    raw.writeU32LE(data,0,64);
+    if (!GlobalMemoryStatusEx(data)) { return error(7191,"Cannot read system memory"); }
+    return SystemMemory(raw.readU64LE(data,8),raw.readU64LE(data,16));
+}
+
+dynamic processIo()
+{
+    dynamic data = bytes(48);
+    if (!GetProcessIoCounters(GetCurrentProcess(),data)) { return error(7191,"Cannot read process I/O"); }
+    return IoCounters(raw.readU64LE(data,24),raw.readU64LE(data,32),raw.readU64LE(data,40));
+}
+
+dynamic processorCount()
+{
+    int count = GetActiveProcessorCount(65535);
+    if (count < 1) { return error(7191,"No active processors reported"); }
+    return count;
+}
+
+dynamic threadStackLimits()
+{
+    dynamic low = bytes(8);
+    dynamic high = bytes(8);
+    GetCurrentThreadStackLimits(low,high);
+    return StackLimits(raw.readU64LE(low,0),raw.readU64LE(high,0));
+}
+
+dynamic readTimes(dynamic handle, int id, bool thread)
+{
+    dynamic created = bytes(8);
+    dynamic exited = bytes(8);
+    dynamic kernel = bytes(8);
+    dynamic user = bytes(8);
+    bool ok = false;
+    if (thread) { ok = GetThreadTimes(handle,created,exited,kernel,user); }
+    else { ok = GetProcessTimes(handle,created,exited,kernel,user); }
+    if (!ok) { return error(7191,"Cannot read CPU times"); }
+    return CpuTimes(id,raw.readU64LE(created,0),raw.readU64LE(kernel,0),raw.readU64LE(user,0),clock.ticks());
+}
+
+dynamic processCpuTimes() { return readTimes(GetCurrentProcess(),process.id(),false); }
+
+dynamic threadCpuTimes(int id)
+{
+    if (id < 1 || id > 0xFFFFFFFF) { return error(7192,"Invalid thread ID"); }
+    dynamic handle = OpenThread(0x0800,false,id); // THREAD_QUERY_LIMITED_INFORMATION
+    if (handle == 0) { return error(7192,"Thread unavailable"); }
+    defer CloseHandle(handle);
+    // A snapshot ID may have been recycled before the caller selected it.
+    if (GetProcessIdOfThread(handle) != process.id()) { return error(7192,"Thread outside current process"); }
+    return readTimes(handle,id,true);
+}
+
+// TH32CS_SNAPPROCESS supplies cntThreads without enumerating system threads.
+dynamic processThreadCount()
+{
+    int pid = process.id();
+    dynamic entry = bytes(568); // PROCESSENTRY32W, x64
+    dynamic snapshot = CreateToolhelp32Snapshot(2,0);
+    if (snapshot == -1 || snapshot == 0) { return error(7191,"Process snapshot unavailable"); }
+    defer CloseHandle(snapshot);
+    raw.writeU32LE(entry,0,568);
+    bool found = Process32FirstW(snapshot,entry);
+    while (found)
+    {
+        if (raw.readU32LE(entry,8) == pid) { return raw.readU32LE(entry,28); }
+        found = Process32NextW(snapshot,entry);
+    }
+    return error(7191,"Current process absent from snapshot");
+}
+
+// TH32CS_SNAPTHREAD is system-wide. Filter before returning any identifiers.
+dynamic processThreads()
+{
+    int pid = process.id();
+    dynamic entry = bytes(28); // THREADENTRY32
+    dynamic ids = lists.List.@new();
+    dynamic snapshot = CreateToolhelp32Snapshot(4,0);
+    if (snapshot == -1 || snapshot == 0) { return error(7191,"Thread snapshot unavailable"); }
+    defer CloseHandle(snapshot);
+    raw.writeU32LE(entry,0,28);
+    bool found = Thread32First(snapshot,entry);
+    while (found)
+    {
+        if (raw.readU32LE(entry,0) < 16) { return error(7191,"Short thread snapshot entry"); }
+        if (raw.readU32LE(entry,12) == pid) { ids.add(raw.readU32LE(entry,8)); }
+        raw.writeU32LE(entry,0,28);
+        found = Thread32Next(snapshot,entry);
+    }
+    if (GetLastError() != 18 || ids.len() == 0) { return error(7191,"Incomplete thread snapshot"); }
+    return ids.toArray();
+}
