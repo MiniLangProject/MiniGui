@@ -30,3 +30,9 @@ Recorded paths passed 26 Windows recording assertions. Added chart renderers,
 themes, pointer readouts, test gallery and runner entries. New charts untested.
 Next run ./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m
 and review tests/tmp/presentation/charts.svg.
+
+## Import resolution
+The Windows runner passed counters and history then stopped on an ambiguous
+timeseries.ml2 import. Renamed the three tests to counters_contract,
+history_contract and chart_gallery to separate test and public module names.
+The runner updates are untested. Next run ./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m.

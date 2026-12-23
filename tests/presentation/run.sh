@@ -8,13 +8,13 @@ if [[ ! -x "$presentation_compiler" || ! -d "$presentation_std/std" ]]; then
     exit 2
 fi
 mkdir -p tests/tmp/presentation
-for presentation_suite in diagnostics timeseries charts input_unicode layout_commands recording_contract clipboard_contract composition dock_interaction; do
+for presentation_suite in counters_contract history_contract chart_gallery input_unicode layout_commands recording_contract clipboard_contract composition dock_interaction; do
     presentation_output="tests/tmp/presentation/$presentation_suite"
     "$presentation_compiler" "tests/presentation/$presentation_suite.ml2" "$presentation_output" \
         --target linux-x64 -DMINIGUI_SYSTEM_ONLY=1 -I "$presentation_std" -I . >"$presentation_output.build.log" 2>&1
     if [[ "$presentation_suite" == recording_contract ]]; then
         "$presentation_output" tests/tmp/presentation/recording.svg
-    elif [[ "$presentation_suite" == charts ]]; then
+    elif [[ "$presentation_suite" == chart_gallery ]]; then
         "$presentation_output" tests/tmp/presentation/charts.svg
     else
         "$presentation_output"

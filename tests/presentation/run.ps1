@@ -23,7 +23,7 @@ $OutputDirectory = Join-Path $Root "tests/tmp/presentation"
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Push-Location $Root
 try {
-    foreach ($Suite in @("diagnostics", "timeseries", "charts", "input_unicode", "layout_commands", "recording_contract", "clipboard_contract", "composition", "dock_interaction")) {
+    foreach ($Suite in @("counters_contract", "history_contract", "chart_gallery", "input_unicode", "layout_commands", "recording_contract", "clipboard_contract", "composition", "dock_interaction")) {
         $Output = Join-Path $OutputDirectory "$Suite.exe"
         $CompilerCommand = $Compiler
         $Arguments = @("tests/presentation/$Suite.ml2", $Output, "--target", "windows-x64", "-DMINIGUI_SYSTEM_ONLY=1", "-I", $StandardLibrary, "-I", $Root)
@@ -32,7 +32,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed for $Suite. See tests/tmp/presentation/." }
         if (!$BuildOnly) {
             if ($Suite -eq "recording_contract") { & $Output (Join-Path $OutputDirectory "recording.svg") }
-            elseif ($Suite -eq "charts") { & $Output (Join-Path $OutputDirectory "charts.svg") }
+            elseif ($Suite -eq "chart_gallery") { & $Output (Join-Path $OutputDirectory "charts.svg") }
             else { & $Output }
             if ($LASTEXITCODE -ne 0) { throw "Runtime checks failed for $Suite." }
         }
