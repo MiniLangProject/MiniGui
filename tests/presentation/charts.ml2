@@ -1,0 +1,51 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+import "../../MiniGuiLib/charts.ml2" as charts;
+import "../../MiniGuiLib/timeseries.ml2" as samples;
+import "../../MiniGuiLib/presentation.ml2" as layout;
+import "../../MiniGuiLib/surface.ml2" as surface;
+import std.string as strings;
+import std.math as math;
+
+dynamic expect(bool condition, string message)
+{
+    if (!condition) { return error(7902,"Chart regression: "+message); }
+    return true;
+}
+
+int main(dynamic args)
+{
+    if (len(args) != 1) { return 2; }
+    dynamic window = surface.beginRecording(920,568);
+    surface.clear(window,0xF0F4FA);
+    dynamic primary = samples.create(600);
+    dynamic other = samples.create(600);
+    for (int i = 0; i <= 600; i++)
+    {
+        samples.append(primary,i*100,math.roundInt(46+math.sin(i/38)*21+math.sin(i/8)*6));
+        samples.append(other,i*100,math.roundInt(15+math.cos(i/25)*8));
+    }
+    dynamic theme = charts.style();
+    theme.minimum = 0; theme.maximum = 100; theme.unit = " %";
+    dynamic curves = [charts.areaChart("Process",primary,0x1767BF,0xE2F0FF),
+        charts.lineChart("Worker",other,0x00917C)];
+    dynamic box = layout.Rect(16,16,566,250);
+    expect(charts.timePlot(window,box,curves,0,60000,theme,320,145),"multi line, area and tooltip");
+    dynamic parts = [charts.Part("Buffers",54,0x1767BF),charts.Part("Text",32,0x00A38B),charts.Part("Other",14,0xE5A238)];
+    expect(charts.donutChart(window,layout.Rect(598,16,306,250),parts,theme),"donut");
+    dynamic dark = charts.style(true);
+    dark.unit = " %";
+    expect(charts.barChart(window,layout.Rect(598,282,306,136),parts,dark),"bars");
+    expect(charts.stackedBarChart(window,layout.Rect(598,434,306,50),parts,theme),"stacked");
+    expect(charts.sparkline(window,layout.Rect(598,500,306,52),primary,0,60000,0x52E3C1,dark.background),"sparkline");
+    expect(charts.timePlot(window,layout.Rect(16,282,566,270),
+        [charts.lineChart("Worker",other,0x52E3C1)],0,60000,dark),"dark autoscale");
+    expect(typeof(try(charts.timePlot(window,box,curves,0,0,theme))) == "error","invalid interval");
+    expect(typeof(try(charts.donutChart(window,box,[charts.Part("Bad",-1,0)],theme))) == "error","negative category");
+    expect(window.clipDepth == 0,"clip balance");
+    string svg = window.document.toString();
+    expect(strings.contains(svg,"<polyline") && strings.contains(svg,"<polygon") && strings.contains(svg,"<path"),"drawing primitives");
+    expect(strings.contains(svg," %  -") && strings.contains(svg,"100 %"),"tooltip and axis");
+    surface.finishRecording(window,args[0]);
+    print("MiniGui charts passed");
+    return 0;
+}

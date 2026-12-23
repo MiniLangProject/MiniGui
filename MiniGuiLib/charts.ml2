@@ -1,0 +1,358 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Immediate-mode charts. Data belongs to the caller. All drawing stays on the UI thread.
+package MiniGuiLib.charts;
+import "surface.ml2" as surface;
+import "timeseries.ml2" as samples;
+import "presentation.ml2" as layout;
+import std.math as math;
+import std.ds.list as lists;
+
+struct Curve { string label; dynamic series; int color; int fill; }
+struct Part { string label; dynamic value; int color; }
+struct Style
+{
+    int background; int text; int grid; int cursor;
+    int rows; int columns; bool axes; bool legend;
+    dynamic minimum; dynamic maximum; string unit;
+}
+
+dynamic style(bool dark = false)
+{
+    if (dark) { return Style(0x162336,0xE2EAF4,0x31445A,0x9BB3CA,4,4,true,true,null,null,""); }
+    return Style(0xFFFFFF,0x223650,0xDFE7F0,0x697F99,4,4,true,true,null,null,"");
+}
+
+dynamic lineChart(string label, dynamic series, int color)
+{ return Curve(label,series,color,-1); }
+
+dynamic areaChart(string label, dynamic series, int color, int fill)
+{ return Curve(label,series,color,fill); }
+
+string labelValue(dynamic value, dynamic theme)
+{
+    if (typeof(value) == "float" && math.abs(value) < 1000000000)
+    { value = math.roundInt(value*100) / 100; }
+    return str(value) + theme.unit;
+}
+
+bool validBox(dynamic box)
+{
+    return box.width >= 2 && box.height >= 2 && box.width <= 16384 && box.height <= 16384;
+}
+
+dynamic beginPlot(dynamic window, dynamic box)
+{
+    if (!surface.clip(window,box.x,box.y,box.width,box.height)) { return false; }
+    return true;
+}
+
+void legend(dynamic window, dynamic box, dynamic entries, dynamic theme)
+{
+    int x = box.x+10;
+    foreach (item in entries)
+    {
+        int width = surface.measureText(window,item.label,12);
+        if (x + width + 18 > box.x+box.width)
+        { surface.textFont(window,x,box.y+6,"…",theme.text,12); break; }
+        surface.roundRect(window,x,box.y+9,10,8,2,item.color);
+        surface.textFont(window,x+15,box.y+6,item.label,theme.text,12);
+        x += width+34;
+    }
+}
+
+void tooltip(dynamic window, dynamic box, int x, int y, string label, dynamic theme)
+{
+    int width = surface.measureText(window,label,12,true)+16;
+    int left = layout.clamp(x+10,box.x,box.x+box.width-width);
+    int top = layout.clamp(y-31,box.y,box.y+box.height-24);
+    surface.roundRect(window,left,top,width,24,5,theme.text);
+    surface.textFont(window,left+8,top+5,label,theme.background,12,true);
+}
+
+int ordinate(dynamic box, dynamic value, dynamic low, dynamic high)
+{
+    if (value <= low) { return box.y+box.height-1; }
+    if (value >= high) { return box.y; }
+    return box.y+box.height-1-math.roundInt(((value-low)/(high-low))*(box.height-1));
+}
+
+string timeLabel(int elapsed)
+{
+    if (elapsed == 0) { return "0 s"; }
+    if (elapsed % 60000 == 0) { return "-" + str(elapsed div 60000) + " min"; }
+    if (elapsed % 1000 == 0) { return "-" + str(elapsed div 1000) + " s"; }
+    return "-" + str(elapsed) + " ms";
+}
+
+dynamic grid(dynamic window, dynamic plot, dynamic theme, int span, dynamic low, dynamic high)
+{
+    dynamic points = lists.List.@new();
+    int rows = math.min(theme.rows,math.max(1,plot.height div 20));
+    int columns = math.min(theme.columns,math.min(span,math.max(1,plot.width div 86)));
+    for (int i = 0; rows > 0 && i <= rows; i++)
+    {
+        int y = plot.y+(plot.height-1)*i div rows;
+        points.add([plot.x,y]); points.add([plot.x+plot.width-1,y]);
+        if (theme.axes)
+        {
+            string label = labelValue(high-(high-low)*(i/rows),theme);
+            surface.textFont(window,plot.x-7-surface.measureText(window,label,11),y-6,label,theme.text,11);
+        }
+    }
+    for (int i = 0; columns > 0 && i <= columns; i++)
+    {
+        int x = plot.x+(plot.width-1)*i div columns;
+        points.add([x,plot.y]); points.add([x,plot.y+plot.height-1]);
+        if (theme.axes)
+        {
+            string label = timeLabel(span-(span*i div columns));
+            int width = surface.measureText(window,label,11);
+            int left = layout.clamp(x-width div 2,plot.x,plot.x+plot.width-width);
+            surface.textFont(window,left,plot.y+plot.height+5,label,theme.text,11);
+        }
+    }
+    if (points.len() == 0) { return true; }
+    return surface.drawLines(window,points.toArray(),theme.grid);
+}
+
+dynamic makePath(dynamic series, dynamic indices, dynamic plot, int startMs, int endMs, dynamic low, dynamic high)
+{
+    dynamic path = array(len(indices));
+    for (int i = 0; i < len(indices); i++)
+    {
+        int index = indices[i];
+        int x = plot.x+samples.column(samples.timestamp(series,index),startMs,endMs,plot.width);
+        path[i] = [x,ordinate(plot,samples.valueAt(series,index),low,high)];
+    }
+    return path;
+}
+
+// Pick the nearest timestamp in each visible series, then the closest plotted point.
+// Look up original samples, including those omitted by pixel reduction.
+void hover(dynamic window, dynamic plot, dynamic curves, int startMs, int endMs,
+    dynamic low, dynamic high, dynamic theme, int mx, int my)
+{
+    if (!layout.contains(plot,mx,my)) { return; }
+    int ms = startMs+(mx-plot.x)*(endMs-startMs) div (plot.width-1);
+    int best = -1;
+    int px = 0;
+    int py = 0;
+    int ink = 0;
+    string label = "";
+    foreach (curve in curves)
+    {
+        dynamic data = curve.series;
+        int first = samples.lowerBound(data,startMs);
+        int last = samples.lowerBound(data,endMs+1)-1;
+        if (last < first) { continue; }
+        int index = layout.clamp(samples.nearest(data,ms),first,last);
+        int moment = samples.timestamp(data,index);
+        dynamic value = samples.valueAt(data,index);
+        int x = plot.x+samples.column(moment,startMs,endMs,plot.width);
+        int y = ordinate(plot,value,low,high);
+        int distance = (x-mx)*(x-mx)+(y-my)*(y-my);
+        if (best < 0 || distance < best)
+        {
+            best = distance; px = x; py = y; ink = curve.color;
+            label = curve.label + "  " + labelValue(value,theme) + "  " + timeLabel(endMs-moment);
+        }
+    }
+    if (best < 0) { return; }
+    surface.line(window,px,plot.y,px,plot.y+plot.height-1,theme.cursor);
+    surface.ellipse(window,px-4,py-4,9,9,ink);
+    tooltip(window,plot,px,py,label,theme);
+}
+
+dynamic timePlot(dynamic window, dynamic box, dynamic curves, int startMs, int endMs,
+    dynamic theme, int mouseX = -1, int mouseY = -1)
+{
+    if (!validBox(box) || !samples.validRange(startMs,endMs) || endMs == startMs ||
+        theme.columns < 0 || theme.columns > 64 || theme.rows < 0 || theme.rows > 64 ||
+        typeof(curves) != "array" || len(curves) == 0)
+    { return error(7194,"Invalid time plot"); }
+    int top = 0; int left = 0; int right = 0; int bottom = 0;
+    if (theme.axes) { top = 10; left = 64; right = 12; bottom = 25; }
+    if (theme.legend) { top += 24; }
+    dynamic plot = layout.Rect(box.x+left,box.y+top,box.width-left-right,box.height-top-bottom);
+    if (!validBox(plot)) { return false; }
+    dynamic low = null; dynamic high = null;
+    dynamic selected = array(len(curves));
+    for (int i = 0; i < len(curves); i++)
+    {
+        dynamic data = curves[i].series;
+        selected[i] = samples.visible(data,startMs,endMs,plot.width);
+        foreach (index in selected[i])
+        {
+            dynamic v = samples.valueAt(data,index);
+            if (low == null || v < low) { low = v; }
+            if (high == null || v > high) { high = v; }
+        }
+    }
+    if (low == null) { low = 0; high = 1; }
+    if (theme.minimum != null) { low = theme.minimum; }
+    if (theme.maximum != null) { high = theme.maximum; }
+    if (!samples.validValue(low) || !samples.validValue(high)) { return error(7194,"Invalid axis limits"); }
+    if (low >= high)
+    {
+        if (theme.maximum == null) { high = low+1; }
+        else if (theme.minimum == null) { low = high-1; }
+        else { return error(7194,"Reversed or empty axis"); }
+    }
+    if (!beginPlot(window,box)) { return false; }
+    defer surface.resetClip(window);
+    surface.rect(window,box.x,box.y,box.width,box.height,theme.background);
+    if (theme.legend) { legend(window,box,curves,theme); }
+    dynamic paths = array(len(curves));
+    for (int i = 0; i < len(curves); i++)
+    {
+        dynamic curve = curves[i];
+        dynamic path = makePath(curve.series,selected[i],plot,startMs,endMs,low,high);
+        paths[i] = path;
+        if (curve.fill >= 0 && len(path) >= 2 &&
+            !surface.fillArea(window,path,ordinate(plot,0,low,high),curve.fill)) { return false; }
+    }
+    if (!grid(window,plot,theme,endMs-startMs,low,high)) { return false; }
+    for (int i = 0; i < len(curves); i++)
+    {
+        dynamic path = paths[i];
+        if (len(path) == 1) { surface.ellipse(window,path[0][0]-2,path[0][1]-2,5,5,curves[i].color); }
+        if (len(path) > 1 && !surface.polyline(window,path,curves[i].color)) { return false; }
+    }
+    hover(window,plot,curves,startMs,endMs,low,high,theme,mouseX,mouseY);
+    return true;
+}
+
+dynamic sparkline(dynamic window, dynamic box, dynamic series, int startMs, int endMs, int color, int background)
+{
+    dynamic theme = style();
+    theme.background = background; theme.axes = false; theme.legend = false;
+    theme.rows = 0; theme.columns = 0;
+    return timePlot(window,box,[lineChart("",series,color)],startMs,endMs,theme);
+}
+
+dynamic totalValue(dynamic parts)
+{
+    if (typeof(parts) != "array" || len(parts) == 0) { return error(7194,"Expected chart categories"); }
+    dynamic total = 0;
+    foreach (part in parts)
+    {
+        if (!samples.validValue(part.value) || part.value < 0 || !samples.validValue(total+part.value))
+        { return error(7194,"Invalid category value or total"); }
+        total = total+part.value;
+    }
+    return total;
+}
+
+dynamic barChart(dynamic window, dynamic box, dynamic parts, dynamic theme, int mx = -1, int my = -1)
+{
+    totalValue(parts);
+    if (!validBox(box) || box.height < 18*len(parts)) { return false; }
+    dynamic peak = 0;
+    int left = 0;
+    int right = 0;
+    foreach (part in parts)
+    {
+        peak = math.max(peak,part.value);
+        if (theme.legend) { left = math.max(left,surface.measureText(window,part.label,12)+12); }
+        right = math.max(right,surface.measureText(window,labelValue(part.value,theme),12)+12);
+    }
+    int width = box.width-left-right-16;
+    if (width < 2 || !beginPlot(window,box)) { return false; }
+    defer surface.resetClip(window);
+    surface.rect(window,box.x,box.y,box.width,box.height,theme.background);
+    int row = box.height div len(parts);
+    int x = box.x+8+left;
+    string tip = "";
+    for (int i = 0; i < len(parts); i++)
+    {
+        dynamic item = parts[i];
+        int y = box.y+i*row+row div 2;
+        if (theme.legend) { surface.textFont(window,box.x+8,y-6,item.label,theme.text,12); }
+        surface.rect(window,x,y-5,width,10,theme.grid);
+        if (item.value > 0) { surface.rect(window,x,y-5,math.max(1,math.roundInt((item.value/peak)*width)),10,item.color); }
+        string label = labelValue(item.value,theme);
+        surface.textFont(window,x+width+8,y-6,label,theme.text,12);
+        if (mx >= x && mx < x+width && my >= y-5 && my < y+5) { tip = item.label+"  "+label; }
+    }
+    if (tip != "") { tooltip(window,box,mx,my,tip,theme); }
+    return true;
+}
+
+// The same cumulative fractions determine boundaries and pointer hit tests.
+dynamic proportions(dynamic window, dynamic box, dynamic parts, dynamic theme, bool donut, int mx, int my)
+{
+    dynamic total = totalValue(parts);
+    int inset = 0;
+    if (theme.legend) { inset = 24; }
+    int height = box.height-inset;
+    if (!validBox(box) || height < 4 || !beginPlot(window,box)) { return false; }
+    defer surface.resetClip(window);
+    surface.rect(window,box.x,box.y,box.width,box.height,theme.background);
+    if (theme.legend) { legend(window,box,parts,theme); }
+    int top = box.y+inset;
+    int cx = box.x+box.width div 2;
+    int cy = top+height div 2;
+    int radius = (math.min(height,box.width)-2) div 2;
+    int hole = radius*3 div 5;
+    dynamic cursor = -1;
+    if (donut)
+    {
+        if (radius < 2) { return false; }
+        surface.ellipse(window,cx-radius,cy-radius,radius*2,radius*2,theme.grid);
+        int dx = mx-cx;
+        int dy = my-cy;
+        if (layout.contains(box,mx,my) && dx*dx+dy*dy <= radius*radius && dx*dx+dy*dy > hole*hole)
+        {
+            cursor = math.atan2(dx,-dy)/(2*math.pi());
+            if (cursor < 0) { cursor = cursor+1; }
+        }
+    }
+    else
+    {
+        surface.rect(window,box.x,top,box.width,height,theme.grid);
+        if (layout.contains(box,mx,my) && my >= top) { cursor = (mx-box.x)/box.width; }
+    }
+    string tip = "";
+    dynamic sum = 0;
+    foreach (part in parts)
+    {
+        if (part.value == 0) { continue; }
+        dynamic fraction = sum/total;
+        sum = sum+part.value;
+        dynamic until = sum/total;
+        if (cursor >= fraction && cursor < until) { tip = part.label+"  "+labelValue(part.value,theme); }
+        if (donut)
+        {
+            int steps = math.max(2,math.ceilInt((until-fraction)*math.min(720,radius*2)));
+            dynamic wedge = array(steps+2);
+            wedge[0] = [cx,cy];
+            for (int i = 0; i <= steps; i++)
+            {
+                dynamic angle = 2*math.pi()*(fraction+(until-fraction)*(i/steps));
+                wedge[i+1] = [cx+math.roundInt(radius*math.sin(angle)),cy-math.roundInt(radius*math.cos(angle))];
+            }
+            if (!surface.polygon(window,wedge,part.color)) { return false; }
+        }
+        else
+        {
+            int x = math.roundInt(fraction*box.width);
+            int width = math.roundInt(until*box.width)-x;
+            if (width > 0) { surface.rect(window,box.x+x,top,width,height,part.color); }
+        }
+    }
+    if (donut)
+    {
+        surface.ellipse(window,cx-hole,cy-hole,hole*2,hole*2,theme.background);
+        string label = labelValue(total,theme);
+        int width = surface.measureText(window,label,14,true);
+        if (width < hole*2-4) { surface.textFont(window,cx-width div 2,cy-7,label,theme.text,14,true); }
+    }
+    if (tip != "") { tooltip(window,box,mx,my,tip,theme); }
+    return true;
+}
+
+dynamic stackedBarChart(dynamic window, dynamic box, dynamic parts, dynamic theme, int mx = -1, int my = -1)
+{ return proportions(window,box,parts,theme,false,mx,my); }
+
+dynamic donutChart(dynamic window, dynamic box, dynamic parts, dynamic theme, int mx = -1, int my = -1)
+{ return proportions(window,box,parts,theme,true,mx,my); }

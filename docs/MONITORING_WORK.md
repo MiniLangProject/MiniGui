@@ -24,3 +24,9 @@ Added polyline, endpoint pairs and baseline fills to the surface, GDI batching
 and matching SVG commands. Source reviewed, new drawing code untested.
 Next, build recording_contract.ml2 with the command above and pass
 tests/tmp/presentation/recording.svg to the resulting program.
+
+## Charts
+Recorded paths passed 26 Windows recording assertions. Added chart renderers,
+themes, pointer readouts, test gallery and runner entries. New charts untested.
+Next run ./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m
+and review tests/tmp/presentation/charts.svg.
