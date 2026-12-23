@@ -50,3 +50,13 @@ separately and 47 ms batched. The new live worker smoke passed in isolation.
 Extended flat-series scaling and rounded bar hit tests, added empty and zero
 fixtures. Those changes are untested. Next run
 ./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m.
+
+## Windows verification of c2306f8
+All ten default system-only tests passed on Windows x64 with the MiniCrypTool2
+pin of MiniLangCompilerPy 1.3.37 (c5568e97). The 100000 integer append test
+counted zero allocation requests. This run measured 563 ms vs 31 ms in the
+offscreen GDI test. The gallery parses as XML and its percent axis runs from
+zero to 100. No Linux, interactive desktop or application overhead claim.
+Next, pin the documented revision in MiniCrypTool2 and test its native DLLs.
+For local reproduction use ./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m.
+Keep full-frame present until a window benchmark justifies partial presentation.

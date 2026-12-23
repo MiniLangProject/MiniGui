@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Read Windows process, system and thread counters on demand.
+- Keep bounded time series and render time plots, sparklines, bars and
+  doughnut charts on the native surface or in SVG recordings.
+- Batch connected and independent lines on Windows with a single GDI pen.
+  See the [API and test guide](docs/MONITORING.md).
+
 ## 0.4.0 - 2026-12-17
 
 - Run the native presentation surface on Linux with GTK 3: windows, input,

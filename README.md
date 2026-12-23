@@ -36,6 +36,7 @@ and Linux. Both targets can also record the drawing commands as SVG.
 - [Presentation guide and supported subset](docs/PRESENTATION.md)
 - [Workspace view composition and native content hosts](docs/VIEW_COMPOSITION.md)
 - [Native surface, system-only profile and startup diagnostics](docs/NATIVE_SURFACE.md)
+- [Process counters, bounded histories and owner-drawn charts](docs/MONITORING.md)
 - [Working presentation-surface example](examples/presentation-surface/main.ml2)
 - [Standalone presentation tests](tests/presentation/)
 - [Source and validation provenance](docs/presentation-provenance.json)
