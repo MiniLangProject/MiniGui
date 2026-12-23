@@ -60,3 +60,14 @@ zero to 100. No Linux, interactive desktop or application overhead claim.
 Next, pin the documented revision in MiniCrypTool2 and test its native DLLs.
 For local reproduction use ./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m.
 Keep full-frame present until a window benchmark justifies partial presentation.
+
+## 0.5.0 source checkpoint
+Prepared version metadata and release notes. The SDK now includes the
+presentation tests and gallery referenced from the monitoring guide.
+Windows system-only tests and the MiniCrypTool2 DLL integration previously
+passed for the library sources in 67b9b0a. The release package and its new
+contents have not yet been built or tested. No packaging failure observed.
+Next, in a clean checkout of this commit, run ./native/windows/build.ps1,
+wsl.exe -d Ubuntu --exec bash native/linux/build.sh and
+./tools/package-release.ps1 -Compiler $mlc -IncludeLinux. Verify both
+generators and the manifest from an extracted archive before publication.

@@ -1,7 +1,7 @@
 # MiniGui
 
-Current version: **0.4.0**. Built with MiniLang Compiler **1.3.32**.
-See the [release notes](RELEASE_NOTES_0.4.0.md).
+Current version: **0.5.0**. Built with MiniLang Compiler **1.3.37**.
+See the [release notes](RELEASE_NOTES_0.5.0.md).
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Language: MiniLang](https://img.shields.io/badge/written%20in-MiniLang-5b5bd6.svg)](.)
@@ -1038,6 +1038,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\package-release.ps1 
 ```
 
 The script writes `dist/MiniGui-<version>.zip` and a matching `.sha256` file.
+To reproduce the Windows and Linux x64 package from a clean checkout, build
+the bridges first and include both generators. Use MiniLangCompilerPy 1.3.37.
+
+```powershell
+$mlc = (Resolve-Path ../MiniLangCompilerPy/mlc_win64.py).Path
+./native/windows/build.ps1
+wsl.exe -d Ubuntu --exec bash native/linux/build.sh
+./tools/package-release.ps1 -Compiler $mlc -IncludeLinux
+```
+
+The [monitoring guide](docs/MONITORING.md) explains how to run the included
+chart gallery and presentation tests.
 
 ## Resources
 

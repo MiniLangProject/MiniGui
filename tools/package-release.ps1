@@ -115,6 +115,12 @@ Copy-Path $ToolExe (Join-Path $PackageDir "tools\minigui.exe")
 Copy-Path $ToolSource (Join-Path $PackageDir "tools\minigui.ml")
 Copy-Path (Join-Path $Root "tools/generate_minidoc.ps1") (Join-Path $PackageDir "tools/generate_minidoc.ps1")
 Copy-Path (Join-Path $Root "tests/minigui/gui_parity.py") (Join-Path $PackageDir "tests/minigui/gui_parity.py")
+# Keep the guide's runnable examples and test runners together, without local caches.
+foreach ($test in Get-ChildItem -LiteralPath (Join-Path $Root "tests/presentation") -File) {
+  if ($test.Extension -in @('.ml2','.ps1','.sh','.py')) {
+    Copy-Path $test.FullName (Join-Path $PackageDir "tests/presentation/$($test.Name)")
+  }
+}
 if ($IncludeLinux) {
   $LinuxTool = Join-Path $PackageDir "tools/minigui"
   if ($Compiler -like "*.py") {

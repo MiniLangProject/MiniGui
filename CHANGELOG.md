@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-23
 
 - Read Windows process, system and thread counters on demand.
 - Keep bounded time series and render time plots, sparklines, bars and
