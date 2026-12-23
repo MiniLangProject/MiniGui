@@ -42,3 +42,11 @@ All nine system-only Windows programs passed. Inspecting charts.svg revealed a
 zero minimum was interpreted as auto scale. Added explicit bound tests and shorter
 time labels, plus an offscreen Windows GDI pixel test and comparative timing probe.
 Corrections untested. Next run ./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m.
+
+## Worker and edge coverage
+The corrected SVG passed the gallery assertions and visual inspection. Offscreen
+GDI colors and gaps passed. The first 500 x 300 point stroke probe took 782 ms
+separately and 47 ms batched. The new live worker smoke passed in isolation.
+Extended flat-series scaling and rounded bar hit tests, added empty and zero
+fixtures. Those changes are untested. Next run
+./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m.

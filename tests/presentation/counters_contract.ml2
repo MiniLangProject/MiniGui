@@ -2,6 +2,13 @@
 import "../../MiniGuiLib/diagnostics.ml2" as diag;
 import "../../MiniGuiLib/dispatcher.ml2" as dispatcher;
 import std.time as clock;
+import std.threading as threading;
+
+dynamic waitForRelease(dynamic done)
+{
+    dynamic limits = diag.threadStackLimits();
+    return done.waitFor(5000) && limits.high > limits.low;
+}
 
 dynamic expect(bool condition, string message)
 {
@@ -40,6 +47,18 @@ int main(dynamic args)
     expect(diag.cpuPercent(start,next,2) == 25,"normalization");
     next.created100ns = next.created100ns + 1;
     expect(typeof(try(diag.cpuPercent(start,next))) == "error","recycled ID");
+    dynamic done = threading.Event.@new(true,false);
+    dynamic worker = Thread(waitForRelease,"MiniGui.Diagnostics.Worker");
+    expect(worker.Start(done),"start worker");
+    int workerId = worker.Id();
+    bool seen = false;
+    foreach (item in diag.processThreads()) { if (item == workerId) { seen = true; } }
+    dynamic workerTime = diag.threadCpuTimes(workerId);
+    expect(seen && workerTime.id == workerId && diag.processThreadCount() >= 2,"live worker");
+    done.set();
+    expect(worker.Join(5000) && worker.Result(),"worker stack");
+    worker.Close();
+    done.close();
 #else
     expect(!diag.available() && typeof(try(diag.processMemory())) == "error","unsupported platform");
 #endif

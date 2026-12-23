@@ -17,6 +17,17 @@ int main(dynamic args)
     if (len(args) != 1) { return 2; }
     dynamic window = surface.beginRecording(920,568);
     surface.clear(window,0xF0F4FA);
+    dynamic empty = samples.create(2);
+    dynamic tiny = layout.Rect(0,0,180,120);
+    dynamic line = [charts.lineChart("Zero",empty,0x222222)];
+    expect(charts.timePlot(window,tiny,line,0,100,charts.style()),"empty series");
+    samples.append(empty,0,0);
+    expect(charts.timePlot(window,tiny,line,0,100,charts.style()),"single zero");
+    samples.append(empty,1,0);
+    expect(charts.timePlot(window,tiny,line,0,100,charts.style()),"flat zero");
+    expect(charts.donutChart(window,tiny,[charts.Part("Empty",0,0)],charts.style()),"zero total");
+    expect(window.clipDepth == 0,"empty chart clip balance");
+    surface.clear(window,0xF0F4FA);
     dynamic primary = samples.create(600);
     dynamic other = samples.create(600);
     for (int i = 0; i <= 600; i++)

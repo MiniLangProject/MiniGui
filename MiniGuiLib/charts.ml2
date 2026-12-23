@@ -194,8 +194,8 @@ dynamic timePlot(dynamic window, dynamic box, dynamic curves, int startMs, int e
     if (!samples.validValue(low) || !samples.validValue(high)) { return error(7194,"Invalid axis limits"); }
     if (low >= high)
     {
-        if (!fixedHigh) { high = low+1; }
-        else if (!fixedLow) { low = high-1; }
+        if (!fixedHigh) { high = low+math.max(1,math.abs(low)/100); }
+        else if (!fixedLow) { low = high-math.max(1,math.abs(high)/100); }
         else { return error(7194,"Reversed or empty axis"); }
     }
     if (!surface.clip(window,box.x,box.y,box.width,box.height)) { return false; }
@@ -310,7 +310,6 @@ dynamic proportions(dynamic window, dynamic box, dynamic parts, dynamic theme, b
     else
     {
         surface.rect(window,box.x,top,box.width,height,theme.grid);
-        if (layout.contains(box,mx,my) && my >= top) { cursor = (mx-box.x)/box.width; }
     }
     string tip = "";
     dynamic sum = 0;
@@ -320,9 +319,9 @@ dynamic proportions(dynamic window, dynamic box, dynamic parts, dynamic theme, b
         dynamic fraction = sum/total;
         sum = sum+part.value;
         dynamic until = sum/total;
-        if (cursor >= fraction && cursor < until) { tip = part.label+"  "+labelValue(part.value,theme); }
         if (donut)
         {
+            if (cursor >= fraction && cursor < until) { tip = part.label+"  "+labelValue(part.value,theme); }
             int steps = math.max(2,math.ceilInt((until-fraction)*math.min(720,radius*2)));
             dynamic wedge = array(steps+2);
             wedge[0] = [cx,cy];
@@ -337,6 +336,8 @@ dynamic proportions(dynamic window, dynamic box, dynamic parts, dynamic theme, b
         {
             int x = math.roundInt(fraction*box.width);
             int width = math.roundInt(until*box.width)-x;
+            if (layout.contains(box,mx,my) && my >= top && mx >= box.x+x && mx < box.x+x+width)
+            { tip = part.label+"  "+labelValue(part.value,theme); }
             if (width > 0) { surface.rect(window,box.x+x,top,width,height,part.color); }
         }
     }
