@@ -53,6 +53,8 @@ extern ptr SelectObject(ptr dc, ptr object) from "gdi32.dll";
 extern ptr GetStockObject(i32 index) from "gdi32.dll";
 extern bool MoveToEx(ptr dc, i32 x, i32 y, ptr oldPoint) from "gdi32.dll";
 extern bool LineTo(ptr dc, i32 x, i32 y) from "gdi32.dll";
+extern bool Polyline(ptr dc, bytes points, i32 count) from "gdi32.dll";
+extern bool PolyPolyline(ptr dc, bytes points, bytes counts, u32 lines) from "gdi32.dll";
 extern u32 SetTextColor(ptr dc, u32 color) from "gdi32.dll";
 extern i32 SetBkMode(ptr dc, i32 mode) from "gdi32.dll";
 extern bool TextOutW(ptr dc, i32 x, i32 y, wstr label, i32 length) from "gdi32.dll";
@@ -755,6 +757,32 @@ dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
     SelectObject(window.dc, oldPen);
     SelectObject(window.dc, oldBrush);
     DeleteObject(brush);
+    return ok;
+}
+
+// The facade validates all coordinates before entering this backend.
+dynamic strokePoints(dynamic window, dynamic points, int color, bool pairs)
+{
+    if (window.closed) { return false; }
+    int count = len(points);
+    dynamic packet = bytes(count*8);
+    dynamic counts = null;
+    if (pairs) { counts = bytes(count*2,0); }
+    for (int i = 0; i < count; i++)
+    {
+        bin.writeU32LE(packet,i*8,points[i][0] & 0xFFFFFFFF);
+        bin.writeU32LE(packet,i*8+4,points[i][1] & 0xFFFFFFFF);
+        if (pairs && i % 2 == 0) { counts[i*2] = 2; }
+    }
+    dynamic pen = CreatePen(0,1,rgb(color));
+    if (pen == 0) { return false; }
+    dynamic previous = SelectObject(window.dc,pen);
+    if (previous == 0 || previous == -1) { DeleteObject(pen); return false; }
+    bool ok = false;
+    if (pairs) { ok = PolyPolyline(window.dc,packet,counts,count div 2); }
+    else { ok = Polyline(window.dc,packet,count); }
+    SelectObject(window.dc,previous);
+    DeleteObject(pen);
     return ok;
 }
 

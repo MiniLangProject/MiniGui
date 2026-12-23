@@ -180,6 +180,69 @@ dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
 #endif
 }
 
+// Connected points or consecutive endpoint pairs. Reject malformed paths
+// before any native call or partial drawing, including on recording targets.
+bool validPoints(dynamic points)
+{
+    if (typeof(points) != "array" || len(points) < 2 || len(points) > 65536) { return false; }
+    foreach (point in points)
+    {
+        if (typeof(point) != "array" || len(point) != 2) { return false; }
+        foreach (v in point)
+        { if (typeof(v) != "int" || v < -2147483648 || v > 2147483647) { return false; } }
+    }
+    return true;
+}
+
+dynamic strokePoints(dynamic window, dynamic points, int color, bool pairs)
+{
+    if (!validPoints(points) || (pairs && len(points) % 2 != 0))
+    { return error(7111,"Invalid stroke points"); }
+    if (recordingActive) { return recording.strokePoints(window,points,color,pairs); }
+#if TARGET_OS == "windows"
+    return backend.strokePoints(window,points,color,pairs);
+#elif SURFACE_NATIVE
+    int step = 1;
+    if (pairs) { step = 2; }
+    for (int i = 1; i < len(points); i += step)
+    {
+        dynamic a = points[i-1];
+        dynamic b = points[i];
+        if (!backend.line(window,a[0],a[1],b[0],b[1],color)) { return false; }
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
+dynamic polyline(dynamic window, dynamic points, int color)
+{ return strokePoints(window,points,color,false); }
+
+dynamic drawLines(dynamic window, dynamic points, int color)
+{ return strokePoints(window,points,color,true); }
+
+// Keep each closed polygon within the shared backend limit. Adjacent spans
+// share one boundary point so the filled area has no gaps.
+dynamic fillArea(dynamic window, dynamic points, int baseline, int color)
+{
+    if (!validPoints(points) || baseline < -2147483648 || baseline > 2147483647)
+    { return error(7111,"Invalid area points"); }
+    int first = 0;
+    while (first < len(points)-1)
+    {
+        int count = len(points)-first;
+        if (count > 4094) { count = 4094; }
+        dynamic shape = array(count+2);
+        shape[0] = [points[first][0],baseline];
+        for (int i = 0; i < count; i++) { shape[i+1] = points[first+i]; }
+        first += count-1;
+        shape[count+1] = [points[first][0],baseline];
+        if (!polygon(window,shape,color)) { return false; }
+    }
+    return true;
+}
+
 dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false)
 {
     if (recordingActive) { return recording.textFont(window, x, y, label, color, size, bold); }

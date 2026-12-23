@@ -18,3 +18,9 @@ test hit a reserved identifier. Both corrected. Individual Win64 smoke runs pass
 using the compiler command above with diagnostics and timeseries. 100000 integer
 appends reported zero allocation requests. Millisecond ticks were too coarse for timing.
 Next, add batched rendering and run tests/presentation/run.ps1.
+
+## Batched drawing
+Added polyline, endpoint pairs and baseline fills to the surface, GDI batching
+and matching SVG commands. Source reviewed, new drawing code untested.
+Next, build recording_contract.ml2 with the command above and pass
+tests/tmp/presentation/recording.svg to the resulting program.

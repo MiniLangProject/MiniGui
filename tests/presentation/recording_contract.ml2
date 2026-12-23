@@ -35,6 +35,12 @@ int main(dynamic args)
     surface.ellipse(window, 30, 40, 5, 7, 0x00FF00);
     surface.line(window, 0, 0, 30, 40, 0x000000);
     surface.polygon(window, [[1,2],[5,2],[3,6]], 0x123456);
+    dynamic path = [[1,2],[5,2],[3,6],[9,8]];
+    expect(surface.polyline(window,path,0x228855),"polyline");
+    expect(surface.drawLines(window,path,0x099999),"two separate segments");
+    expect(surface.fillArea(window,path,19,0xEEEEEE),"area");
+    expect(typeof(try(surface.drawLines(window,[[0,0],[1,1],[2,2]],0))) == "error","odd endpoint count");
+    expect(typeof(try(surface.polyline(window,[[0,0],["x",0]],0))) == "error","invalid coordinate");
     dynamic note = annotations.Annotation(presentation.Rect(12, 12, 100, 40),
         [annotations.TextLine([annotations.TextRun("Annotated", 0x112233, 13, true)], 17)], 0xE0E0E0, 3);
     expect(annotations.draw(window, visuals.Viewport(0, 0, 100), note), "render formatted annotation");
@@ -43,6 +49,9 @@ int main(dynamic args)
     expect(!surface.isRecording(), "finish restores native mode");
     expect(window.clipDepth == 0, "finish closes remaining clip groups");
     string output = fs.readAllText(args[0]);
+    expect(strings.contains(output,"<polyline points=\"1,2 5,2 3,6 9,8 "),"connected SVG stroke");
+    expect(strings.contains(output,"<path d=\"M1,2 L5,2 M3,6 L9,8 "),"independent SVG segments");
+    expect(strings.contains(output,"<polygon points=\"1,19 1,2 5,2 3,6 9,8 9,19 "),"area baseline");
     expect(strings.contains(output, "viewBox=\"0 0 320 200\""), "canvas dimensions preserved");
     expect(strings.contains(output, "A &amp; &lt;B&gt; &quot;ä&quot;"), "XML content escaped with Unicode preserved");
     expect(strings.contains(output, "#123456") && strings.contains(output, "#a1b2c3"), "RGB color encoding");

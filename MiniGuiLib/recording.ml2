@@ -95,11 +95,31 @@ dynamic ellipse(dynamic window, int x, int y, int width, int height, int fill)
     return add(window, "<ellipse cx=\"" + str(x + width / 2) + "\" cy=\"" + str(y + height / 2) + "\" rx=\"" + str(width / 2) + "\" ry=\"" + str(height / 2) + "\" fill=\"" + color(fill) + "\"/>");
 }
 
+string coordinates(dynamic points, bool pairs = false)
+{
+    dynamic coords = builders.StringBuilder.@new();
+    for (int i = 0; i < len(points); i++)
+    {
+        if (pairs)
+        {
+            if (i % 2 == 0) { coords.appendString("M"); }
+            else { coords.appendString("L"); }
+        }
+        coords.appendString(str(points[i][0]) + "," + str(points[i][1]) + " ");
+    }
+    return coords.toString();
+}
+
+dynamic strokePoints(dynamic window, dynamic points, int fill, bool pairs)
+{
+    string tag = "<polyline points=\"";
+    if (pairs) { tag = "<path d=\""; }
+    return add(window, tag + coordinates(points,pairs) + "\" fill=\"none\" stroke=\"" + color(fill) + "\"/>");
+}
+
 dynamic polygon(dynamic window, dynamic points, int fill)
 {
-    string coords = "";
-    foreach (point in points) { coords = coords + str(point[0]) + "," + str(point[1]) + " "; }
-    return add(window, "<polygon points=\"" + coords + "\" fill=\"" + color(fill) + "\"/>");
+    return add(window, "<polygon points=\"" + coordinates(points) + "\" fill=\"" + color(fill) + "\"/>");
 }
 
 dynamic textFont(dynamic window, int x, int y, string label, int fill, int size, bool bold = false)
