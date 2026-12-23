@@ -23,7 +23,7 @@ $OutputDirectory = Join-Path $Root "tests/tmp/presentation"
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Push-Location $Root
 try {
-    foreach ($Suite in @("counters_contract", "history_contract", "chart_gallery", "input_unicode", "layout_commands", "recording_contract", "clipboard_contract", "composition", "dock_interaction")) {
+    foreach ($Suite in @("counters_contract", "history_contract", "chart_gallery", "chart_windows", "input_unicode", "layout_commands", "recording_contract", "clipboard_contract", "composition", "dock_interaction")) {
         $Output = Join-Path $OutputDirectory "$Suite.exe"
         $CompilerCommand = $Compiler
         $Arguments = @("tests/presentation/$Suite.ml2", $Output, "--target", "windows-x64", "-DMINIGUI_SYSTEM_ONLY=1", "-I", $StandardLibrary, "-I", $Root)

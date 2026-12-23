@@ -43,6 +43,10 @@ int main(dynamic args)
     expect(typeof(try(charts.donutChart(window,box,[charts.Part("Bad",-1,0)],theme))) == "error","negative category");
     expect(window.clipDepth == 0,"clip balance");
     string svg = window.document.toString();
+    expect(strings.contains(svg,">0 %</text>") && strings.contains(svg,">50 %</text>"),"explicit zero lower bound");
+    expect(charts.timeLabel(30600) == "-30.6 s","subsecond tooltip");
+    theme.maximum = 0;
+    expect(typeof(try(charts.timePlot(window,box,curves,0,60000,theme))) == "error","empty axis");
     expect(strings.contains(svg,"<polyline") && strings.contains(svg,"<polygon") && strings.contains(svg,"<path"),"drawing primitives");
     expect(strings.contains(svg," %  -") && strings.contains(svg,"100 %"),"tooltip and axis");
     surface.finishRecording(window,args[0]);

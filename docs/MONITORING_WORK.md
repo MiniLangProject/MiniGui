@@ -36,3 +36,9 @@ The Windows runner passed counters and history then stopped on an ambiguous
 timeseries.ml2 import. Renamed the three tests to counters_contract,
 history_contract and chart_gallery to separate test and public module names.
 The runner updates are untested. Next run ./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m.
+
+## Axis regression and native coverage
+All nine system-only Windows programs passed. Inspecting charts.svg revealed a
+zero minimum was interpreted as auto scale. Added explicit bound tests and shorter
+time labels, plus an offscreen Windows GDI pixel test and comparative timing probe.
+Corrections untested. Next run ./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m.

@@ -1,0 +1,78 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Win64 smoke test against an isolated, top-down 32-bit bitmap. No desktop capture.
+import "../../MiniGuiLib/surface_windows.ml2" as native;
+import "../../MiniGuiLib/surface.ml2" as surface;
+import "../../MiniGuiLib/diagnostics.ml2" as counters;
+import std.bytes as raw;
+import std.time as clock;
+
+dynamic expect(bool condition, string message)
+{
+    if (!condition) { return error(7902,"GDI chart regression: "+message); }
+    return true;
+}
+
+int pixel(int address, int x, int y)
+{
+    dynamic data = bytes(4);
+    native.RtlMoveMemory(nativeBytesPtr(data),address+4*(320*y+x),4);
+    return raw.readU32LE(data,0) & 0xFFFFFF;
+}
+
+dynamic benchmark(dynamic window, dynamic points, bool batch)
+{
+    dynamic start = counters.processCpuTimes();
+    int before = clock.ticks();
+    for (int i = 0; i < 500; i++)
+    {
+        if (batch) { expect(surface.polyline(window,points,0x3377AA),"batch"); }
+        else
+        {
+            for (int j = 1; j < len(points); j++)
+            {
+                dynamic a = points[j-1]; dynamic b = points[j];
+                if (!surface.line(window,a[0],a[1],b[0],b[1],0x3377AA)) { return error(7902,"line failed"); }
+            }
+        }
+    }
+    native.GdiFlush();
+    int elapsed = clock.ticks()-before;
+    dynamic after = counters.processCpuTimes();
+    int used = after.user100ns+after.kernel100ns-start.user100ns-start.kernel100ns;
+    print("500 curves x 300 points, batch="+str(batch)+", elapsed ms="+str(elapsed)+", CPU ms="+str(used/10000));
+    return true;
+}
+
+int main(dynamic args)
+{
+    dynamic dc = native.CreateCompatibleDC(null);
+    expect(dc != 0,"memory DC");
+    defer native.DeleteDC(dc);
+    dynamic info = bytes(40,0);
+    raw.writeU32LE(info,0,40); raw.writeU32LE(info,4,320);
+    raw.writeU32LE(info,8,4294967296-120);
+    raw.writeU16LE(info,12,1); raw.writeU16LE(info,14,32);
+    dynamic address = bytes(8);
+    dynamic bitmap = native.CreateDIBSection(dc,info,0,address,null,0);
+    expect(bitmap != 0,"DIB");
+    defer native.DeleteObject(bitmap);
+    dynamic old = native.SelectObject(dc,bitmap);
+    expect(old != 0 && old != -1,"select bitmap");
+    defer native.SelectObject(dc,old);
+    dynamic window = native.Window(0,dc,dc,bitmap,old,0,320,120,false,0,null,null,[],[],0,0,false,96,null);
+    surface.clear(window,0xFFFFFF);
+    expect(surface.drawLines(window,[[10,10],[60,10],[60,90],[10,90]],0xD92342),"segments");
+    expect(surface.polyline(window,[[120,10],[130,10],[130,80]],0x2266DD),"polyline");
+    expect(surface.fillArea(window,[[160,30],[200,50],[240,30]],90,0x005544),"area");
+    native.GdiFlush();
+    int data = raw.readU64LE(address,0);
+    expect(pixel(data,40,10) == 0xD92342 && pixel(data,40,90) == 0xD92342,"draw both segments");
+    expect(pixel(data,60,50) == 0xFFFFFF,"no connector");
+    expect(pixel(data,130,50) == 0x2266DD && pixel(data,200,70) == 0x005544,"stroke and fill colors");
+    dynamic points = array(300);
+    for (int i = 0; i < len(points); i++) { points[i] = [i,20+i%60]; }
+    benchmark(window,points,false);
+    benchmark(window,points,true);
+    print("MiniGui GDI paths passed");
+    return 0;
+}
