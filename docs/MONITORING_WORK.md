@@ -107,3 +107,9 @@ with the pinned compiler and --target linux-x64 under Ubuntu.
 The first Linux compile rejected int(string). Parse the unsigned decimal
 fields directly. The worker now reports its OS identity from inside its
 entry point. Reviewed source. Retry counters_contract on Linux.
+
+The native counters contract passed on Ubuntu under WSL2 and on Windows x64
+at caa6679. The Ubuntu test read real procfs CPU, resident memory and I/O
+counters and identified both the caller and a live worker. To repeat, use
+`--target linux-x64` with the counters_contract compile above. App-level
+timings belong in MiniCrypTool2's Task Manager documentation.

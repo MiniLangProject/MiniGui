@@ -44,6 +44,21 @@ and append it on the UI thread. Discard stale results after closing the view.
 Do not enumerate system threads during paint or hold application locks during
 OS calls. Skip failed readings and display unavailable metrics explicitly.
 
+## Linux x64 diagnostics
+
+The same diagnostics API reads the calling process through procfs on Linux.
+Process CPU and thread count come from `/proc/self/stat`. Thread IDs and
+per-thread CPU come from `/proc/self/task`. The kernel start time allows
+`cpuPercent` to reject deltas for reused IDs. Use `currentThreadId()` to
+identify the calling Linux thread in a snapshot.
+
+The memory counters read resident and peak resident bytes from
+`/proc/self/status`. Private commit is unavailable and returns −1.
+`systemMemory()` reads `MemTotal` and `MemAvailable`. Process I/O reports
+`rchar` and `wchar`, which include cached and non-disk I/O. Stack ranges
+are unavailable. All reads are bounded and snapshot races can make an
+individual thread reading unavailable.
+
 ## Windows x64 diagnostics
 
 `MiniGuiLib.diagnostics` provides the following synchronous queries.
