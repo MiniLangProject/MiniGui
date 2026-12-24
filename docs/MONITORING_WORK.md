@@ -83,3 +83,15 @@ and std directory in PowerShell, then compare counter costs.
 python $mlc tests/presentation/thread_snapshot_contract.ml2 tests/tmp/presentation/thread_snapshot_contract.exe --target windows-x64 -DMINIGUI_SYSTEM_ONLY=1 -I $m -I .
 ./tests/tmp/presentation/thread_snapshot_contract.exe --measure
 ```
+
+### Windows validation
+
+On Windows 11 Pro x64, MiniLangCompilerPy 1.3.37 built and ran all eleven
+programs in `./tests/presentation/run.ps1 -Compiler $mlc -StandardLibrary $m`
+at 194c553. The new native contract checked ownership, a live worker and
+its disappearance. Three further runs of the microbenchmark above used
+30 Toolhelp count calls and 1,000 PSS count calls each. Dividing the CPU
+totals by the repeat counts gave 18.75–21.88 ms per Toolhelp count and
+0.0625 ms per process-local count. The time counter advances in coarse
+increments. These measurements do not predict the CPU cost on other hosts.
+The query-failure fallback and older versions of Windows were not exercised.
