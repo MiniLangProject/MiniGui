@@ -126,3 +126,11 @@ diagnostics contract, but the Linux snapshot test expected unsupported
 status even though the portable wrapper delegates to procfs. Updated
 that test. The SDK runtime sources and app dependency are unchanged.
 Rebuild the archive and rerun the extracted checks before publishing.
+
+Published [MiniGui 0.6.0](https://github.com/MiniLangProject/MiniGui/releases/tag/v0.6.0)
+from 6366e84 after verifying both packaged command-line tools, eleven
+Windows presentation programs and the Linux diagnostics, snapshot,
+history and chart programs from an extracted SDK. Verified all runtime
+hashes in BUILD_INFO.json and both uploaded asset digests. The ZIP
+SHA-256 is fbbc94a8c6a02ebf007ee779a254bb2a200eeeadef6b70de92f3b6640bab8a4b.
+The chart program takes an output SVG path as its argument.
