@@ -71,3 +71,15 @@ Next, in a clean checkout of this commit, run ./native/windows/build.ps1,
 wsl.exe -d Ubuntu --exec bash native/linux/build.sh and
 ./tools/package-release.ps1 -Compiler $mlc -IncludeLinux. Verify both
 generators and the manifest from an extracted archive before publication.
+
+## Process-local snapshots, 2026-12-24
+
+Added an optional Windows 8.1+ x64 PSS thread query with Toolhelp fallback.
+Checked signatures and structure offsets against the installed 10.0.26100.0
+Windows SDK. New code untested. Next run the contract with the pinned compiler
+and std directory in PowerShell, then compare counter costs.
+
+```powershell
+python $mlc tests/presentation/thread_snapshot_contract.ml2 tests/tmp/presentation/thread_snapshot_contract.exe --target windows-x64 -DMINIGUI_SYSTEM_ONLY=1 -I $m -I .
+./tests/tmp/presentation/thread_snapshot_contract.exe --measure
+```

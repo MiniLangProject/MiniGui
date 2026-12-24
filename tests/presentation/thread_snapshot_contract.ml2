@@ -1,0 +1,78 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+import "../../MiniGuiLib/thread_snapshot.ml2" as snapshots;
+import "../../MiniGuiLib/diagnostics.ml2" as diag;
+import "../../MiniGuiLib/dispatcher.ml2" as dispatcher;
+import std.time as clock;
+import std.threading as threading;
+
+dynamic waitWorker(dynamic signal) { return signal.waitFor(10000); }
+
+dynamic expect(bool ok, string detail)
+{
+    if (!ok) { return error(7902,"Thread snapshot: "+detail); }
+    return true;
+}
+
+bool includes(dynamic ids, int target)
+{
+    foreach (id in ids) { if (id == target) { return true; } }
+    return false;
+}
+
+#if TARGET_OS == "windows"
+dynamic measure(string name, int n, int mode)
+{
+    int id = dispatcher.threadIdentity();
+    dynamic before = diag.threadCpuTimes(id);
+    int start = clock.ticks();
+    for (int i = 0; i < n; i++)
+    {
+        if (mode == 0) { diag.processThreadCount(); }
+        if (mode == 1) { snapshots.capture(false); }
+        if (mode == 2) { diag.processThreads(); }
+        if (mode == 3) { snapshots.capture(true); }
+        if (mode == 4) { diag.processCpuTimes(); diag.processMemory(); diag.processIo(); }
+        if (mode == 5) { diag.threadCpuTimes(id); }
+    }
+    int elapsed = clock.ticks()-start;
+    dynamic after = diag.threadCpuTimes(id);
+    int cpu = after.user100ns+after.kernel100ns-before.user100ns-before.kernel100ns;
+    print(name+","+str(n)+","+str(elapsed)+","+str(cpu/10000));
+    return true;
+}
+#endif
+
+int main(dynamic args)
+{
+#if TARGET_OS == "windows"
+    int id = dispatcher.threadIdentity();
+    int count = snapshots.capture(false);
+    expect(count >= 1 && includes(snapshots.capture(true),id),"caller in native snapshot");
+    dynamic done = threading.Event.@new(true,false);
+    dynamic thread = Thread(waitWorker,"MiniGui.Snapshot.Worker");
+    expect(thread.Start(done),"worker start");
+    int worker = thread.Id();
+    dynamic ids = snapshots.processThreads();
+    expect(includes(ids,id) && includes(ids,worker),"both IDs");
+    expect(snapshots.processThreadCount() >= 2 && includes(snapshots.capture(true),worker),"live worker");
+    done.set();
+    expect(thread.Join(5000) && thread.Result(),"worker exit");
+    thread.Close();
+    done.close();
+    expect(!includes(snapshots.capture(true),worker),"departed worker");
+    if (len(args) > 0 && args[0] == "--measure")
+    {
+        print("query,repeats,elapsed_ms,cpu_ms");
+        measure("Toolhelp count",30,0);
+        measure("Process snapshot count",1000,1);
+        measure("Toolhelp IDs",6,2);
+        measure("Process snapshot IDs",1000,3);
+        measure("CPU RAM IO",5000,4);
+        measure("Thread CPU",5000,5);
+    }
+#else
+    expect(typeof(try(snapshots.processThreads())) == "error","unsupported target");
+#endif
+    print("Thread snapshot contract passed");
+    return 0;
+}

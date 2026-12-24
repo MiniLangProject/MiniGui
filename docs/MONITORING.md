@@ -63,6 +63,15 @@ errors use 7191 or 7192. Catch errors with `try(...)` at the sample boundary.
 | `processThreads()` | Native ID array filtered to the caller's PID from a system-wide Toolhelp thread snapshot. Query sparingly. |
 | `threadStackLimits()` | Low and high stack addresses of the **calling thread** on Windows 8 and later. They give no exact measure of current stack consumption. |
 
+For frequent sampling on **Windows x64 8.1 or later**, import
+`MiniGuiLib.thread_snapshot`. Its `processThreadCount()` and `processThreads()`
+use [PssCaptureSnapshot](https://learn.microsoft.com/en-us/windows/win32/api/processsnapshot/nf-processsnapshot-psscapturesnapshot)
+with [PSS_CAPTURE_THREADS](https://learn.microsoft.com/en-us/windows/win32/api/processsnapshot/ne-processsnapshot-pss_capture_flags)
+for the caller only. They request IDs without cloning memory or capturing
+registers. Query errors fall back to the diagnostics functions above.
+The optional module loads the PSS entry points directly and requires them
+at startup. Importing diagnostics alone retains the older backend.
+
 Each query has its own sample time. IDs can disappear or be recycled. The
 thread-time reader checks ownership after opening the handle. CPU deltas
 check ID and creation time. The enumeration can already be stale when the

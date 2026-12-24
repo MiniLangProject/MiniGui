@@ -1,0 +1,65 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+// Optional Windows 8.1+ backend. Capture only IDs for the current process.
+// No context, address-space clone, handles or caller-supplied process IDs.
+package MiniGuiLib.thread_snapshot;
+import "diagnostics.ml2" as diag;
+#if TARGET_OS == "windows"
+import "diagnostics_windows.ml2" as win;
+import std.bytes as raw;
+import std.process as process;
+
+extern u32 PssCaptureSnapshot(ptr owner, u32 flags, u32 context, bytes result) from "kernel32.dll";
+extern u32 PssFreeSnapshot(ptr owner, ptr snapshot) from "kernel32.dll";
+extern u32 PssQuerySnapshot(ptr snapshot, u32 kind, bytes info, u32 size) from "kernel32.dll";
+extern u32 PssWalkMarkerCreate(ptr allocator, bytes result) from "kernel32.dll";
+extern u32 PssWalkMarkerFree(ptr marker) from "kernel32.dll";
+extern u32 PssWalkSnapshot(ptr snapshot, u32 kind, ptr marker, bytes entry, u32 size) from "kernel32.dll";
+
+dynamic capture(bool ids)
+{
+    dynamic owner = win.GetCurrentProcess();
+    dynamic output = bytes(8);
+    // PSS_CAPTURE_THREADS, without PSS_CAPTURE_THREAD_CONTEXT.
+    if (PssCaptureSnapshot(owner,0x80,0,output) != 0) { return error(7191,"Cannot capture process threads"); }
+    int snapshot = raw.readU64LE(output,0);
+    defer PssFreeSnapshot(owner,snapshot);
+    dynamic info = bytes(8);
+    // PSS_QUERY_THREAD_INFORMATION -> PSS_THREAD_INFORMATION.
+    if (PssQuerySnapshot(snapshot,5,info,len(info)) != 0) { return error(7191,"Cannot count captured threads"); }
+    int count = raw.readU32LE(info,0);
+    if (count < 1) { return error(7191,"Empty process snapshot"); }
+    if (!ids) { return count; }
+    if (PssWalkMarkerCreate(null,output) != 0) { return error(7191,"Cannot create thread walk marker"); }
+    int marker = raw.readU64LE(output,0);
+    defer PssWalkMarkerFree(marker);
+    dynamic entry = bytes(120); // PSS_THREAD_ENTRY on Windows x64
+    dynamic result = array(count);
+    int pid = process.id();
+    for (int i = 0; i < count; i++)
+    {
+        if (PssWalkSnapshot(snapshot,3,marker,entry,len(entry)) != 0 || raw.readU32LE(entry,16) != pid)
+        { return error(7191,"Incomplete process thread snapshot"); }
+        result[i] = raw.readU32LE(entry,20);
+    }
+    return result;
+}
+#endif
+
+// Keep the existing Toolhelp implementation as a fallback on query errors.
+dynamic processThreadCount()
+{
+#if TARGET_OS == "windows"
+    dynamic count = try(capture(false));
+    if (typeof(count) != "error") { return count; }
+#endif
+    return diag.processThreadCount();
+}
+
+dynamic processThreads()
+{
+#if TARGET_OS == "windows"
+    dynamic ids = try(capture(true));
+    if (typeof(ids) != "error") { return ids; }
+#endif
+    return diag.processThreads();
+}
