@@ -16,6 +16,20 @@ struct SystemMemory { int totalBytes; int availableBytes; }
 struct IoCounters { int readBytes; int writtenBytes; int otherBytes; }
 struct CpuTimes { int id; int created100ns; int kernel100ns; int user100ns; int timestampMs; }
 
+int decimal(string field)
+{
+    dynamic data = bytes(field);
+    if (len(data) == 0) { return error(7191,"Missing procfs counter"); }
+    int number = 0;
+    foreach (digit in data)
+    {
+        if (digit < 48 || digit > 57 || number > 57646075230342347)
+        { return error(7191,"Invalid procfs counter"); }
+        number = number*10+digit-48;
+    }
+    return number;
+}
+
 dynamic readProc(string path)
 {
     // procfs reports a file size of zero. Read a bounded buffer directly.
@@ -51,8 +65,8 @@ dynamic cpuTimes(string path, int id)
     int frequency = sysconf(2); // _SC_CLK_TCK on Linux
     if (frequency <= 0) { return error(7191,"Cannot read Linux clock frequency"); }
     // Array index 0 is stat field 3. Preserve start time for TID reuse checks.
-    return CpuTimes(id,(int(fields[19])*10000000) div frequency,
-        (int(fields[12])*10000000) div frequency,(int(fields[11])*10000000) div frequency,clock.ticks());
+    return CpuTimes(id,(decimal(fields[19])*10000000) div frequency,
+        (decimal(fields[12])*10000000) div frequency,(decimal(fields[11])*10000000) div frequency,clock.ticks());
 }
 
 dynamic processCpuTimes() { return cpuTimes("/proc/self/stat",process.id()); }
@@ -67,7 +81,7 @@ dynamic threadCpuTimes(int id)
 dynamic processThreadCount()
 {
     dynamic fields = statFields("/proc/self/stat");
-    return int(fields[17]);
+    return decimal(fields[17]);
 }
 
 dynamic processThreads()
@@ -76,7 +90,7 @@ dynamic processThreads()
     foreach (name in fs.listDir("/proc/self/task"))
     {
         if (name == "." || name == "..") { continue; }
-        int id = int(name);
+        int id = decimal(name);
         if (id > 0) { ids.add(id); }
     }
     if (ids.len() == 0) { return error(7191,"Empty Linux thread list"); }
@@ -90,7 +104,7 @@ int field(dynamic lines, string key)
         if (strings.startsWith(line,key))
         {
             string value = strings.trim(strings.substr(line,len(key),len(line)-len(key)));
-            return int(strings.split(value," ")[0]);
+            return decimal(strings.split(value," ")[0]);
         }
     }
     return -1;

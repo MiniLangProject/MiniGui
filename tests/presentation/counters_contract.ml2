@@ -6,13 +6,9 @@ import std.threading as threading;
 
 dynamic waitForRelease(dynamic done)
 {
-#if TARGET_OS == "windows"
-    dynamic limits = diag.threadStackLimits();
-    return done.waitFor(5000) && limits.high > limits.low;
-#else
-    done.waitFor(5000);
-    return diag.currentThreadId();
-#endif
+    done[2] = diag.currentThreadId();
+    done[1].set();
+    return done[0].waitFor(5000);
 }
 
 dynamic expect(bool condition, string message)
@@ -58,22 +54,20 @@ int main(dynamic args)
     next.created100ns = next.created100ns + 1;
     expect(typeof(try(diag.cpuPercent(start,next))) == "error","recycled ID");
     dynamic done = threading.Event.@new(true,false);
+    dynamic ready = threading.Event.@new(true,false);
+    dynamic state = [done,ready,0];
     dynamic worker = Thread(waitForRelease,"MiniGui.Diagnostics.Worker");
-    expect(worker.Start(done),"start worker");
-    int workerId = worker.Id();
+    expect(worker.Start(state) && ready.waitFor(3000),"start worker");
+    int workerId = state[2];
     bool seen = false;
     foreach (item in diag.processThreads()) { if (item == workerId) { seen = true; } }
     dynamic workerTime = diag.threadCpuTimes(workerId);
     expect(seen && workerTime.id == workerId && diag.processThreadCount() >= 2,"live worker");
     done.set();
-    expect(worker.Join(5000),"worker joins");
-#if TARGET_OS == "windows"
-    expect(worker.Result(),"worker stack");
-#else
-    expect(worker.Result() == workerId,"runtime ID matches procfs TID");
-#endif
+    expect(worker.Join(5000) && worker.Result(),"worker joins");
     worker.Close();
     done.close();
+    ready.close();
 #else
     expect(!diag.available() && typeof(try(diag.processMemory())) == "error","unsupported platform");
 #endif

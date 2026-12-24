@@ -103,3 +103,7 @@ Private commit and stack ranges report unavailable. Extended the diagnostics
 contract to check Linux thread identities and unsupported fields.
 Source reviewed. Untested. Next compile and run counters_contract.ml2
 with the pinned compiler and --target linux-x64 under Ubuntu.
+
+The first Linux compile rejected int(string). Parse the unsigned decimal
+fields directly. The worker now reports its OS identity from inside its
+entry point. Reviewed source. Retry counters_contract on Linux.
