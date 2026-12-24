@@ -7,6 +7,7 @@ import std.process as process;
 import std.time as clock;
 
 extern ptr GetCurrentProcess() from "kernel32.dll";
+extern u32 GetCurrentThreadId() from "kernel32.dll";
 extern bool K32GetProcessMemoryInfo(ptr owner, bytes data, u32 size) from "kernel32.dll";
 extern bool GlobalMemoryStatusEx(bytes data) from "kernel32.dll";
 extern bool GetProcessIoCounters(ptr owner, bytes data) from "kernel32.dll";

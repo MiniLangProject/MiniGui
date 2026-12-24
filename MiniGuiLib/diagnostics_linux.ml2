@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+// Linux x64 process diagnostics. Read only the calling process and its tasks.
+package MiniGuiLib.diagnostics_linux;
+import std.io.file as files;
+import std.fs as fs;
+import std.string as strings;
+import std.ds.list as lists;
+import std.process as process;
+import std.time as clock;
+
+extern i64 sysconf(i32 name) from "libc.so.6";
+extern i32 gettid() from "libc.so.6";
+
+struct ProcessMemory { int workingSet; int peakWorkingSet; int privateBytes; }
+struct SystemMemory { int totalBytes; int availableBytes; }
+struct IoCounters { int readBytes; int writtenBytes; int otherBytes; }
+struct CpuTimes { int id; int created100ns; int kernel100ns; int user100ns; int timestampMs; }
+
+dynamic readProc(string path)
+{
+    // procfs reports a file size of zero. Read a bounded buffer directly.
+    dynamic file = files.openRead(path);
+    defer file.close();
+    dynamic data = bytes(8192);
+    int size = 0;
+    while (size < len(data))
+    {
+        int count = file.readAt(size,data,size,len(data)-size);
+        if (count == 0) { return slice(data,0,size); }
+        size += count;
+    }
+    return error(7191,"Oversized procfs record");
+}
+
+dynamic statFields(string path)
+{
+    dynamic data = readProc(path);
+    // comm can contain spaces, newlines and parentheses. The rest is numeric
+    // except for the one-letter state immediately following the final ')'.
+    int last = len(data)-1;
+    while (last >= 0 && data[last] != 41) { last--; }
+    if (last < 0 || last+2 >= len(data)) { return error(7191,"Invalid procfs stat"); }
+    dynamic fields = strings.split(strings.trim(decode(slice(data,last+2,len(data)-last-2)))," ");
+    if (len(fields) < 20) { return error(7191,"Incomplete procfs stat"); }
+    return fields;
+}
+
+dynamic cpuTimes(string path, int id)
+{
+    dynamic fields = statFields(path);
+    int frequency = sysconf(2); // _SC_CLK_TCK on Linux
+    if (frequency <= 0) { return error(7191,"Cannot read Linux clock frequency"); }
+    // Array index 0 is stat field 3. Preserve start time for TID reuse checks.
+    return CpuTimes(id,(int(fields[19])*10000000) div frequency,
+        (int(fields[12])*10000000) div frequency,(int(fields[11])*10000000) div frequency,clock.ticks());
+}
+
+dynamic processCpuTimes() { return cpuTimes("/proc/self/stat",process.id()); }
+
+dynamic threadCpuTimes(int id)
+{
+    if (id < 1 || id > 2147483647) { return error(7192,"Invalid thread ID"); }
+    // procfs resolves this ID under self/task only.
+    return cpuTimes("/proc/self/task/"+str(id)+"/stat",id);
+}
+
+dynamic processThreadCount()
+{
+    dynamic fields = statFields("/proc/self/stat");
+    return int(fields[17]);
+}
+
+dynamic processThreads()
+{
+    dynamic ids = lists.List.@new();
+    foreach (name in fs.listDir("/proc/self/task"))
+    {
+        if (name == "." || name == "..") { continue; }
+        int id = int(name);
+        if (id > 0) { ids.add(id); }
+    }
+    if (ids.len() == 0) { return error(7191,"Empty Linux thread list"); }
+    return ids.toArray();
+}
+
+int field(dynamic lines, string key)
+{
+    foreach (line in lines)
+    {
+        if (strings.startsWith(line,key))
+        {
+            string value = strings.trim(strings.substr(line,len(key),len(line)-len(key)));
+            return int(strings.split(value," ")[0]);
+        }
+    }
+    return -1;
+}
+
+dynamic processMemory()
+{
+    dynamic status = readProc("/proc/self/status");
+    // The Name line may contain non-UTF-8 bytes.
+    int first = 0;
+    while (first < len(status) && status[first] != 10) { first++; }
+    if (first == len(status)) { return error(7191,"Incomplete Linux process status"); }
+    dynamic lines = strings.split(decode(slice(status,first+1,len(status)-first-1)),"\n");
+    int rss = field(lines,"VmRSS:");
+    int peak = field(lines,"VmHWM:");
+    if (rss < 0 || peak < 0) { return error(7191,"Linux resident memory unavailable"); }
+    // Windows private commit has no corresponding cheap Linux counter.
+    return ProcessMemory(rss*1024,peak*1024,-1);
+}
+
+dynamic systemMemory()
+{
+    dynamic lines = strings.split(decode(readProc("/proc/meminfo")),"\n");
+    int total = field(lines,"MemTotal:");
+    int available = field(lines,"MemAvailable:");
+    if (total < 0 || available < 0) { return error(7191,"Linux system memory unavailable"); }
+    return SystemMemory(total*1024,available*1024);
+}
+
+dynamic processIo()
+{
+    dynamic lines = strings.split(decode(readProc("/proc/self/io")),"\n");
+    int reading = field(lines,"rchar:");
+    int writing = field(lines,"wchar:");
+    if (reading < 0 || writing < 0) { return error(7191,"Linux process I/O unavailable"); }
+    return IoCounters(reading,writing,0);
+}
+
+dynamic processorCount()
+{
+    int count = sysconf(84); // _SC_NPROCESSORS_ONLN on Linux
+    if (count < 1) { return error(7191,"No active Linux processors reported"); }
+    return count;
+}
+
+dynamic threadStackLimits() { return error(7190,"Linux stack ranges are unavailable"); }

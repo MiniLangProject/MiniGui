@@ -6,8 +6,13 @@ import std.threading as threading;
 
 dynamic waitForRelease(dynamic done)
 {
+#if TARGET_OS == "windows"
     dynamic limits = diag.threadStackLimits();
     return done.waitFor(5000) && limits.high > limits.low;
+#else
+    done.waitFor(5000);
+    return diag.currentThreadId();
+#endif
 }
 
 dynamic expect(bool condition, string message)
@@ -18,17 +23,22 @@ dynamic expect(bool condition, string message)
 
 int main(dynamic args)
 {
-#if TARGET_OS == "windows"
+#if TARGET_OS == "windows" || TARGET_OS == "linux"
     expect(diag.available() && diag.processorCount() > 0,"backend");
     dynamic memory = diag.processMemory();
     dynamic system = diag.systemMemory();
-    expect(memory.workingSet > 0 && memory.peakWorkingSet >= memory.workingSet && memory.privateBytes > 0,"process memory");
+    expect(memory.workingSet > 0 && memory.peakWorkingSet >= memory.workingSet,"process memory");
     expect(system.totalBytes > 0 && system.availableBytes <= system.totalBytes,"physical memory");
     dynamic io = diag.processIo();
     expect(io.readBytes >= 0 && io.writtenBytes >= 0 && io.otherBytes >= 0,"I/O");
+#if TARGET_OS == "windows"
+    expect(memory.privateBytes > 0,"private commit");
     dynamic stack = diag.threadStackLimits();
     expect(stack.low > 0 && stack.high > stack.low,"caller stack");
-    int id = dispatcher.threadIdentity();
+#else
+    expect(memory.privateBytes < 0 && typeof(try(diag.threadStackLimits())) == "error","unavailable Windows-only fields");
+#endif
+    int id = diag.currentThreadId();
     bool present = false;
     dynamic start = diag.processCpuTimes();
     dynamic thread = diag.threadCpuTimes(id);
@@ -56,7 +66,12 @@ int main(dynamic args)
     dynamic workerTime = diag.threadCpuTimes(workerId);
     expect(seen && workerTime.id == workerId && diag.processThreadCount() >= 2,"live worker");
     done.set();
-    expect(worker.Join(5000) && worker.Result(),"worker stack");
+    expect(worker.Join(5000),"worker joins");
+#if TARGET_OS == "windows"
+    expect(worker.Result(),"worker stack");
+#else
+    expect(worker.Result() == workerId,"runtime ID matches procfs TID");
+#endif
     worker.Close();
     done.close();
 #else

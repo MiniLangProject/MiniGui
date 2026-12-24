@@ -3,10 +3,20 @@
 package MiniGuiLib.diagnostics;
 #if TARGET_OS == "windows"
 import "diagnostics_windows.ml2" as backend;
+#elif TARGET_OS == "linux"
+import "diagnostics_linux.ml2" as backend;
 #endif
 
-#if TARGET_OS == "windows"
+#if TARGET_OS == "windows" || TARGET_OS == "linux"
 bool available() { return true; }
+int currentThreadId()
+{
+#if TARGET_OS == "windows"
+    return backend.GetCurrentThreadId();
+#else
+    return backend.gettid();
+#endif
+}
 dynamic processMemory() { return backend.processMemory(); }
 dynamic systemMemory() { return backend.systemMemory(); }
 dynamic processIo() { return backend.processIo(); }
@@ -18,7 +28,8 @@ dynamic processThreadCount() { return backend.processThreadCount(); }
 dynamic processThreads() { return backend.processThreads(); }
 #else
 bool available() { return false; }
-dynamic unsupported() { return error(7190,"Process diagnostics require the Windows backend"); }
+dynamic unsupported() { return error(7190,"Process diagnostics require Windows or Linux"); }
+int currentThreadId() { return -1; }
 dynamic processMemory() { return unsupported(); }
 dynamic systemMemory() { return unsupported(); }
 dynamic processIo() { return unsupported(); }

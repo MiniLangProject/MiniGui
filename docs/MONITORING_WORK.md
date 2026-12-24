@@ -95,3 +95,11 @@ totals by the repeat counts gave 18.75–21.88 ms per Toolhelp count and
 0.0625 ms per process-local count. The time counter advances in coarse
 increments. These measurements do not predict the CPU cost on other hosts.
 The query-failure fallback and older versions of Windows were not exercised.
+
+## Linux procfs diagnostics
+
+Added bounded self-only reads for process and thread counters on Linux x64.
+Private commit and stack ranges report unavailable. Extended the diagnostics
+contract to check Linux thread identities and unsupported fields.
+Source reviewed. Untested. Next compile and run counters_contract.ml2
+with the pinned compiler and --target linux-x64 under Ubuntu.
