@@ -70,6 +70,10 @@ int main(dynamic args)
         measure("CPU RAM IO",5000,4);
         measure("Thread CPU",5000,5);
     }
+#elif TARGET_OS == "linux"
+    // On Linux the optional Windows API delegates to procfs diagnostics.
+    expect(snapshots.processThreadCount() > 0 &&
+        includes(snapshots.processThreads(),diag.currentThreadId()),"Linux diagnostics fallback");
 #else
     expect(typeof(try(snapshots.processThreads())) == "error","unsupported target");
 #endif

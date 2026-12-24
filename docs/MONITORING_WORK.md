@@ -120,3 +120,9 @@ Updated the SDK version and release notes. The new archive is untested.
 Next build `native/linux/build.sh`, run
 `tools/package-release.ps1 -Compiler $mlc -IncludeLinux` and check both CLI
 tools and the diagnosis contracts in an extracted copy of the archive.
+
+The first archive passed the Windows presentation suite and Linux
+diagnostics contract, but the Linux snapshot test expected unsupported
+status even though the portable wrapper delegates to procfs. Updated
+that test. The SDK runtime sources and app dependency are unchanged.
+Rebuild the archive and rerun the extracted checks before publishing.
