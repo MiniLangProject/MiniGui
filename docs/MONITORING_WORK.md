@@ -113,3 +113,10 @@ at caa6679. The Ubuntu test read real procfs CPU, resident memory and I/O
 counters and identified both the caller and a live worker. To repeat, use
 `--target linux-x64` with the counters_contract compile above. App-level
 timings belong in MiniCrypTool2's Task Manager documentation.
+
+## 0.6.0 release checkpoint
+
+Updated the SDK version and release notes. The new archive is untested.
+Next build `native/linux/build.sh`, run
+`tools/package-release.ps1 -Compiler $mlc -IncludeLinux` and check both CLI
+tools and the diagnosis contracts in an extracted copy of the archive.

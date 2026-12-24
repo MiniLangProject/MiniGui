@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 - 2026-12-24
+
+- Read Linux process and thread counters on demand from procfs.
+- Offer process-local Windows thread snapshots for high-frequency sampling.
+- Expose the calling thread's OS ID through the diagnostics API.
+
 ## 0.5.0 - 2026-12-23
 
 - Read Windows process, system and thread counters on demand.
