@@ -376,8 +376,10 @@ static GtkWidget *entry_widget(GtkWidget *widget) {
   return GTK_IS_ENTRY(widget) ? widget : NULL;
 }
 static int allocation_height(Node *n, int height) {
-  if (is(n, "ComboBox") || is(n, "EditableComboBox"))
-    return 22;
+  if (is(n, "ComboBox") || is(n, "EditableComboBox")) {
+    if (!g_object_get_data(G_OBJECT(n->widget), "minigui-themed-combo"))
+      return 22;
+  }
   return MAX(1, height);
 }
 void mg_clear(Node *n);
@@ -453,11 +455,12 @@ static void changed(GtkWidget *w, Node *n) {
     return;
   if (is(n, "EditableComboBox") && gtk_combo_box_get_active(GTK_COMBO_BOX(n->widget)) >= 0)
     return;
-  push(n, 2, 0, 0, mg_get_text(n));
+  if (!is(n, "PasswordBox"))
+    push(n, 2, 0, 0, mg_get_text(n));
 }
 static void submitted(GtkWidget *w, Node *n) {
   if (!n->muted && n->alive)
-    push(n, 11, 0, 0, mg_get_text(n));
+    push(n, 11, 0, 0, is(n, "PasswordBox") ? "" : mg_get_text(n));
 }
 static const int time_increment[] = {3600, 60, 1};
 static const int time_modulus[] = {24, 60, 60};
@@ -1032,7 +1035,7 @@ static void destroyed(GtkWidget *w, Node *n) {
 static gboolean focus_event(GtkWidget *w, GdkEventFocus *e, Node *n) {
   if (!n->alive || n->muted)
     return FALSE;
-  const char *text = !e->in && (GTK_IS_ENTRY(w) || GTK_IS_TEXT_VIEW(w) ||
+  const char *text = !e->in && !is(n, "PasswordBox") && (GTK_IS_ENTRY(w) || GTK_IS_TEXT_VIEW(w) ||
                               GTK_IS_CALENDAR(w))
                          ? mg_get_text(n)
                          : "";
@@ -1876,6 +1879,7 @@ Node *mg_create_scoped(Node *root, const char *kind, Node *parent, int64_t id,
   GtkWidget *entry = entry_widget(w);
   GtkWidget *focus = entry ? entry : w;
   if (entry) {
+    gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
     if (!is(n, "TimePicker") && !uses_date_entry(n))
       g_signal_connect(entry, "changed", G_CALLBACK(changed), n);
     g_signal_connect_after(entry, "activate", G_CALLBACK(submitted), n);
@@ -1915,6 +1919,7 @@ Node *mg_create_scoped(Node *root, const char *kind, Node *parent, int64_t id,
   g_ptr_array_add(nodes, n);
   return n;
 }
+
 Node *mg_create(const char *kind, Node *parent, int64_t id, const char *text,
                 int64_t x, int64_t y, int64_t width, int64_t height) {
   return mg_create_scoped(NULL, kind, parent, id, text, x, y, width, height);
@@ -2628,6 +2633,11 @@ int64_t mg_property(Node *n, const char *key, const char *text, int64_t value) {
     n->muted--;
     return accepted;
   }
+  if (!strcmp(key, "wrapText") && GTK_IS_LABEL(n->widget)) {
+    gtk_label_set_line_wrap(GTK_LABEL(n->widget), value != 0);
+    gtk_label_set_line_wrap_mode(GTK_LABEL(n->widget), PANGO_WRAP_WORD_CHAR);
+    return 1;
+  }
   if (!strcmp(key, "enabled"))
     gtk_widget_set_sensitive(n->scope == n ? n->widget : n->mount, value);
   else if (!strcmp(key, "tooltip"))
@@ -2785,6 +2795,13 @@ int64_t mg_property(Node *n, const char *key, const char *text, int64_t value) {
     gboolean accepted = set_control_css(n->widget, slot, css);
     g_free(css);
     return accepted;
+  } else if (!strcmp(key, "comboCss") && GTK_IS_COMBO_BOX(n->widget)) {
+    GtkWidget *child = gtk_bin_get_child(GTK_BIN(n->widget));
+    g_object_set_data(G_OBJECT(n->widget), "minigui-themed-combo", GINT_TO_POINTER(1));
+    n->bounds.height = MAX(1, value / coordinate_scale(n, n->widget));
+    gtk_widget_queue_resize(n->mount);
+    if (child) set_control_css(child, "minigui-combo-style", text);
+    return set_control_css(n->widget, "minigui-combo-style", text);
   } else if (!strcmp(key, "css"))
     return set_control_css(n->widget, NULL, text);
   else
@@ -3125,13 +3142,101 @@ int64_t mg_message(Node *owner, const char *title, const char *message,
   gtk_widget_destroy(dialog);
   return result > 0 ? result : 2;
 }
+typedef struct {
+  GMainLoop *loop;
+  int choice;
+} PopupChoice;
+
+static void popup_activate(GtkWidget *item, PopupChoice *popup) {
+  popup->choice = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(item), "minigui-choice"));
+  g_main_loop_quit(popup->loop);
+}
+
+static void popup_finished(GtkWidget *menu, PopupChoice *popup) {
+  g_main_loop_quit(popup->loop);
+}
+
+int64_t mg_choose_menu(Node *owner, const char *items) {
+  if (!mg_alive(owner))
+    return 0;
+  GtkWidget *menu = gtk_menu_new();
+  PopupChoice popup = { g_main_loop_new(NULL, FALSE), 0 };
+  char **rows = g_strsplit(items, "\n", -1);
+  for (char **row = rows; *row && **row; ++row) {
+    char **fields = g_strsplit(*row, "\t", 3);
+    if (g_strv_length(fields) == 3) {
+      int id = atoi(fields[0]);
+      gboolean checked = fields[1][0] == '1';
+      GtkWidget *item;
+      if (!id) {
+        item = gtk_separator_menu_item_new();
+      } else if (checked) {
+        item = gtk_check_menu_item_new_with_label(fields[2]);
+        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), TRUE);
+      } else {
+        item = gtk_menu_item_new_with_label(fields[2]);
+      }
+      gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+      if (id) {
+        g_object_set_data(G_OBJECT(item), "minigui-choice", GINT_TO_POINTER(id));
+        g_signal_connect(item, "activate", G_CALLBACK(popup_activate), &popup);
+      }
+    }
+    g_strfreev(fields);
+  }
+  g_strfreev(rows);
+  gtk_menu_attach_to_widget(GTK_MENU(menu), owner->widget, NULL);
+  g_signal_connect(menu, "selection-done", G_CALLBACK(popup_finished), &popup);
+  g_signal_connect(menu, "deactivate", G_CALLBACK(popup_finished), &popup);
+  gtk_widget_show_all(menu);
+  GdkWindow *client = gtk_widget_get_window(owner->widget);
+  GdkSeat *seat = gdk_display_get_default_seat(gtk_widget_get_display(owner->widget));
+  GdkDevice *pointer = gdk_seat_get_pointer(seat);
+  gint x = 0, y = 0;
+  gdk_window_get_device_position(client, pointer, &x, &y, NULL);
+  GdkRectangle anchor = { x, y, 1, 1 };
+  GdkEvent *trigger = gdk_event_new(GDK_BUTTON_RELEASE);
+  trigger->button.window = g_object_ref(client);
+  trigger->button.button = 3;
+  trigger->button.time = GDK_CURRENT_TIME;
+  gdk_event_set_device(trigger, pointer);
+  gtk_menu_popup_at_rect(GTK_MENU(menu), client, &anchor, GDK_GRAVITY_SOUTH_EAST,
+                         GDK_GRAVITY_NORTH_WEST, trigger);
+  gdk_event_free(trigger);
+  if (gtk_widget_get_mapped(menu))
+    g_main_loop_run(popup.loop);
+  gtk_widget_destroy(menu);
+  g_main_loop_unref(popup.loop);
+  return popup.choice;
+}
+
+static gboolean modal_key(GtkWidget *widget, GdkEventKey *event, Node *window) {
+  if (event->keyval != GDK_KEY_Escape)
+    return FALSE;
+  push(window, 5, 0, 0, "");
+  return TRUE;
+}
+
+void mg_dialog_default(Node *window, Node *button) {
+  if (!mg_alive(window) || !mg_alive(button))
+    return;
+  gtk_widget_set_can_default(button->widget, TRUE);
+  gtk_window_set_default(GTK_WINDOW(window->widget), button->widget);
+}
+
 void mg_modal(Node *window, Node *owner, int64_t enabled) {
   if (!mg_alive(window))
     return;
-  if (owner && owner != window && mg_alive(owner))
+  if (owner && owner != window && mg_alive(owner)) {
     gtk_window_set_transient_for(GTK_WINDOW(window->widget),
                                  GTK_WINDOW(owner->widget));
+    if (enabled)
+      gtk_window_set_position(GTK_WINDOW(window->widget), GTK_WIN_POS_CENTER_ON_PARENT);
+  }
   gtk_window_set_modal(GTK_WINDOW(window->widget), enabled != 0);
+  g_signal_handlers_disconnect_by_func(window->widget, G_CALLBACK(modal_key), window);
+  if (enabled)
+    g_signal_connect(window->widget, "key-press-event", G_CALLBACK(modal_key), window);
 }
 
 #ifdef GDK_WINDOWING_X11

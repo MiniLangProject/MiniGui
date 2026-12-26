@@ -78,6 +78,10 @@ extern ptr LoadCursorW(ptr instance, ptr name) from "user32.dll";
 extern ptr SetCursor(ptr cursor) from "user32.dll";
 extern bool SetProcessDPIAware() from "user32.dll";
 extern i32 GetDeviceCaps(ptr dc, i32 index) from "gdi32.dll";
+extern ptr CreateFontW(i32 height, i32 width, i32 escapement, i32 orientation, i32 weight,
+    u32 italic, u32 underline, u32 strikeOut, u32 charSet, u32 outPrecision, u32 clipPrecision,
+    u32 quality, u32 pitchAndFamily, wstr face) from "gdi32.dll";
+extern i32 DrawTextW(ptr dc, wstr text, i32 length, bytes bounds, u32 flags) from "user32.dll";
 extern bool GetTextExtentPoint32W(ptr dc, wstr text, i32 length, bytes size) from "gdi32.dll";
 extern bool SetWindowPos(ptr hwnd, ptr after, i32 x, i32 y, i32 width, i32 height, u32 flags) from "user32.dll";
 extern void RtlMoveMemory(ptr output, ptr address, u64 size) from "kernel32.dll";
@@ -429,6 +433,13 @@ dynamic pointerPosition(dynamic window)
     return [signed32(point, 0), signed32(point, 4)];
 }
 
+bool focus(dynamic window)
+{
+    if (window.closed) { return false; }
+    SetFocus(window.handle);
+    return GetFocus() == window.handle;
+}
+
 bool setPointer(dynamic window, string shape)
 {
     global cursorWindow, cursorHandle, cursorShape;
@@ -667,47 +678,63 @@ dynamic present(dynamic window)
 }
 
 // Cached LOGFONTs avoid allocating an HFONT for every label on each repaint.
-dynamic fontFor(dynamic window, int size, bool bold)
+dynamic fontFor(dynamic window, int size, int weight, string family)
 {
     if (size < 6) { size = 6; }
     if (size > 96) { size = 96; }
+    if (family == "") { family = "Segoe UI"; }
+    if (family == "monospace") { family = "Consolas"; }
     foreach (entry in window.fonts)
     {
-        if (entry[0] == size && entry[1] == bold) { return entry[2]; }
+        if (entry[0] == size && entry[1] == weight && entry[3] == family) { return entry[2]; }
     }
-    dynamic description = bytes(92, 0);
-    bin.writeU32LE(description, 0, (-size) & 0xFFFFFFFF);
-    int weight = 400;
-    if (bold) { weight = 700; }
-    bin.writeU32LE(description, 16, weight);
-    description[23] = 1;
-    description[26] = 5;
-    dynamic name = bytes("Segoe UI");
-    for (int i = 0; i < len(name); i++) { description[28 + i * 2] = name[i]; }
-    dynamic font = CreateFontIndirectW(description);
+    dynamic font = CreateFontW(-size, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, family);
     if (font == 0) { return GetStockObject(17); }
-    window.fonts = window.fonts + [[size, bold, font]];
+    window.fonts = window.fonts + [[size, weight, font, family]];
     return font;
 }
 
-dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false)
+dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false, string family = "")
 {
     if (window.closed || len(label) == 0) { return false; }
-    dynamic old = SelectObject(window.dc, fontFor(window, size, bold));
+    int weight = 400;
+    if (bold) { weight = 700; }
+    dynamic old = SelectObject(window.dc, fontFor(window, size, weight, family));
     SetTextColor(window.dc, rgb(color));
     dynamic ok = TextOutW(window.dc, x, y, label, utf16Length(label));
     SelectObject(window.dc, old);
     return ok;
 }
 
-int measureText(dynamic window, string label, int size, bool bold)
+int measureText(dynamic window, string label, int size, bool bold, string family)
 {
-    dynamic oldFont = SelectObject(window.dc, fontFor(window, size, bold));
+    int weight = 400;
+    if (bold) { weight = 700; }
+    dynamic oldFont = SelectObject(window.dc, fontFor(window, size, weight, family));
     dynamic extent = bytes(8, 0);
     bool measured = GetTextExtentPoint32W(window.dc, label, utf16Length(label), extent);
     if (oldFont != 0) { SelectObject(window.dc, oldFont); }
     if (!measured) { return 0; }
     return signed32(extent, 0);
+}
+
+dynamic textBox(dynamic window, int x, int y, int width, int height, string label,
+    int color, int size, int weight, bool center, bool ellipsis)
+{
+    if (window.closed) { return false; }
+    dynamic bounds = bytes(16, 0);
+    bin.writeU32LE(bounds, 0, x & 0xFFFFFFFF);
+    bin.writeU32LE(bounds, 4, y & 0xFFFFFFFF);
+    bin.writeU32LE(bounds, 8, (x + width) & 0xFFFFFFFF);
+    bin.writeU32LE(bounds, 12, (y + height) & 0xFFFFFFFF);
+    int flags = 4 | 32 | 2048; // DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
+    if (center) { flags |= 1; }
+    if (ellipsis) { flags |= 0x8000; }
+    dynamic old = SelectObject(window.dc, fontFor(window, size, weight, ""));
+    SetTextColor(window.dc, rgb(color));
+    bool ok = DrawTextW(window.dc, label, -1, bounds, flags) != 0;
+    SelectObject(window.dc, old);
+    return ok;
 }
 
 dynamic clip(dynamic window, int x, int y, int width, int height)

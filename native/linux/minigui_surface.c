@@ -33,6 +33,7 @@ typedef struct {
     char *result;
     int width, height, scale, clips;
     int input_modifiers, font_size, font_bold;
+    char *font_family;
     gboolean present_pending;
     unsigned buttons, last_button;
     guint32 last_click;
@@ -378,6 +379,7 @@ void mgs_close(Surface *s)
     g_object_unref(s->layout);
     free_buffers(s);
     g_free(s->result);
+    g_free(s->font_family);
     g_free(s);
 }
 
@@ -535,20 +537,35 @@ int mgs_clip(Surface *s, int x, int y, int width, int height, int restore)
     return TRUE;
 }
 
-int mgs_text(Surface *s, int x, int y, const char *text, unsigned rgb, int size, int bold, int show)
+int mgs_focus(Surface *s)
+{
+    gtk_widget_grab_focus(s->area);
+    return gtk_widget_has_focus(s->area);
+}
+
+static void select_font(Surface *s, int size, int weight, const char *family)
 {
     size = CLAMP(size, 1, 4096);
-    if (size != s->font_size || bold != s->font_bold) {
+    if (!*family) family = "Segoe UI, Sans";
+    if (size != s->font_size || weight != s->font_bold || g_strcmp0(s->font_family, family)) {
+        g_free(s->font_family);
+        s->font_family = g_strdup(family);
         PangoFontDescription *font = pango_font_description_new();
-        pango_font_description_set_family(font, "Segoe UI, Sans");
+        pango_font_description_set_family(font, family);
         pango_font_description_set_absolute_size(font, (double)size * PANGO_SCALE);
-        pango_font_description_set_weight(font, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+        pango_font_description_set_weight(font, (PangoWeight)weight);
         pango_layout_set_font_description(s->layout, font);
         pango_font_description_free(font);
         pango_layout_set_single_paragraph_mode(s->layout, TRUE);
         s->font_size = size;
-        s->font_bold = bold;
+        s->font_bold = weight;
     }
+}
+
+int mgs_font_text(Surface *s, int x, int y, const char *text, unsigned rgb, int size,
+                  int bold, int show, const char *family)
+{
+    select_font(s, size, bold ? 700 : 400, family);
     pango_layout_set_text(s->layout, text, -1);
     if (show) {
         color(s->paint, rgb);
@@ -558,6 +575,37 @@ int mgs_text(Surface *s, int x, int y, const char *text, unsigned rgb, int size,
     int width;
     pango_layout_get_pixel_size(s->layout, &width, NULL);
     return width;
+}
+
+int mgs_text(Surface *s, int x, int y, const char *text, unsigned rgb, int size, int bold, int show)
+{
+    return mgs_font_text(s, x, y, text, rgb, size, bold, show, "");
+}
+
+int mgs_text_box(Surface *s, int x, int y, int width, int height, const char *text,
+                 unsigned rgb, int size, int weight, int center, int ellipsis)
+{
+    if (width <= 0 || height <= 0)
+        return 0;
+    select_font(s, size, weight, "");
+    pango_layout_set_text(s->layout, text, -1);
+    if (ellipsis) {
+        pango_layout_set_width(s->layout, width * PANGO_SCALE);
+        pango_layout_set_ellipsize(s->layout, PANGO_ELLIPSIZE_END);
+    }
+    int text_width, text_height;
+    pango_layout_get_pixel_size(s->layout, &text_width, &text_height);
+    cairo_save(s->paint);
+    cairo_rectangle(s->paint, x, y, width, height);
+    cairo_clip(s->paint);
+    color(s->paint, rgb);
+    if (center) x += (width - text_width) / 2;
+    cairo_move_to(s->paint, x, y + (height - text_height) / 2);
+    pango_cairo_show_layout(s->paint, s->layout);
+    cairo_restore(s->paint);
+    pango_layout_set_ellipsize(s->layout, PANGO_ELLIPSIZE_NONE);
+    pango_layout_set_width(s->layout, -1);
+    return 1;
 }
 
 static gboolean paint_image(Surface *s, cairo_surface_t *image, int x, int y, int width, int height)

@@ -22,6 +22,7 @@ package MiniGuiLib.minigui
 import std.string_builder as sb
 import std.string as str
 import std.array as arrays
+import std.time as time
 import std.ds.list as list
 #if TARGET_OS == "windows"
 import std.sort as sorting
@@ -205,6 +206,7 @@ extern function GetClientRect(hwnd as ptr, rect as bytes) from "user32.dll" retu
 /// @param rect Output buffer for the four screen coordinates.
 /// @returns True when the frame coordinates were read.
 extern function GetWindowRect(hwnd as ptr, rect as bytes) from "user32.dll" returns bool
+extern function AdjustWindowRectEx(rect as bytes, style as u32, hasMenu as bool, extendedStyle as u32) from "user32.dll" returns bool
 /// Invokes the native MoveWindow entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
 /// @param x Horizontal coordinate used by the operation.
@@ -213,6 +215,7 @@ extern function GetWindowRect(hwnd as ptr, rect as bytes) from "user32.dll" retu
 /// @param height Height in the coordinate or storage units used by the caller.
 /// @param repaint repaint value consumed by this operation.
 /// @returns Native bool result produced by the call.
+extern function SetWindowPos(hwnd as ptr, after as ptr, x as int, y as int, width as int, height as int, flags as u32) from "user32.dll" returns bool
 extern function MoveWindow(hwnd as ptr, x as int, y as int, width as int, height as int, repaint as bool) from "user32.dll" returns bool
 /// Invokes the native RedrawWindow entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
@@ -332,6 +335,8 @@ extern function AppendMenuW(menu as ptr, flags as u32, itemId as ptr, text as ws
 /// @param owner owner value consumed by this operation.
 /// @param params params value consumed by this operation.
 /// @returns Native int result produced by the call.
+extern function SetForegroundWindow(hwnd as ptr) from "user32.dll" returns bool
+extern function PostMessageW(hwnd as ptr, msg as u32, wParam as ptr, lParam as ptr) from "user32.dll" returns bool
 extern function TrackPopupMenuEx(menu as ptr, flags as u32, x as int, y as int, owner as ptr, params as ptr) from "user32.dll" returns int
 /// Invokes the native SetTextColor entry point used by the minigui module.
 /// @param hdc hdc value consumed by this operation.
@@ -346,6 +351,13 @@ extern function SetBkColor(hdc as ptr, color as u32) from "gdi32.dll" returns u3
 /// Invokes the native CreateSolidBrush entry point used by the minigui module.
 /// @param color color value consumed by this operation.
 /// @returns Native ptr result produced by the call.
+extern function MiniGuiRoundRect(hdc as ptr, left as int, top as int, right as int, bottom as int, ellipseWidth as int, ellipseHeight as int) from "gdi32.dll" symbol "RoundRect" returns bool
+extern function MiniGuiMoveTo(hdc as ptr, x as int, y as int, previous as ptr) from "gdi32.dll" symbol "MoveToEx" returns bool
+extern function MiniGuiLineTo(hdc as ptr, x as int, y as int) from "gdi32.dll" symbol "LineTo" returns bool
+extern function SetWindowTheme(hwnd as ptr, appName as wstr, idList as wstr) from "uxtheme.dll" returns int
+extern function CreatePen(style as int, width as int, color as u32) from "gdi32.dll" returns ptr
+extern function GetCursorPos(point as bytes) from "user32.dll" returns bool
+extern function TrackMouseEvent(event as bytes) from "user32.dll" returns bool
 extern function CreateSolidBrush(color as u32) from "gdi32.dll" returns ptr
 /// Releases a GDI object created by this module.
 /// @param object Native GDI object handle.
@@ -1487,6 +1499,135 @@ function _drawLinkLabel(app, item)
   return true
 end function
 
+/// Paints a native button using its application-supplied palette.
+function _paintButton(app, item)
+  data = bytes(56, 0)
+  RtlMoveMemory(data, item, 56)
+  hwnd = _readPtrLE(data, 24)
+  control = Events.controlByHandle(app, hwnd)
+  if control is void or control.buttonPalette is void then return false end if
+  colors = control.buttonPalette
+  state = _readI32LE(data, 16)
+  hdc = _readPtrLE(data, 32)
+  rect = bytes(16, 0)
+  RtlMoveMemory(rect, item + 40, 16)
+  screen = bytes(16, 0)
+  point = bytes(8, 0)
+  hover = false
+  if GetCursorPos(point) and GetWindowRect(hwnd, screen) then
+    x = _readI32LE(point, 0)
+    y = _readI32LE(point, 4)
+    hover = x >= _readI32LE(screen, 0) and x < _readI32LE(screen, 8) and y >= _readI32LE(screen, 4) and y < _readI32LE(screen, 12)
+  end if
+  bg = colors[1]
+  if hover then bg = colors[2] end if
+  if (state & 1) != 0 then bg = colors[3] end if
+  border = colors[4]
+  fg = colors[5]
+  if (state & ODS_DISABLED) != 0 then
+    bg = colors[6]
+    border = colors[7]
+    fg = colors[8]
+  end if
+  saved = SaveDC(hdc)
+  page = CreateSolidBrush(colors[0])
+  FillRect(hdc, rect, page)
+  DeleteObject(page)
+  brush = CreateSolidBrush(bg)
+  pen = CreatePen(0, 1, border)
+  oldBrush = SelectObject(hdc, brush)
+  oldPen = SelectObject(hdc, pen)
+  left = _readI32LE(rect, 0)
+  top = _readI32LE(rect, 4)
+  right = _readI32LE(rect, 8)
+  bottom = _readI32LE(rect, 12)
+  MiniGuiRoundRect(hdc, left, top, right, bottom, 10, 10)
+  SelectObject(hdc, oldBrush)
+  SelectObject(hdc, oldPen)
+  DeleteObject(brush)
+  DeleteObject(pen)
+  font = SendMessageW(hwnd, WM_GETFONT, 0, 0)
+  if font != 0 then SelectObject(hdc, font) end if
+  SetBkMode(hdc, TRANSPARENT)
+  SetTextColor(hdc, fg)
+  DrawTextW(hdc, _getWindowText(hwnd), -1, rect, 1 | 4 | 32 | DT_NOPREFIX)
+  if saved != 0 then RestoreDC(hdc, saved) end if
+  return true
+end function
+
+/// Paints a list-only combo row or the selected entry while leaving native
+/// keyboard navigation and selection in charge.
+function _paintComboItem(app, item)
+  data = bytes(56, 0)
+  RtlMoveMemory(data, item, 56)
+  hwnd = _readPtrLE(data, 24)
+  control = Events.controlByHandle(app, hwnd)
+  if control is void or control.comboPalette is void then return false end if
+  colors = control.comboPalette
+  hdc = _readPtrLE(data, 32)
+  rect = bytes(16, 0)
+  RtlMoveMemory(rect, item + 40, 16)
+  bg = colors[0]
+  if (_readI32LE(data, 16) & 1) != 0 then bg = colors[2] end if
+  brush = CreateSolidBrush(bg)
+  FillRect(hdc, rect, brush)
+  DeleteObject(brush)
+  index = _readI32LE(data, 8)
+  if index < 0 then index = SendMessageW(hwnd, CB_GETCURSEL, 0, 0) end if
+  if index >= 0 then
+    label = _itemTextAt(control.lastText, index)
+    // itemID is an index in the native value list, including its closed view.
+    size = SendMessageW(hwnd, CB_GETLBTEXTLEN, index, 0)
+    if size >= 0 and size <= 4096 then
+      buffer = bytes((size + 1) * 2, 0)
+      SendMessageW(hwnd, CB_GETLBTEXT, index, nativeBytesPtr(buffer))
+      label = decode16Z(buffer)
+    end if
+    if typeof(label) == "string" and label != "" then
+      saved = SaveDC(hdc)
+      font = SendMessageW(hwnd, WM_GETFONT, 0, 0)
+      if font != 0 then SelectObject(hdc, font) end if
+      _writeU32LE(rect, 0, _readI32LE(rect, 0) + 8)
+      SetBkMode(hdc, TRANSPARENT)
+      SetTextColor(hdc, colors[1])
+      DrawTextW(hdc, label, -1, rect, 4 | 32 | DT_NOPREFIX)
+      if saved != 0 then RestoreDC(hdc, saved) end if
+    end if
+  end if
+  return true
+end function
+
+function _paintComboArrow(control)
+  hwnd = control.handle
+  hdc = GetDC(hwnd)
+  if hdc == 0 then return false end if
+  rect = bytes(16, 0)
+  GetClientRect(hwnd, rect)
+  width = _readI32LE(rect, 8)
+  height = _readI32LE(rect, 12)
+  if width > 44 and height > 12 then
+    colors = control.comboPalette
+    _writeU32LE(rect, 0, width - 19)
+    _writeU32LE(rect, 4, 1)
+    _writeU32LE(rect, 8, width - 2)
+    _writeU32LE(rect, 12, height - 1)
+    brush = CreateSolidBrush(colors[0])
+    FillRect(hdc, rect, brush)
+    DeleteObject(brush)
+    pen = CreatePen(0, 1, colors[3])
+    old = SelectObject(hdc, pen)
+    cx = width - 10
+    cy = height div 2
+    MiniGuiMoveTo(hdc, cx - 4, cy - 2, void)
+    MiniGuiLineTo(hdc, cx, cy + 2)
+    MiniGuiLineTo(hdc, cx + 4, cy - 2)
+    SelectObject(hdc, old)
+    DeleteObject(pen)
+  end if
+  ReleaseDC(hwnd, hdc)
+  return true
+end function
+
 /// Performs the _miniGuiWndProc operation for the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
 /// @param msg msg value consumed by this operation.
@@ -1497,7 +1638,43 @@ function _miniGuiWndProc(hwnd, msg, wParam, lParam)
   if msg == WM_DRAWITEM and lParam != 0 then
     appDraw = _activeApp
     if appDraw is void then appDraw = _appForWindow(hwnd) end if
-    if appDraw is void == false and _drawLinkLabel(appDraw, lParam) then return 1 end if
+    if appDraw is void == false then
+      if _drawLinkLabel(appDraw, lParam) or _paintButton(appDraw, lParam) or _paintComboItem(appDraw, lParam) then return 1 end if
+    end if
+  end if
+  if msg == 15 then // WM_PAINT
+    combo = Events.controlByHandle(_activeApp, hwnd)
+    if combo is not void and combo.comboPalette is not void then
+      result = _defaultWndProc(hwnd, msg, wParam, lParam)
+      _paintComboArrow(combo)
+      return result
+    end if
+  end if
+  if msg == 20 then // WM_ERASEBKGND
+    brush = Control.applyCtlColor(_activeApp, hwnd, wParam)
+    if brush != 0 then
+      bounds = bytes(16, 0)
+      GetClientRect(hwnd, bounds)
+      FillRect(wParam, bounds, brush)
+      return 1
+    end if
+  end if
+  if msg == WM_MOUSEMOVE or msg == 675 then // WM_MOUSELEAVE
+    control = Events.controlByHandle(_activeApp, hwnd)
+    if control is not void and control.buttonPalette is not void then
+      hover = msg == WM_MOUSEMOVE
+      if hover != control.buttonHover then
+        control.buttonHover = hover
+        if hover then
+          tracking = bytes(24, 0)
+          _writeU32LE(tracking, 0, 24)
+          _writeU32LE(tracking, 4, 2)
+          _writePtrLE(tracking, 8, hwnd)
+          TrackMouseEvent(tracking)
+        end if
+        RedrawWindow(hwnd, void, void, RDW_INVALIDATE)
+      end if
+    end if
   end if
   if msg == WM_CTLCOLOREDIT or msg == WM_CTLCOLORSTATIC or msg == WM_CTLCOLORBTN or msg == WM_CTLCOLORLISTBOX then
     appColor = _activeApp
@@ -1942,6 +2119,9 @@ struct NativeControl
   baseParentHeight,
   /// Stores the configured axes and current offsets of a scroll viewer.
   scrollViewer = void,
+  buttonPalette = void,
+  buttonHover = false,
+  comboPalette = void,
 end struct
 
 /// @internal
@@ -2254,6 +2434,11 @@ end struct
 
 /// Represents the window data used by the minigui module.
 struct Window
+  /// Returns the application that owns a top-level window.
+  static function application(window)
+    return _appForWindow(window.handle)
+  end function
+
   /// Creates window for the minigui window module.
   /// @param app Application instance operated on by this call.
   /// @param id Stable identifier of the affected item.
@@ -2347,6 +2532,12 @@ struct Window
     return DestroyWindow(window.handle)
   end function
 
+  /// Reports whether a native window still exists.
+  static function isOpen(window)
+    return window is void == false and IsWindow(window.handle)
+  end function
+
+
   /// Updates title maintained by the minigui module.
   /// @param window window value consumed by this operation.
   /// @param title Human-readable title presented to the user.
@@ -2378,6 +2569,27 @@ end struct
 /// Represents the dialog data used by the minigui module.
 struct Dialog
   /// Performs the _owner operation for the minigui dialog module.
+  /// Displays a native popup at the pointer. Items are [id, label, checked]
+  /// and id zero inserts a separator. Dismissal returns zero.
+  static function chooseMenu(owner, items)
+    if not Window.isOpen(owner) or len(items) == 0 then return 0 end if
+    menu = CreatePopupMenu()
+    if menu == 0 then return 0 end if
+    for each item in items
+      flags = 0
+      if item[0] == 0 then flags = 0x800 end if
+      if item[2] then flags = flags | 8 end if
+      AppendMenuW(menu, flags, item[0], item[1])
+    end for
+    point = bytes(8, 0)
+    GetCursorPos(point)
+    SetForegroundWindow(owner.handle)
+    choice = TrackPopupMenuEx(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, _readI32LE(point, 0), _readI32LE(point, 4), owner.handle, void)
+    DestroyMenu(menu)
+    PostMessageW(owner.handle, 0, 0, 0)
+    return choice
+  end function
+
   /// @param app Application instance operated on by this call.
   static function _owner(app)
     if app is void then return void end if
@@ -2641,8 +2853,17 @@ struct Dialog
   /// @param title Human-readable title presented to the user.
   /// @param width Width in the coordinate or storage units used by the caller.
   /// @param height Height in the coordinate or storage units used by the caller.
-  static function createCustom(app, id, title, width, height)
-    win = Window.create(app, id, title, width, height)
+  static function createCustom(app, id, title, width, height, clientArea = false, borderless = false)
+    if clientArea and not borderless then
+      bounds = bytes(16, 0)
+      _writeU32LE(bounds, 8, width)
+      _writeU32LE(bounds, 12, height)
+      if AdjustWindowRectEx(bounds, WS_OVERLAPPEDWINDOW, false, 0) then
+        width = _readS32LE(bounds, 8) - _readS32LE(bounds, 0)
+        height = _readS32LE(bounds, 12) - _readS32LE(bounds, 4)
+      end if
+    end if
+    win = Window.create(app, id, title, width, height, true, borderless)
     return DialogWindow(app, win, void, void, void, void, "", "")
   end function
 
@@ -2686,10 +2907,42 @@ struct Dialog
 
   /// Performs the showModal operation for the minigui dialog module.
   /// @param dialog dialog value consumed by this operation.
-  static function showModal(dialog)
-    if dialog is void then return "cancel" end if
-    if dialog.window is void then return "cancel" end if
+  static function setDefault(dialog, button)
+    dialog.okButton = button
+    return true
+  end function
+
+  /// Destroys a custom dialog and releases its child controls and bindings.
+  static function disposeCustom(dialog)
+    for each control in dialog.app.controls
+      if control.parent == dialog.window then Control.destroyTree(dialog.app, control) end if
+    end for
+    kept = []
+    for each window in dialog.app.windows
+      if window != dialog.window then kept = kept + [window] end if
+    end for
+    dialog.app.windows = kept
+    handle = dialog.window.handle
+    Window.close(dialog.window)
+    _forgetChildHandle(handle)
+    dialog.window.handle = 0
+    return true
+  end function
+
+  static function showModal(dialog, owner = void, onIdle = void, context = void, initialFocus = void)
+    if dialog is void or not Window.isOpen(dialog.window) then return "cancel" end if
     dialog.result = ""
+    if owner is void then owner = dialog.app.startupWindow end if
+    if owner != dialog.window and Window.isOpen(owner) then
+      SetWindowLongPtrW(dialog.window.handle, -8, owner.handle) // GWLP_HWNDPARENT
+      outer = bytes(16, 0)
+      inner = bytes(16, 0)
+      if GetWindowRect(owner.handle, outer) and GetWindowRect(dialog.window.handle, inner) then
+        x = (_readI32LE(outer, 0) + _readI32LE(outer, 8) - _readI32LE(inner, 8) + _readI32LE(inner, 0)) div 2
+        y = (_readI32LE(outer, 4) + _readI32LE(outer, 12) - _readI32LE(inner, 12) + _readI32LE(inner, 4)) div 2
+        SetWindowPos(dialog.window.handle, 0, x, y, 0, 0, 21) // NOSIZE | NOZORDER | NOACTIVATE
+      end if
+    end if
     disabled = []
     previousFocus = GetFocus()
     for each window in dialog.app.windows
@@ -2699,21 +2952,48 @@ struct Dialog
       end if
     end for
     Window.show(dialog.window)
+    if initialFocus is not void then Control.focus(initialFocus) end if
     msg = bytes(48, 0)
-    while dialog.result == "" and IsWindow(dialog.window.handle)
-      rc = GetMessageW(msg, void, 0, 0)
-      if rc <= 0 then
-        if dialog.result == "" then dialog.result = "cancel" end if
+    while dialog.result == "" and Window.isOpen(dialog.window)
+      received = false
+      if typeof(onIdle) == "function" then
+        received = PeekMessageW(msg, void, 0, 0, 1)
       else
+        if GetMessageW(msg, void, 0, 0) <= 0 then break end if
+        received = true
+      end if
+      if received then
+        if _readI32LE(msg, 8) == WM_QUIT then break end if
+        target = _readPtrLE(msg, 0)
+        key = _readPtrLE(msg, 16)
+        current = Events.controlByHandle(dialog.app, target)
+        dropdown = current is not void and (current.kind == "ComboBox" or current.kind == "EditableComboBox") and SendMessageW(target, CB_GETDROPPEDSTATE, 0, 0) != 0
+        if _readI32LE(msg, 8) == WM_KEYDOWN and not dropdown and (target == dialog.window.handle or IsChild(dialog.window.handle, target)) then
+          if key == VK_ESCAPE then
+            Dialog.close(dialog, "cancel")
+            continue
+          end if
+          if key == VK_RETURN and dialog.okButton is not void and (current is void or current.kind != "Button") then
+            SendMessageW(dialog.okButton.handle, BM_CLICK, 0, 0)
+            continue
+          end if
+          if key == VK_RETURN and current is not void and current.kind == "Button" then
+            SendMessageW(current.handle, BM_CLICK, 0, 0)
+            continue
+          end if
+        end if
         _dispatchWindowMessage(dialog.app, msg)
         Application.pollResize(dialog.app)
+      else
+        onIdle(context)
+        time.sleep(10)
       end if
     end while
     for each handle in disabled
       if IsWindow(handle) then EnableWindow(handle, true) end if
     end for
     if IsWindow(previousFocus) then SetFocus(previousFocus) end if
-    if dialog.result == "" then dialog.result = "cancel" end if
+    if dialog.result == "" then return "cancel" end if
     return dialog.result
   end function
 
@@ -3959,13 +4239,24 @@ struct ComboBox
   /// @param height Height in the coordinate or storage units used by the caller.
   /// @param items Items consumed or updated by the operation.
   /// @param selectedIndex Zero-based index of selected.
-  static function create(app, parent, id, text, x, y, width, height, items, selectedIndex)
+  static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, palette = void)
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_HASSTRINGS
+    style = style
+    if palette is not void then style = style | 16 | CBS_HASSTRINGS end if // CBS_OWNERDRAWFIXED
     hwnd = CreateWindowExW(0, "COMBOBOX", text, style, x, y, width, height, parent.handle, nid, void, void)
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "ComboBox", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
+    if palette is not void then
+      c.comboPalette = []
+      for each color in palette
+        c.comboPalette = c.comboPalette + [Dialog._colorFromHex(color)]
+      end for
+      SetWindowTheme(hwnd, "", "")
+      SendMessageW(hwnd, 339, -1, 28) // CB_SETITEMHEIGHT
+      SendMessageW(hwnd, 339, 0, 26)
+    end if
     Control.setItems(c, items)
     if selectedIndex >= 0 then Control.setSelectedIndex(c, selectedIndex) end if
     c.lastSelection = Control.getSelectedIndex(c)
@@ -4013,10 +4304,12 @@ struct ListBox
   /// @param height Height in the coordinate or storage units used by the caller.
   /// @param items Items consumed or updated by the operation.
   /// @param selectedIndex Zero-based index of selected.
-  static function create(app, parent, id, text, x, y, width, height, items, selectedIndex)
+  static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, exactHeight = false)
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
     style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | WS_VSCROLL | LBS_NOTIFY
+    style = style
+    if exactHeight then style = style | 256 end if // LBS_NOINTEGRALHEIGHT
     hwnd = CreateWindowExW(0, "LISTBOX", text, style, x, y, width, height, parent.handle, nid, void, void)
     if hwnd != 0 then _installWindowProc(hwnd) end if
     c = NativeControl(id, "ListBox", hwnd, nid, text, x, y, width, height, true, true, text, -1, 0, 100, 0, 1, 10, x, y, width, height, 0, 0, parent, parent.width, parent.height)
@@ -4122,7 +4415,12 @@ struct Control
       end if
       return control.text
     end if
+    if control.kind == "PasswordBox" then return _getWindowText(control.handle) end if
     n = GetWindowTextLengthW(control.handle)
+    if n == 0 then
+      control.text = ""
+      return ""
+    end if
     if n < 0 then return control.text end if
     buf = bytes((n + 2) * 2, 0)
     GetWindowTextW(control.handle, buf, n + 1)
@@ -4258,7 +4556,32 @@ struct Control
     return len(_styleHandles) - 1
   end function
 
-  /// Updates foreground maintained by the minigui module.
+  /// Applies a flat palette while retaining native button input and events.
+  /// Colors are page, normal, hover, pressed, border, foreground, and the
+  /// disabled background, border and foreground.
+  static function setButtonPalette(control, colors)
+    if control is void or control.kind != "Button" or len(colors) != 9 then return false end if
+    palette = []
+    for each color in colors
+      palette = palette + [Dialog._colorFromHex(color)]
+    end for
+    control.buttonPalette = palette
+    style = GetWindowLongPtrW(control.handle, GWL_STYLE)
+    SetWindowLongPtrW(control.handle, GWL_STYLE, (style & ~15) | BS_OWNERDRAW)
+    return RedrawWindow(control.handle, void, void, RDW_INVALIDATE)
+  end function
+
+  /// Enables word wrapping for a native label.
+  static function setTextWrap(control, wrapped)
+    if control is void or control.kind != "Label" then return false end if
+    style = GetWindowLongPtrW(control.handle, GWL_STYLE)
+    if wrapped then style = style & ~31 // SS_LEFT wraps native static text
+    else style = (style & ~31) | 12 end if // SS_LEFTNOWORDWRAP
+    SetWindowLongPtrW(control.handle, GWL_STYLE, style)
+    RedrawWindow(control.handle, void, void, 5)
+    return true
+  end function
+
   /// @param control control value consumed by this operation.
   /// @param color color value consumed by this operation.
   static function setForeground(control, color)
@@ -6774,6 +7097,7 @@ struct Events
       if code == CBN_KILLFOCUS then Events._validateOnBlur(app, hwndControl) end if
       return true
     end if
+    if code == EN_CHANGE and c.kind == "PasswordBox" then return true end if
     if code == EN_CHANGE or (code == CBN_EDITCHANGE and c.kind == "EditableComboBox") then
       Events._dispatchTextChange(app, c, c.lastText, Control.getText(c))
       return true
@@ -6889,6 +7213,8 @@ extern function mg_message(owner as ptr, title as cstr, message as cstr, buttons
 extern function mg_modal(window as ptr, owner as ptr, enabled as int) from "libminigui_minux.so" returns void
 #else
 extern function mg_modal(window as ptr, owner as ptr, enabled as int) from "$ORIGIN/libminigui_gtk.so" returns void
+extern function mg_choose_menu(owner as ptr, items as cstr) from "$ORIGIN/libminigui_gtk.so" returns int
+extern function mg_dialog_default(window as ptr, button as ptr) from "$ORIGIN/libminigui_gtk.so" returns void
 #endif
 // Native GTK callbacks enqueue events; MiniLang drains them on its UI thread.
 /// @internal
@@ -7417,6 +7743,7 @@ struct Application
       if c.kind == "MenuBar" or c.kind == "ToolBar" or c.kind == "ContextMenu" then value = mg_event_text() end if
       Events._emit(app, c, "click", false, value)
     else if kind == 2 then
+      if c.kind == "PasswordBox" then return true end if
       previous = c.lastText
 #if TARGET_OS == "minux"
       value = Control.getText(c)
@@ -7521,6 +7848,11 @@ end struct
 
 /// Native Window operations.
 struct Window
+  /// Returns the application that owns a top-level window.
+  static function application(window)
+    return window.ownerApp
+  end function
+
   /// create for the Window backend implementation.
   /// @param app app supplied by the caller.
   /// @param id id supplied by the caller.
@@ -7573,6 +7905,12 @@ struct Window
     mg_destroy(window.handle)
     return true
   end function
+
+  /// Reports whether a native window still exists.
+  static function isOpen(window)
+    return window is void == false and mg_alive(window.handle) != 0
+  end function
+
 
   /// setTitle for the Window backend implementation.
   /// @param window window supplied by the caller.
@@ -8468,8 +8806,15 @@ struct ComboBox
   /// @param height height supplied by the caller.
   /// @param items items supplied by the caller.
   /// @param selectedIndex selectedIndex supplied by the caller.
-  static function create(app, parent, id, text, x, y, width, height, items, selectedIndex)
+  static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, palette = void)
     c = _new(app, parent, id, "ComboBox", text, x, y, width, height)
+#if TARGET_OS == "linux"
+    if palette is not void then
+      css = "button { background: " + palette[0] + "; color: " + palette[1] + "; border: 1px solid #333a46; box-shadow: none; text-shadow: none; }"
+      css = css + " arrow { color: " + palette[3] + "; } menu { background: " + palette[0] + "; color: " + palette[1] + "; }"
+      mg_property(c.handle, "comboCss", css, height)
+    end if
+#endif
     Control.setItems(c, items)
     Control.setSelectedIndex(c, selectedIndex)
     return c
@@ -8512,7 +8857,7 @@ struct ListBox
   /// @param height height supplied by the caller.
   /// @param items items supplied by the caller.
   /// @param selectedIndex selectedIndex supplied by the caller.
-  static function create(app, parent, id, text, x, y, width, height, items, selectedIndex)
+  static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, exactHeight = false)
     c = _new(app, parent, id, "ListBox", text, x, y, width, height)
     Control.setItems(c, items)
     Control.setSelectedIndex(c, selectedIndex)
@@ -9069,7 +9414,33 @@ struct Control
     return true
   end function
 
-  /// setForeground for the Control backend implementation.
+  /// Applies a flat palette while retaining native button input and events.
+  /// Colors are page, normal, hover, pressed, border, foreground, and the
+  /// disabled background, border and foreground.
+  static function setButtonPalette(control, colors)
+    if control is void or control.kind != "Button" or len(colors) != 9 then return false end if
+#if TARGET_OS == "linux"
+    css = "button { color: " + colors[5] + "; background: " + colors[1] + "; border: 1px solid " + colors[4] + "; border-radius: 5px; box-shadow: none; text-shadow: none; }"
+    css = css + " button:hover { background: " + colors[2] + "; } button:active { background: " + colors[3] + "; }"
+    css = css + " button:disabled { background: " + colors[6] + "; border-color: " + colors[7] + "; color: " + colors[8] + "; }"
+    return mg_property(control.handle, "css", css, 0) != 0
+#else
+    return false
+#endif
+  end function
+
+  /// Enables word wrapping for a native label.
+  static function setTextWrap(control, wrapped)
+    if control is void or control.kind != "Label" then return false end if
+#if TARGET_OS == "linux"
+    value = 0
+    if wrapped then value = 1 end if
+    return mg_property(control.handle, "wrapText", "", value) != 0
+#else
+    return false
+#endif
+  end function
+
   /// @param control control supplied by the caller.
   /// @param color color supplied by the caller.
   static function setForeground(control, color)
@@ -9381,6 +9752,23 @@ struct Dialog
   /// Finds the native owner of a dialog.
   /// An owner-drawn surface window may not have a MiniGui application, so a
   /// missing application or startup window yields an unowned but usable dialog.
+  /// Displays a native popup at the pointer. Items are [id, label, checked]
+  /// and id zero inserts a separator. Dismissal returns zero.
+  static function chooseMenu(owner, items)
+#if TARGET_OS == "linux"
+    if not Window.isOpen(owner) or len(items) == 0 then return 0 end if
+    rows = sb.StringBuilder.new()
+    for each item in items
+      checked = "0"
+      if item[2] then checked = "1" end if
+      rows.appendString("" + item[0] + "\t" + checked + "\t" + item[1] + "\n")
+    end for
+    return mg_choose_menu(owner.handle, rows.toString())
+#else
+    return 0
+#endif
+  end function
+
   /// @param app app supplied by the caller.
   static function _owner(app)
     if app is void then return 0 end if
@@ -9498,8 +9886,14 @@ struct Dialog
   /// @param title title supplied by the caller.
   /// @param width width supplied by the caller.
   /// @param height height supplied by the caller.
-  static function createCustom(app, id, title, width, height)
-    win = Window.create(app, id, title, width, height)
+  static function createCustom(app, id, title, width, height, clientArea = false, borderless = false)
+#if TARGET_OS == "linux"
+    if clientArea and not borderless then
+      width = width + _referenceWindowFrameWidth
+      height = height + _referenceWindowFrameHeight
+    end if
+#endif
+    win = Window.create(app, id, title, width, height, true, borderless)
     return DialogWindow(app, win, void, void, void, void, "", "")
   end function
   /// Implements createInput for Linux dialogs.
@@ -9564,15 +9958,49 @@ struct Dialog
   end function
   /// Runs a custom dialog with native modal ownership.
   /// @param dialog dialog supplied by the caller.
-  static function showModal(dialog)
+  static function setDefault(dialog, button)
+    dialog.okButton = button
+    return true
+  end function
+
+  /// Destroys a custom dialog and releases its child controls and bindings.
+  static function disposeCustom(dialog)
+    for each control in dialog.app.controls
+      if control.parent == dialog.window then Control.destroyTree(dialog.app, control) end if
+    end for
+    kept = []
+    for each window in dialog.app.windows
+      if window != dialog.window then kept = kept + [window] end if
+    end for
+    dialog.app.windows = kept
+    dialog.app.eventControls.remove(dialog.window.nativeId)
+    dialog.app.eventBindings.remove(dialog.window.nativeId)
+    Window.close(dialog.window)
+    dialog.window.handle = 0
+    return true
+  end function
+
+  static function showModal(dialog, owner = void, onIdle = void, context = void, initialFocus = void)
+    if dialog is void or not Window.isOpen(dialog.window) then return "cancel" end if
     dialog.result = ""
-    mg_modal(dialog.window.handle, Dialog._owner(dialog.app), 1)
+    if owner is void then owner = dialog.app.startupWindow end if
+    ownerHandle = 0
+    if Window.isOpen(owner) and owner != dialog.window then ownerHandle = owner.handle end if
+    mg_modal(dialog.window.handle, ownerHandle, 1)
+#if TARGET_OS == "linux"
+    if dialog.okButton is not void then mg_dialog_default(dialog.window.handle, dialog.okButton.handle) end if
+#endif
     Window.show(dialog.window)
-    while dialog.result == "" and mg_alive(dialog.window.handle)
-      Application.pump(dialog.app, true)
+    if initialFocus is not void then Control.focus(initialFocus) end if
+    while dialog.result == "" and Window.isOpen(dialog.window)
+      idle = typeof(onIdle) == "function"
+      if not Application.pump(dialog.app, not idle) and idle then
+        onIdle(context)
+        time.sleep(10)
+      end if
     end while
-    mg_modal(dialog.window.handle, Dialog._owner(dialog.app), 0)
-    if dialog.result == "" then dialog.result = "cancel" end if
+    mg_modal(dialog.window.handle, ownerHandle, 0)
+    if dialog.result == "" then return "cancel" end if
     return dialog.result
   end function
   /// Opens the native pickOpenFile dialog.

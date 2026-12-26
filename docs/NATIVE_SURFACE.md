@@ -50,7 +50,10 @@ Ship the Linux application with `libminigui_gtk.so`. Use
 | `poll(window)` | Return one normalized event without blocking. |
 | `setPointer(window,shape)` | Select a system cursor for the native client surface. Supported shapes are `arrow`, `text`, `hand`, `cross`, `wait`, `resizeNWSE`, `resizeWE`, `resizeNS` and `pan`. Returns false for a recording target. |
 | `clear`, `rect`, `line` | Basic drawing primitives. |
-| `textFont(window,x,y,text,color,size,bold)` | Draw text at a pixel size. Windows uses Segoe UI. Linux uses Pango with the installed Segoe UI or fallback sans-serif family. |
+| `textFont(window,x,y,text,color,size,bold,family)` | Draw text at a pixel size with an optional font family. Use `monospace` for the backend's fixed-width font. |
+| `textBox(window,x,y,width,height,text,color,size,weight,center,ellipsis)` | Draw one vertically centered line in a clipped rectangle, with optional horizontal centering and ellipsis. |
+| `measureText(window,text,size,bold,family)` | Measure text at the same family and size as `textFont`. |
+| `focus(window)` | Return keyboard focus to the drawing surface after using a hosted control or modal dialog. |
 | `roundRect`, `ellipse`, `polygon` | Filled shapes; polygon points are `[[x,y], ...]`. |
 | `clip(window,x,y,width,height)` | Push and intersect a clipping rectangle. |
 | `resetClip(window)` | Pop exactly one clipping state. |

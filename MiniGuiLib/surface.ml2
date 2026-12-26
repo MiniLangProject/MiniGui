@@ -82,6 +82,15 @@ bool setPointer(dynamic window, string shape)
     return false;
 }
 
+// Gives the drawing surface keyboard focus after a hosted control or dialog.
+bool focus(dynamic window)
+{
+#if SURFACE_NATIVE
+    if (!recordingActive) { return backend.focus(window); }
+#endif
+    return false;
+}
+
 dynamic poll(dynamic window)
 {
 #if SURFACE_NATIVE
@@ -243,11 +252,28 @@ dynamic fillArea(dynamic window, dynamic points, int baseline, int color)
     return true;
 }
 
-dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false)
+dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false, string family = "")
 {
-    if (recordingActive) { return recording.textFont(window, x, y, label, color, size, bold); }
+    if (recordingActive) { return recording.textFont(window, x, y, label, color, size, bold, family); }
 #if SURFACE_NATIVE
-    return backend.textFont(window, x, y, label, color, size, bold);
+    return backend.textFont(window, x, y, label, color, size, bold, family);
+#else
+    return false;
+#endif
+}
+
+// Paint one vertically centered line inside a clipped rectangle.
+dynamic textBox(dynamic window, int x, int y, int width, int height, string label,
+    int color, int size, int weight = 400, bool center = false, bool ellipsis = false)
+{
+    if (width <= 0 || height <= 0 || label == "") { return false; }
+    if (recordingActive)
+    {
+        if (center) { x += (width - measureText(window, label, size, weight >= 600)) div 2; }
+        return textFont(window, x, y + (height - size) div 2, label, color, size, weight >= 600);
+    }
+#if SURFACE_NATIVE
+    return backend.textBox(window, x, y, width, height, label, color, size, weight, center, ellipsis);
 #else
     return false;
 #endif
@@ -262,10 +288,10 @@ int dpi(dynamic window)
     return 96;
 }
 
-int measureText(dynamic window, string label, int size, bool bold = false)
+int measureText(dynamic window, string label, int size, bool bold = false, string family = "")
 {
 #if SURFACE_NATIVE
-    if (!recordingActive) { return backend.measureText(window, label, size, bold); }
+    if (!recordingActive) { return backend.measureText(window, label, size, bold, family); }
 #endif
     // SVG recordings do not have a native font engine.
     return len(label) * size div 2;

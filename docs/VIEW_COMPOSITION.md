@@ -203,3 +203,17 @@ native editing of a final list item, empty marker alignment after reopening
 an RTF stream, and repainting after undo and redo. It
 uses Python 3 with Pillow. The Linux run uses Xvfb, XTest and `xdotool` at
 normal and double display scaling.
+
+## Owned dialogs with native controls
+
+Use the application's surface root or the current dialog's window as the owner
+of a custom modal. `Dialog.createCustom` can accept client dimensions and
+create a borderless window. `Dialog.showModal` accepts an owner, an optional
+idle callback and context, and an initial focus control. Set an optional native
+default button with `Dialog.setDefault`. Dispose short-lived dialogs with
+`Dialog.disposeCustom` after reading their result.
+
+`Dialog.chooseMenu` opens a native popup at the pointer. Pass rows of
+`[id, label, checked]`. ID zero inserts a separator and is returned on
+dismissal. Button palettes and list-only combo palettes change appearance
+while retaining the native controls' hit testing and event handling.

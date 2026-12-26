@@ -122,11 +122,12 @@ dynamic polygon(dynamic window, dynamic points, int fill)
     return add(window, "<polygon points=\"" + coordinates(points) + "\" fill=\"" + color(fill) + "\"/>");
 }
 
-dynamic textFont(dynamic window, int x, int y, string label, int fill, int size, bool bold = false)
+dynamic textFont(dynamic window, int x, int y, string label, int fill, int size, bool bold = false, string family = "")
 {
     string weight = "normal";
     if (bold) { weight = "bold"; }
-    return add(window, "<text x=\"" + str(x) + "\" y=\"" + str(y + (size * 4 div 5)) + "\" font-family=\"Segoe UI,Arial,DejaVu Sans,sans-serif\" font-size=\"" + str(size) + "\" font-weight=\"" + weight + "\" fill=\"" + color(fill) + "\" xml:space=\"preserve\">" + escaped(label) + "</text>");
+    if (family == "") { family = "Segoe UI,Arial,DejaVu Sans,sans-serif"; }
+    return add(window, "<text x=\"" + str(x) + "\" y=\"" + str(y + (size * 4 div 5)) + "\" font-family=\"" + escaped(family) + "\" font-size=\"" + str(size) + "\" font-weight=\"" + weight + "\" fill=\"" + color(fill) + "\" xml:space=\"preserve\">" + escaped(label) + "</text>");
 }
 
 dynamic resetClip(dynamic window)

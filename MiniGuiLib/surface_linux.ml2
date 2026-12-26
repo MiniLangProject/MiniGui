@@ -21,8 +21,11 @@ extern i32 mgs_shape(ptr window, i32 shape, i32 x, i32 y, i32 width, i32 height,
     i32 radius, u32 color) from "$ORIGIN/libminigui_gtk.so";
 extern i32 mgs_polygon(ptr window, bytes points, i32 count, u32 color) from "$ORIGIN/libminigui_gtk.so";
 extern i32 mgs_clip(ptr window, i32 x, i32 y, i32 width, i32 height, i32 restore) from "$ORIGIN/libminigui_gtk.so";
-extern i32 mgs_text(ptr window, i32 x, i32 y, cstr text, u32 color, i32 size,
-    i32 bold, i32 show) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_focus(ptr window) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_text_box(ptr window, i32 x, i32 y, i32 width, i32 height, cstr text,
+    u32 color, i32 size, i32 weight, i32 center, i32 ellipsis) from "$ORIGIN/libminigui_gtk.so";
+extern i32 mgs_font_text(ptr window, i32 x, i32 y, cstr text, u32 color, i32 size,
+    i32 bold, i32 show, cstr family) from "$ORIGIN/libminigui_gtk.so";
 extern i32 mgs_bitmap(ptr window, i32 x, i32 y, i32 width, i32 height, cstr path) from "$ORIGIN/libminigui_gtk.so";
 extern i32 mgs_alpha_bitmap(ptr window, i32 x, i32 y, i32 width, i32 height, cstr key,
     bytes bmp, i32 sourceWidth, i32 sourceHeight) from "$ORIGIN/libminigui_gtk.so";
@@ -148,6 +151,11 @@ dynamic close(dynamic window)
     return true;
 }
 
+bool focus(dynamic window)
+{
+    return !window.closed && mgs_focus(window.handle) != 0;
+}
+
 bool setPointer(dynamic window, string shape)
 {
     // Recording targets and host-supplied doubles are not native GTK windows.
@@ -251,17 +259,25 @@ dynamic clip(dynamic window, int x, int y, int width, int height)
 { return !window.closed && mgs_clip(window.handle, x, y, width, height, 0) != 0; }
 dynamic resetClip(dynamic window) { return !window.closed && mgs_clip(window.handle, 0, 0, 0, 0, 1) != 0; }
 
-dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false)
+dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false, string family = "")
 {
     if (window.closed) { return false; }
-    mgs_text(window.handle, x, y, label, color, size, flag(bold), 1);
+    mgs_font_text(window.handle, x, y, label, color, size, flag(bold), 1, family);
     return true;
 }
 
-int measureText(dynamic window, string label, int size, bool bold)
+int measureText(dynamic window, string label, int size, bool bold, string family)
 {
     if (window.closed) { return 0; }
-    return mgs_text(window.handle, 0, 0, label, 0, size, flag(bold), 0);
+    return mgs_font_text(window.handle, 0, 0, label, 0, size, flag(bold), 0, family);
+}
+
+dynamic textBox(dynamic window, int x, int y, int width, int height, string label,
+    int color, int size, int weight, bool center, bool ellipsis)
+{
+    return !window.closed &&
+        mgs_text_box(window.handle, x, y, width, height, label, color, size,
+                     weight, flag(center), flag(ellipsis)) != 0;
 }
 
 string resolveAsset(string path)
