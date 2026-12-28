@@ -206,6 +206,8 @@ extern function GetClientRect(hwnd as ptr, rect as bytes) from "user32.dll" retu
 /// @param rect Output buffer for the four screen coordinates.
 /// @returns True when the frame coordinates were read.
 extern function GetWindowRect(hwnd as ptr, rect as bytes) from "user32.dll" returns bool
+extern function MonitorFromWindow(hwnd as ptr, flags as u32) from "user32.dll" returns ptr
+extern function GetMonitorInfoW(monitor as ptr, info as bytes) from "user32.dll" returns bool
 extern function AdjustWindowRectEx(rect as bytes, style as u32, hasMenu as bool, extendedStyle as u32) from "user32.dll" returns bool
 /// Invokes the native MoveWindow entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
@@ -2567,6 +2569,76 @@ struct Window
 end struct
 
 /// Represents the dialog data used by the minigui module.
+// Keep an owned popup in the work area even if the owner straddles the
+// screen edge. If the popup is taller than the work area, show its top.
+function _fitModalPosition(position, size, start, endAt)
+  if position < start or size >= endAt - start then return start end if
+  if position + size > endAt then return endAt - size end if
+  return position
+end function
+
+function _positionModal(window, owner)
+  SetWindowLongPtrW(window.handle, -8, owner.handle) // GWLP_HWNDPARENT
+  outer = bytes(16, 0)
+  inner = bytes(16, 0)
+  if not GetWindowRect(owner.handle, outer) or not GetWindowRect(window.handle, inner) then return 0 end if
+  width = _readI32LE(inner, 8) - _readI32LE(inner, 0)
+  height = _readI32LE(inner, 12) - _readI32LE(inner, 4)
+  x = (_readI32LE(outer, 0) + _readI32LE(outer, 8) - width) div 2
+  y = (_readI32LE(outer, 4) + _readI32LE(outer, 12) - height) div 2
+  monitor = MonitorFromWindow(owner.handle, 2) // MONITOR_DEFAULTTONEAREST
+  info = bytes(40, 0)
+  _writeU32LE(info, 0, len(info))
+  if monitor != 0 and GetMonitorInfoW(monitor, info) then
+    x = _fitModalPosition(x, width, _readI32LE(info, 20), _readI32LE(info, 28))
+    y = _fitModalPosition(y, height, _readI32LE(info, 24), _readI32LE(info, 32))
+  end if
+  SetWindowPos(window.handle, 0, x, y, 0, 0, 21) // NOSIZE | NOZORDER | NOACTIVATE
+  return 0
+end function
+
+function _runCustomModal(dialog, onIdle, context, initialFocus)
+  Window.show(dialog.window)
+  if initialFocus is not void then Control.focus(initialFocus) end if
+  msg = bytes(48, 0)
+  while dialog.result == "" and Window.isOpen(dialog.window)
+    received = false
+    if typeof(onIdle) == "function" then
+      received = PeekMessageW(msg, void, 0, 0, 1)
+    else
+      if GetMessageW(msg, void, 0, 0) <= 0 then break end if
+      received = true
+    end if
+    if received then
+      if _readI32LE(msg, 8) == WM_QUIT then break end if
+      target = _readPtrLE(msg, 0)
+      key = _readPtrLE(msg, 16)
+      current = Events.controlByHandle(dialog.app, target)
+      dropdown = current is not void and (current.kind == "ComboBox" or current.kind == "EditableComboBox") and SendMessageW(target, CB_GETDROPPEDSTATE, 0, 0) != 0
+      if _readI32LE(msg, 8) == WM_KEYDOWN and not dropdown and (target == dialog.window.handle or IsChild(dialog.window.handle, target)) then
+        if key == VK_ESCAPE then
+          Dialog.close(dialog, "cancel")
+          continue
+        end if
+        if key == VK_RETURN and dialog.okButton is not void and (current is void or current.kind != "Button") then
+          SendMessageW(dialog.okButton.handle, BM_CLICK, 0, 0)
+          continue
+        end if
+        if key == VK_RETURN and current is not void and current.kind == "Button" then
+          SendMessageW(current.handle, BM_CLICK, 0, 0)
+          continue
+        end if
+      end if
+      _dispatchWindowMessage(dialog.app, msg)
+      Application.pollResize(dialog.app)
+    else
+      onIdle(context)
+      time.sleep(10)
+    end if
+  end while
+  return 0
+end function
+
 struct Dialog
   /// Performs the _owner operation for the minigui dialog module.
   /// Displays a native popup at the pointer. Items are [id, label, checked]
@@ -2933,16 +3005,7 @@ struct Dialog
     if dialog is void or not Window.isOpen(dialog.window) then return "cancel" end if
     dialog.result = ""
     if owner is void then owner = dialog.app.startupWindow end if
-    if owner != dialog.window and Window.isOpen(owner) then
-      SetWindowLongPtrW(dialog.window.handle, -8, owner.handle) // GWLP_HWNDPARENT
-      outer = bytes(16, 0)
-      inner = bytes(16, 0)
-      if GetWindowRect(owner.handle, outer) and GetWindowRect(dialog.window.handle, inner) then
-        x = (_readI32LE(outer, 0) + _readI32LE(outer, 8) - _readI32LE(inner, 8) + _readI32LE(inner, 0)) div 2
-        y = (_readI32LE(outer, 4) + _readI32LE(outer, 12) - _readI32LE(inner, 12) + _readI32LE(inner, 4)) div 2
-        SetWindowPos(dialog.window.handle, 0, x, y, 0, 0, 21) // NOSIZE | NOZORDER | NOACTIVATE
-      end if
-    end if
+    if owner != dialog.window and Window.isOpen(owner) then _positionModal(dialog.window, owner) end if
     disabled = []
     previousFocus = GetFocus()
     for each window in dialog.app.windows
@@ -2951,48 +3014,13 @@ struct Dialog
         disabled = disabled + [window.handle]
       end if
     end for
-    Window.show(dialog.window)
-    if initialFocus is not void then Control.focus(initialFocus) end if
-    msg = bytes(48, 0)
-    while dialog.result == "" and Window.isOpen(dialog.window)
-      received = false
-      if typeof(onIdle) == "function" then
-        received = PeekMessageW(msg, void, 0, 0, 1)
-      else
-        if GetMessageW(msg, void, 0, 0) <= 0 then break end if
-        received = true
-      end if
-      if received then
-        if _readI32LE(msg, 8) == WM_QUIT then break end if
-        target = _readPtrLE(msg, 0)
-        key = _readPtrLE(msg, 16)
-        current = Events.controlByHandle(dialog.app, target)
-        dropdown = current is not void and (current.kind == "ComboBox" or current.kind == "EditableComboBox") and SendMessageW(target, CB_GETDROPPEDSTATE, 0, 0) != 0
-        if _readI32LE(msg, 8) == WM_KEYDOWN and not dropdown and (target == dialog.window.handle or IsChild(dialog.window.handle, target)) then
-          if key == VK_ESCAPE then
-            Dialog.close(dialog, "cancel")
-            continue
-          end if
-          if key == VK_RETURN and dialog.okButton is not void and (current is void or current.kind != "Button") then
-            SendMessageW(dialog.okButton.handle, BM_CLICK, 0, 0)
-            continue
-          end if
-          if key == VK_RETURN and current is not void and current.kind == "Button" then
-            SendMessageW(current.handle, BM_CLICK, 0, 0)
-            continue
-          end if
-        end if
-        _dispatchWindowMessage(dialog.app, msg)
-        Application.pollResize(dialog.app)
-      else
-        onIdle(context)
-        time.sleep(10)
-      end if
-    end while
+    outcome = try(_runCustomModal(dialog, onIdle, context, initialFocus))
+    if typeof(outcome) == "error" then Dialog.close(dialog, "cancel") end if
     for each handle in disabled
       if IsWindow(handle) then EnableWindow(handle, true) end if
     end for
     if IsWindow(previousFocus) then SetFocus(previousFocus) end if
+    if typeof(outcome) == "error" then return outcome end if
     if dialog.result == "" then return "cancel" end if
     return dialog.result
   end function
@@ -9748,6 +9776,22 @@ struct Events
 end struct
 
 /// Native Dialog operations.
+function _runCustomModal(dialog, onIdle, context, initialFocus)
+#if TARGET_OS == "linux"
+  if dialog.okButton is not void then mg_dialog_default(dialog.window.handle, dialog.okButton.handle) end if
+#endif
+  Window.show(dialog.window)
+  if initialFocus is not void then Control.focus(initialFocus) end if
+  while dialog.result == "" and Window.isOpen(dialog.window)
+    idle = typeof(onIdle) == "function"
+    if not Application.pump(dialog.app, not idle) and idle then
+      onIdle(context)
+      time.sleep(10)
+    end if
+  end while
+  return 0
+end function
+
 struct Dialog
   /// Finds the native owner of a dialog.
   /// An owner-drawn surface window may not have a MiniGui application, so a
@@ -9987,19 +10031,10 @@ struct Dialog
     ownerHandle = 0
     if Window.isOpen(owner) and owner != dialog.window then ownerHandle = owner.handle end if
     mg_modal(dialog.window.handle, ownerHandle, 1)
-#if TARGET_OS == "linux"
-    if dialog.okButton is not void then mg_dialog_default(dialog.window.handle, dialog.okButton.handle) end if
-#endif
-    Window.show(dialog.window)
-    if initialFocus is not void then Control.focus(initialFocus) end if
-    while dialog.result == "" and Window.isOpen(dialog.window)
-      idle = typeof(onIdle) == "function"
-      if not Application.pump(dialog.app, not idle) and idle then
-        onIdle(context)
-        time.sleep(10)
-      end if
-    end while
+    outcome = try(_runCustomModal(dialog, onIdle, context, initialFocus))
+    if typeof(outcome) == "error" then Dialog.close(dialog, "cancel") end if
     mg_modal(dialog.window.handle, ownerHandle, 0)
+    if typeof(outcome) == "error" then return outcome end if
     if dialog.result == "" then return "cancel" end if
     return dialog.result
   end function
