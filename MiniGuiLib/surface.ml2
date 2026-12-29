@@ -27,10 +27,10 @@ dynamic finishRecording(dynamic window, string path)
     if (typeof(saved) == "error") { return saved; }
     return true;
 }
-dynamic open(string title, int width, int height)
+dynamic open(string title, int width, int height, bool centered = false)
 {
 #if SURFACE_NATIVE
-    return backend.open(title, width, height);
+    return backend.open(title, width, height, false, 0, null, centered);
 #else
     return error(7101, "Native presentation windows are unavailable in this build. Use --render for an offscreen frame.");
 #endif

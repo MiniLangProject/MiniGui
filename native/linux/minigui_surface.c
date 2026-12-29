@@ -283,6 +283,8 @@ Surface *mgs_open(const char *title, int width, int height, int transient, int p
                   int x, int y, int placed, int maximized)
 {
     if (!gtk_init_check(NULL, NULL)) return NULL;
+    gboolean centered = placed == 2;
+    if (centered) placed = 0;
     Surface *s = g_new0(Surface, 1);
     s->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     s->area = mg_accessible_canvas_new();
@@ -295,7 +297,7 @@ Surface *mgs_open(const char *title, int width, int height, int transient, int p
     }
     gtk_widget_realize(s->window);
     int scale = gtk_widget_get_scale_factor(s->window);
-    if ((percent || transient) && !placed) {
+    if ((percent || transient || centered) && !placed) {
         GdkDisplay *display = gtk_widget_get_display(s->window);
         GdkMonitor *monitor = gdk_display_get_monitor_at_window(display, gtk_widget_get_window(s->window));
         GdkSeat *seat = gdk_display_get_default_seat(display);
@@ -313,8 +315,15 @@ Surface *mgs_open(const char *title, int width, int height, int transient, int p
                 width = MAX(1, area.width * percent / 100) * scale;
                 height = MAX(1, area.height * percent / 100) * scale;
             }
-            x = (area.x + (area.width - width / scale) / 2) * scale;
-            y = (area.y + (area.height - height / scale) / 2) * scale;
+            if (centered) {
+                mg_monitor_center(monitor, (width + scale - 1) / scale,
+                                  (height + scale - 1) / scale, &x, &y);
+                x *= scale;
+                y *= scale;
+            } else {
+                x = (area.x + (area.width - width / scale) / 2) * scale;
+                y = (area.y + (area.height - height / scale) / 2) * scale;
+            }
             placed = TRUE;
         }
     }

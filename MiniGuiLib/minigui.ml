@@ -207,6 +207,13 @@ extern function GetClientRect(hwnd as ptr, rect as bytes) from "user32.dll" retu
 /// @returns True when the frame coordinates were read.
 extern function GetWindowRect(hwnd as ptr, rect as bytes) from "user32.dll" returns bool
 extern function MonitorFromWindow(hwnd as ptr, flags as u32) from "user32.dll" returns ptr
+extern function MonitorFromRect(rect as bytes, flags as u32) from "user32.dll" returns ptr
+extern function GetWindow(hwnd as ptr, command as u32) from "user32.dll" returns ptr
+extern function GetClassNameW(hwnd as ptr, name as bytes, length as int) from "user32.dll" returns int
+extern function GetCurrentThreadId() from "kernel32.dll" returns u32
+extern function SetWindowsHookExW(kind as int, callback as ptr, module as ptr, threadId as u32) from "user32.dll" returns ptr
+extern function UnhookWindowsHookEx(hook as ptr) from "user32.dll" returns bool
+extern function CallNextHookEx(hook as ptr, code as int, wParam as ptr, lParam as ptr) from "user32.dll" returns ptr
 extern function GetMonitorInfoW(monitor as ptr, info as bytes) from "user32.dll" returns bool
 extern function AdjustWindowRectEx(rect as bytes, style as u32, hasMenu as bool, extendedStyle as u32) from "user32.dll" returns bool
 /// Invokes the native MoveWindow entry point used by the minigui module.
@@ -271,6 +278,7 @@ extern function SetScrollRange(hwnd as ptr, bar as int, minimum as int, maximum 
 /// @param redraw redraw value consumed by this operation.
 /// @returns Native int result produced by the call.
 extern function SetScrollPos(hwnd as ptr, bar as int, position as int, redraw as bool) from "user32.dll" returns int
+extern function KillTimer(hwnd as ptr, timerId as ptr) from "user32.dll" returns bool
 /// Invokes the native SetTimer entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
 /// @param timerId Identifier of timer.
@@ -945,6 +953,8 @@ _activeApp = void
 _windowProcPtr = 0
 /// Stores module-wide timer proc ptr state for the minigui module.
 _timerProcPtr = 0
+_dialogHookProc = 0
+_dialogTimerProc = 0
 /// Stores module-wide old window proc ptr state for the minigui module.
 _oldWindowProcPtr = 0
 /// Stores module-wide subclass handles state for the minigui module.
@@ -1013,6 +1023,8 @@ _windowClassNameBytes = void
 function _ensureRuntimeState()
   global _windowProcPtr
   global _timerProcPtr
+  global _dialogHookProc
+  global _dialogTimerProc
   global _oldWindowProcPtr
   global _subclassHandles
   global _subclassOldProcs
@@ -1041,6 +1053,8 @@ function _ensureRuntimeState()
   global _windowClassRegistered
   if _windowProcPtr is void then _windowProcPtr = 0 end if
   if _timerProcPtr is void then _timerProcPtr = 0 end if
+  if _dialogHookProc is void then _dialogHookProc = 0 end if
+  if _dialogTimerProc is void then _dialogTimerProc = 0 end if
   if _oldWindowProcPtr is void then _oldWindowProcPtr = 0 end if
   if _subclassHandles is void then _subclassHandles = [] end if
   if _subclassOldProcs is void then _subclassOldProcs = [] end if
@@ -2168,6 +2182,8 @@ struct ApplicationState
   nextNativeId,
   /// Stores the running value associated with application state.
   running,
+  /// Centre dialogs on the owner's screen instead of the owner rectangle.
+  centerDialogsOnScreen = false,
 end struct
 
 /// Represents the dialog window data used by the minigui module.
@@ -2256,6 +2272,12 @@ struct Application
   static function setStartupWindow(app, window)
     app.startupWindow = window
     return window
+  end function
+
+  /// Choose monitor-centred placement for this application's dialogs.
+  static function setCenterDialogsOnScreen(app, enabled)
+    app.centerDialogsOnScreen = enabled
+    return true
   end function
 
   /// Performs the windowProc operation for the minigui application module.
@@ -2488,6 +2510,13 @@ struct Window
     return win
   end function
 
+  /// Centre a window on its owner's monitor, or the pointer monitor at startup.
+  static function centerOnScreen(window, owner = void)
+    handle = 0
+    if owner is not void then handle = owner.handle end if
+    return _centerWindow(window.handle, handle, true)
+  end function
+
   /// Performs the show operation for the minigui window module.
   /// @param window window value consumed by this operation.
   static function show(window)
@@ -2568,32 +2597,84 @@ struct Window
   end function
 end struct
 
-/// Represents the dialog data used by the minigui module.
 // Keep an owned popup in the work area even if the owner straddles the
 // screen edge. If the popup is taller than the work area, show its top.
-function _fitModalPosition(position, size, start, endAt)
-  if position < start or size >= endAt - start then return start end if
-  if position + size > endAt then return endAt - size end if
+function _centerCoordinate(first, last, size, workStart, workEnd)
+  position = first + (last - first - size) div 2
+  if position < workStart or size >= workEnd - workStart then return workStart end if
+  if position + size > workEnd then return workEnd - size end if
   return position
 end function
 
-function _positionModal(window, owner)
-  SetWindowLongPtrW(window.handle, -8, owner.handle) // GWLP_HWNDPARENT
-  outer = bytes(16, 0)
-  inner = bytes(16, 0)
-  if not GetWindowRect(owner.handle, outer) or not GetWindowRect(window.handle, inner) then return 0 end if
-  width = _readI32LE(inner, 8) - _readI32LE(inner, 0)
-  height = _readI32LE(inner, 12) - _readI32LE(inner, 4)
-  x = (_readI32LE(outer, 0) + _readI32LE(outer, 8) - width) div 2
-  y = (_readI32LE(outer, 4) + _readI32LE(outer, 12) - height) div 2
-  monitor = MonitorFromWindow(owner.handle, 2) // MONITOR_DEFAULTTONEAREST
+// RECT coordinates are signed. A maximized window can start at (-8,-8)
+// even on the primary monitor. Centre relative to the origin to avoid
+// rounding in the wrong direction for monitors left of or above it.
+function _centerWindow(handle, owner, onScreen)
+  bounds = bytes(16, 0)
+  if not GetWindowRect(handle, bounds) then return false end if
+  width = _readS32LE(bounds, 8) - _readS32LE(bounds, 0)
+  height = _readS32LE(bounds, 12) - _readS32LE(bounds, 4)
+  anchor = bytes(16, 0)
+  monitor = 0
+  if owner != 0 and GetWindowRect(owner, anchor) then
+    monitor = MonitorFromWindow(owner, 2)
+  else
+    onScreen = true
+    if GetCursorPos(anchor) then
+      _writeU32LE(anchor, 8, _readS32LE(anchor, 0) + 1)
+      _writeU32LE(anchor, 12, _readS32LE(anchor, 4) + 1)
+      monitor = MonitorFromRect(anchor, 2)
+    end if
+    if monitor == 0 then monitor = MonitorFromWindow(handle, 2) end if
+  end if
   info = bytes(40, 0)
   _writeU32LE(info, 0, len(info))
-  if monitor != 0 and GetMonitorInfoW(monitor, info) then
-    x = _fitModalPosition(x, width, _readI32LE(info, 20), _readI32LE(info, 28))
-    y = _fitModalPosition(y, height, _readI32LE(info, 24), _readI32LE(info, 32))
+  if monitor == 0 or not GetMonitorInfoW(monitor, info) then return false end if
+  offset = 0
+  if onScreen then
+    anchor = info
+    offset = 4 // MONITORINFO.rcMonitor
   end if
-  SetWindowPos(window.handle, 0, x, y, 0, 0, 21) // NOSIZE | NOZORDER | NOACTIVATE
+  x = _centerCoordinate(_readS32LE(anchor, offset), _readS32LE(anchor, offset + 8), width, _readS32LE(info, 20), _readS32LE(info, 28))
+  y = _centerCoordinate(_readS32LE(anchor, offset + 4), _readS32LE(anchor, offset + 12), height, _readS32LE(info, 24), _readS32LE(info, 32))
+  return SetWindowPos(handle, 0, x, y, 0, 0, 21) // NOSIZE | NOZORDER | NOACTIVATE
+end function
+
+// Explorer can restore the saved chooser size after activation. Check the
+// final frame once on the next timer tick, without tracking later user moves.
+function _placeNativeDialog(handle, msg, timer, tick)
+  KillTimer(handle, timer)
+  _centerWindow(handle, GetWindow(handle, 4), true)
+  return 0
+end function
+
+// Native message boxes and file choosers calculate their own size. Wait for
+// activation and limit the callback to system dialogs on this UI thread.
+function _centerNativeDialog(code, handle, detail)
+  global _dialogTimerProc
+  if code == 5 then // HCBT_ACTIVATE
+    name = bytes(32, 0)
+    if GetClassNameW(handle, name, 16) == 6 and decode16Z(name) == "#32770" and not IsWindowVisible(handle) then
+      _centerWindow(handle, GetWindow(handle, 4), true) // GW_OWNER
+      SetTimer(handle, 1296515920, 1, _dialogTimerProc)
+    end if
+  end if
+  return CallNextHookEx(0, code, handle, detail)
+end function
+
+function _beginNativeDialog(app)
+  global _dialogHookProc
+  global _dialogTimerProc
+  if app is void or not app.centerDialogsOnScreen then return 0 end if
+  if _dialogHookProc == 0 then
+    _dialogHookProc = nativeCallback(_centerNativeDialog, "ptr(i32,ptr,ptr)")
+    _dialogTimerProc = nativeCallback(_placeNativeDialog, "wndproc")
+  end if
+  return SetWindowsHookExW(5, _dialogHookProc, 0, GetCurrentThreadId()) // WH_CBT
+end function
+
+function _endNativeDialog(hook)
+  if hook != 0 then UnhookWindowsHookEx(hook) end if
   return 0
 end function
 
@@ -2703,6 +2784,12 @@ struct Dialog
     return "unknown"
   end function
 
+  static function _message(app, title, message, flags)
+    hook = _beginNativeDialog(app)
+    defer _endNativeDialog(hook)
+    return MessageBoxW(Dialog._owner(app), message, title, flags)
+  end function
+
   /// Performs the showMessage operation for the minigui dialog module.
   /// @param app Application instance operated on by this call.
   /// @param title Human-readable title presented to the user.
@@ -2710,7 +2797,7 @@ struct Dialog
   /// @param buttons buttons value consumed by this operation.
   /// @param icon icon value consumed by this operation.
   static function showMessage(app, title, message, buttons, icon)
-    code = MessageBoxW(Dialog._owner(app), message, title, Dialog._buttonFlags(buttons) | Dialog._iconFlags(icon))
+    code = Dialog._message(app, title, message, Dialog._buttonFlags(buttons) | Dialog._iconFlags(icon))
     return Dialog.resultName(code)
   end function
 
@@ -2767,6 +2854,8 @@ struct Dialog
       flags = flags | OFN_FILEMUSTEXIST
     end if
     _writeU32LE(ofn, 96, flags)
+    hook = _beginNativeDialog(app)
+    defer _endNativeDialog(hook)
     accepted = false
     if saveDialog then accepted = GetSaveFileNameW(ofn)
     else accepted = GetOpenFileNameW(ofn) end if
@@ -2828,7 +2917,7 @@ struct Dialog
   /// @param title Human-readable title presented to the user.
   /// @param message Human-readable message associated with the operation.
   static function showInfo(app, title, message)
-    return MessageBoxW(Dialog._owner(app), message, title, MB_OK | MB_ICONINFORMATION)
+    return Dialog._message(app, title, message, MB_OK | MB_ICONINFORMATION)
   end function
 
   /// Performs the info operation for the minigui dialog module.
@@ -2844,7 +2933,7 @@ struct Dialog
   /// @param title Human-readable title presented to the user.
   /// @param message Human-readable message associated with the operation.
   static function showWarning(app, title, message)
-    return MessageBoxW(Dialog._owner(app), message, title, MB_OK | MB_ICONWARNING)
+    return Dialog._message(app, title, message, MB_OK | MB_ICONWARNING)
   end function
 
   /// Performs the warning operation for the minigui dialog module.
@@ -2860,7 +2949,7 @@ struct Dialog
   /// @param title Human-readable title presented to the user.
   /// @param message Human-readable message associated with the operation.
   static function showError(app, title, message)
-    return MessageBoxW(Dialog._owner(app), message, title, MB_OK | MB_ICONERROR)
+    return Dialog._message(app, title, message, MB_OK | MB_ICONERROR)
   end function
 
   /// Performs the errorMessage operation for the minigui dialog module.
@@ -2876,7 +2965,7 @@ struct Dialog
   /// @param title Human-readable title presented to the user.
   /// @param message Human-readable message associated with the operation.
   static function confirm(app, title, message)
-    return MessageBoxW(Dialog._owner(app), message, title, MB_OKCANCEL | MB_ICONQUESTION) == IDOK
+    return Dialog._message(app, title, message, MB_OKCANCEL | MB_ICONQUESTION) == IDOK
   end function
 
   /// Performs the question operation for the minigui dialog module.
@@ -3005,7 +3094,12 @@ struct Dialog
     if dialog is void or not Window.isOpen(dialog.window) then return "cancel" end if
     dialog.result = ""
     if owner is void then owner = dialog.app.startupWindow end if
-    if owner != dialog.window and Window.isOpen(owner) then _positionModal(dialog.window, owner) end if
+    if owner != dialog.window and Window.isOpen(owner) then
+      SetWindowLongPtrW(dialog.window.handle, -8, owner.handle) // GWLP_HWNDPARENT
+      _centerWindow(dialog.window.handle, owner.handle, dialog.app.centerDialogsOnScreen)
+    else if dialog.app.centerDialogsOnScreen then
+      _centerWindow(dialog.window.handle, 0, true)
+    end if
     disabled = []
     previousFocus = GetFocus()
     for each window in dialog.app.windows
@@ -7241,6 +7335,7 @@ extern function mg_message(owner as ptr, title as cstr, message as cstr, buttons
 extern function mg_modal(window as ptr, owner as ptr, enabled as int) from "libminigui_minux.so" returns void
 #else
 extern function mg_modal(window as ptr, owner as ptr, enabled as int) from "$ORIGIN/libminigui_gtk.so" returns void
+extern function mg_center_on_screen(window as ptr, owner as ptr) from "$ORIGIN/libminigui_gtk.so" returns void
 extern function mg_choose_menu(owner as ptr, items as cstr) from "$ORIGIN/libminigui_gtk.so" returns int
 extern function mg_dialog_default(window as ptr, button as ptr) from "$ORIGIN/libminigui_gtk.so" returns void
 #endif
@@ -7528,6 +7623,8 @@ struct ApplicationState
   /// Parent that owns the GTK event scope for hosted controls.
   surfaceRoot = void,
 #endif
+  /// Use screen centring when positioning dialogs.
+  centerDialogsOnScreen = false,
 end struct
 
 /// Runtime DialogWindow data.
@@ -7707,7 +7804,23 @@ struct Application
   /// @param window window supplied by the caller.
   static function setStartupWindow(app, window)
     app.startupWindow = window
+#if TARGET_OS == "linux"
+    if app.centerDialogsOnScreen and window is not void then mg_property(window.handle, "centerDialogsOnScreen", "", 1) end if
+#endif
     return window
+  end function
+
+  /// Choose monitor-centred placement for this application's dialogs.
+  static function setCenterDialogsOnScreen(app, enabled)
+    app.centerDialogsOnScreen = enabled
+#if TARGET_OS == "linux"
+    if app.startupWindow is not void then
+      value = 0
+      if enabled then value = 1 end if
+      mg_property(app.startupWindow.handle, "centerDialogsOnScreen", "", value)
+    end if
+#endif
+    return true
   end function
 
   /// run for the Application backend implementation.
@@ -7912,6 +8025,18 @@ struct Window
     return win
 #else
     return _new(app, void, id, "Window", title, 0, 0, width, height)
+#endif
+  end function
+
+  /// Centre the window on the owner's monitor on the next map.
+  static function centerOnScreen(window, owner = void)
+#if TARGET_OS == "linux"
+    handle = 0
+    if owner is not void and owner != window then handle = owner.handle end if
+    mg_center_on_screen(window.handle, handle)
+    return true
+#else
+    return false
 #endif
   end function
 
@@ -10031,6 +10156,7 @@ struct Dialog
     ownerHandle = 0
     if Window.isOpen(owner) and owner != dialog.window then ownerHandle = owner.handle end if
     mg_modal(dialog.window.handle, ownerHandle, 1)
+    if dialog.app.centerDialogsOnScreen then Window.centerOnScreen(dialog.window, owner) end if
     outcome = try(_runCustomModal(dialog, onIdle, context, initialFocus))
     if typeof(outcome) == "error" then Dialog.close(dialog, "cancel") end if
     mg_modal(dialog.window.handle, ownerHandle, 0)

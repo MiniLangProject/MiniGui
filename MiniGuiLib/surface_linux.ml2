@@ -77,7 +77,7 @@ bool validPlacement(dynamic placement)
     return width > 0 && width <= 16384 && height > 0 && height <= 16384;
 }
 
-dynamic open(string title, int width, int height, bool transient = false, int percent = 0, dynamic placement = null)
+dynamic open(string title, int width, int height, bool transient = false, int percent = 0, dynamic placement = null, bool centered = false)
 {
     global windowOpen;
     if (windowOpen) { return error(7108, "Desktop backend already has an open window"); }
@@ -96,6 +96,8 @@ dynamic open(string title, int width, int height, bool transient = false, int pe
         placed = 1;
         if (placement[4]) { maximized = 1; }
     }
+    // Placement modes: 0 desktop default, 1 saved bounds, 2 screen centre.
+    if (centered && placed == 0) { placed = 2; }
     dynamic handle = mgs_open(title, width, height, flag(transient), percent, x, y, placed, maximized);
     if (handle == 0) { return error(7104, "Could not open the GTK presentation window"); }
     dynamic packet = bytes(40, 0);

@@ -7,6 +7,7 @@
 
 typedef struct Node Node;
 
+void mg_monitor_center(GdkMonitor *monitor, int width, int height, int *x, int *y);
 Node *mg_attach_surface(GtkWidget *window, GtkOverlay *overlay, int64_t id);
 void mg_release_surface(Node *root);
 int64_t mg_poll_surface(Node *root, int64_t wait);

@@ -145,6 +145,7 @@ static void free_canvas(Canvas *canvas);
 static void cancel_dock_move(Node *node);
 struct Node {
   GtkWidget *widget, *host, *mount;
+  gboolean center_dialogs_on_screen;
   GtkWidget *empty_radio;
   GtkWidget *image, *image_label;
   cairo_surface_t *image_pixels;
@@ -2591,6 +2592,10 @@ static gboolean set_control_font(GtkWidget *widget, const char *family,
 int64_t mg_property(Node *n, const char *key, const char *text, int64_t value) {
   if (!mg_alive(n))
     return 0;
+  if (!strcmp(key, "centerDialogsOnScreen")) {
+    n->center_dialogs_on_screen = value != 0;
+    return 1;
+  }
   if (!strcmp(key, "toolWindow") && is(n, "Window")) {
     GtkWindow *window = GTK_WINDOW(n->widget);
     gtk_window_set_decorated(window, !value);
@@ -2892,6 +2897,70 @@ static char *with_default_extension(const char *path, const char *extension) {
   return suffixed ? g_strdup(path) : g_strdup_printf("%s.%s", path, extension);
 }
 
+void mg_monitor_center(GdkMonitor *monitor, int width, int height, int *x, int *y) {
+  GdkRectangle screen, work;
+  gdk_monitor_get_geometry(monitor, &screen);
+  gdk_monitor_get_workarea(monitor, &work);
+  *x = CLAMP(screen.x + (screen.width - width) / 2,
+             work.x, work.x + MAX(0, work.width - width));
+  *y = CLAMP(screen.y + (screen.height - height) / 2,
+             work.y, work.y + MAX(0, work.height - height));
+}
+
+// GTK sizes and monitor rectangles both use logical pixels. Position once
+// after allocation, leaving later moves by the user alone. Compositors
+// that do not allow explicit placement can use the transient parent hint.
+static void center_mapped_window(GtkWidget *widget, gpointer unused) {
+  (void)unused;
+  g_signal_handlers_disconnect_by_func(widget, G_CALLBACK(center_mapped_window), NULL);
+  GtkWindow *window = GTK_WINDOW(widget);
+  GtkWindow *owner = gtk_window_get_transient_for(window);
+  GdkDisplay *display = gtk_widget_get_display(widget);
+  GdkMonitor *monitor = NULL;
+  if (owner && gtk_widget_get_window(GTK_WIDGET(owner))) {
+    monitor = gdk_display_get_monitor_at_window(display, gtk_widget_get_window(GTK_WIDGET(owner)));
+  } else {
+    GdkSeat *seat = gdk_display_get_default_seat(display);
+    GdkDevice *pointer = seat ? gdk_seat_get_pointer(seat) : NULL;
+    if (pointer) {
+      int x, y;
+      gdk_device_get_position(pointer, NULL, &x, &y);
+      monitor = gdk_display_get_monitor_at_point(display, x, y);
+    }
+  }
+  if (!monitor) monitor = gdk_display_get_monitor_at_window(display, gtk_widget_get_window(widget));
+  if (!monitor) return;
+  int width, height, x, y;
+  gtk_window_get_size(window, &width, &height);
+  mg_monitor_center(monitor, width, height, &x, &y);
+  gtk_window_move(window, x, y);
+}
+
+static void mg_center_on_map(GtkWindow *window) {
+  if (gtk_widget_get_mapped(GTK_WIDGET(window))) {
+    center_mapped_window(GTK_WIDGET(window), NULL);
+    return;
+  }
+  gtk_window_set_position(window, gtk_window_get_transient_for(window)
+                                      ? GTK_WIN_POS_CENTER_ON_PARENT : GTK_WIN_POS_CENTER);
+  g_signal_handlers_disconnect_by_func(window, G_CALLBACK(center_mapped_window), NULL);
+  g_signal_connect_after(window, "map", G_CALLBACK(center_mapped_window), NULL);
+}
+
+void mg_center_on_screen(Node *window, Node *owner) {
+  if (!mg_alive(window) || !GTK_IS_WINDOW(window->widget)) return;
+  GtkWindow *target = GTK_WINDOW(window->widget);
+  if (owner != window && mg_alive(owner) && GTK_IS_WINDOW(owner->widget))
+    gtk_window_set_transient_for(target, GTK_WINDOW(owner->widget));
+  mg_center_on_map(target);
+}
+
+static int run_dialog(Node *parent, GtkWidget *dialog) {
+  if (!parent || parent->center_dialogs_on_screen)
+    mg_center_on_map(GTK_WINDOW(dialog));
+  return gtk_dialog_run(GTK_DIALOG(dialog));
+}
+
 // Suggests a file, folder or name without changing the process working
 // directory and reports cancellation as an empty string.
 const char *mg_file_dialog(Node *parent, int64_t save, const char *title,
@@ -2927,7 +2996,7 @@ const char *mg_file_dialog(Node *parent, int64_t save, const char *title,
     g_free(absolute);
   }
   add_file_filters(chooser, filter);
-  if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT) {
+  if (run_dialog(parent, d) == GTK_RESPONSE_ACCEPT) {
     char *selected = gtk_file_chooser_get_filename(chooser);
     dialog_result = save ? with_default_extension(selected, extension)
                          : g_strdup(selected);
@@ -2957,7 +3026,7 @@ const char *mg_dialog(Node *parent, int64_t kind, const char *title,
       gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(d), TRUE);
     if (kind != 2)
       add_file_filters(GTK_FILE_CHOOSER(d), text);
-    if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT)
+    if (run_dialog(parent, d) == GTK_RESPONSE_ACCEPT)
       dialog_result = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(d));
   } else if (kind == 3) {
     d = gtk_color_chooser_dialog_new(title, owner);
@@ -2967,7 +3036,7 @@ const char *mg_dialog(Node *parent, int64_t kind, const char *title,
       gdk_rgba_parse(&initial, text);
     gtk_color_chooser_set_use_alpha(chooser, FALSE);
     gtk_color_chooser_set_rgba(chooser, &initial);
-    if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_OK) {
+    if (run_dialog(parent, d) == GTK_RESPONSE_OK) {
       GdkRGBA c;
       gtk_color_chooser_get_rgba(chooser, &c);
       dialog_result =
@@ -2982,7 +3051,7 @@ const char *mg_dialog(Node *parent, int64_t kind, const char *title,
                                "%s", text);
     gtk_window_set_title(GTK_WINDOW(d), title);
     dialog_result = g_strdup(
-        gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_YES ? "yes" : "ok");
+        run_dialog(parent, d) == GTK_RESPONSE_YES ? "yes" : "ok");
   }
   gtk_widget_destroy(d);
   return dialog_result ? dialog_result : "";
@@ -3138,7 +3207,7 @@ int64_t mg_message(Node *owner, const char *title, const char *message,
     if (!strcmp(buttons, "okCancel"))
       gtk_dialog_add_button(GTK_DIALOG(dialog), "Cancel", 2);
   }
-  int result = gtk_dialog_run(GTK_DIALOG(dialog));
+  int result = run_dialog(owner, dialog);
   gtk_widget_destroy(dialog);
   return result > 0 ? result : 2;
 }

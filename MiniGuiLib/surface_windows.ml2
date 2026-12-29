@@ -286,7 +286,7 @@ void disposeApplication(dynamic application)
     currentApplication = null;
 }
 
-dynamic open(string title, int width, int height, bool transient = false, int workAreaPercent = 0, dynamic placement = null)
+dynamic open(string title, int width, int height, bool transient = false, int workAreaPercent = 0, dynamic placement = null, bool centered = false)
 {
     global activeWindow, currentApplication, closePending, redrawPending, pendingDpi, captureLost, lastMaximized;
     if (activeWindow != 0) { return error(7108, "Desktop backend already has an open window"); }
@@ -376,6 +376,7 @@ dynamic open(string title, int width, int height, bool transient = false, int wo
     // can synchronously re-enter a WNDPROC. The first frame remains explicit.
     traceStartup("MiniGui: showing native window");
     if (!transient && placement != null) { restoreWindowPlacement(window,placement); }
+    if (centered && placement == null) { gui.Window.centerOnScreen(nativeWindow); }
     gui.Window.show(nativeWindow);
     dynamic resized = try(updateSize(window));
     if (typeof(resized) == "error") { close(window); return resized; }

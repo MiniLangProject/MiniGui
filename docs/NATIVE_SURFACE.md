@@ -42,7 +42,7 @@ Ship the Linux application with `libminigui_gtk.so`. Use
 
 | Operation | Purpose |
 | --- | --- |
-| `open(title, width, height)` | Create a buffered top-level MiniGui window; dimensions are client pixels. |
+| `open(title, width, height, centered = false)` | Create a buffered top-level MiniGui window sized in client pixels. Set the optional flag to center it on the monitor under the pointer. |
 | `openPlaced(title, placement, workAreaPercent)` | Restore a saved placement or open a normal window centered in the work area on the pointer's monitor. The percentage defaults to 75 and applies to both outer dimensions. |
 | `windowPlacement(window)` | Return the position and size of the normal window and whether it is maximized. Return null for recording or unavailable native placement. |
 | `openTransient(title, width, height)` | Open a centered, borderless window with no taskbar button. Close it before opening the main surface on the same thread. |
@@ -85,6 +85,13 @@ back to `openPlaced` unchanged. The backend preserves the normal rectangle
 when the window is maximized. Closing a minimized window remembers its most
 recent visible mode. Windows relocates a restored window that would lie
 entirely off-screen. [Win32 window placement](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowplacement)
+
+For a hosted application, call `Application.setCenterDialogsOnScreen(app, true)`
+to center custom dialogs, message boxes and file choosers on the monitor
+that contains their owner. For a modeless window, call
+`Window.centerOnScreen(window, owner)` before `Window.show(window)`.
+Placement uses the full monitor center and shifts the frame as needed to
+keep it inside the work area. A Wayland compositor can override the position.
 
 ## Pointer buttons
 
