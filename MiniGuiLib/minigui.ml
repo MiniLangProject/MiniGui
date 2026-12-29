@@ -2640,9 +2640,10 @@ function _centerWindow(handle, owner, onScreen)
   return SetWindowPos(handle, 0, x, y, 0, 0, 21) // NOSIZE | NOZORDER | NOACTIVATE
 end function
 
-// Explorer can restore the saved chooser size after activation. Check the
-// final frame once on the next timer tick, without tracking later user moves.
+// Explorer may pump timer messages before it restores the chooser's size.
+// Wait for the first visible frame, then stop tracking user moves.
 function _placeNativeDialog(handle, msg, timer, tick)
+  if not IsWindowVisible(handle) then return 0 end if
   KillTimer(handle, timer)
   _centerWindow(handle, GetWindow(handle, 4), true)
   return 0
