@@ -3,9 +3,11 @@
 package MiniGuiLib.surface;
 import "recording.ml2" as recording;
 import "dispatcher.ml2" as dispatcher;
-#const SURFACE_NATIVE = TARGET_OS == "windows" || (TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY))
+#const SURFACE_NATIVE = TARGET_OS == "minux" || TARGET_OS == "windows" || (TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY))
 #if TARGET_OS == "windows"
 import "surface_windows.ml2" as backend;
+#elif TARGET_OS == "minux"
+import "surface_minux.ml2" as backend;
 #elif SURFACE_NATIVE
 import "surface_linux.ml2" as backend;
 #endif

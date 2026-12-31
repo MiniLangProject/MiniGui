@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 - 2026-12-31
+
+- Include the MinUX x64 CLI, native bridge, font notices and rebuild tools.
+- Host MiniGui controls and modal dialogs on a MinUX presentation surface.
+- Add portable control styling and menus. Improve placement of owned
+  windows, dialogs and file choosers on Windows and GTK.
+
 ## 0.6.0 - 2026-12-24
 
 - Read Linux process and thread counters on demand from procfs.

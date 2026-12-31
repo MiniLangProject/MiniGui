@@ -1,0 +1,168 @@
+// Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+package MiniGuiLib.surface_minux;
+import std.bytes as bin;
+import "surface_types.ml2" as types;
+import "minigui.ml" as gui;
+
+extern ptr mgs_create(cstr title, i32 width, i32 height) from "libminigui_minux.so";
+extern void mgs_close(ptr window) from "libminigui_minux.so";
+extern void mgs_set_title(ptr window, cstr title) from "libminigui_minux.so";
+extern i32 mgs_poll(ptr window, bytes packet) from "libminigui_minux.so";
+extern i32 mgs_shape(ptr window, i32 shape, i32 x, i32 y, i32 w, i32 h, i32 r, u32 color) from "libminigui_minux.so";
+extern i32 mgs_clip(ptr window, i32 x, i32 y, i32 w, i32 h, i32 reset) from "libminigui_minux.so";
+extern i32 mgs_font_text(ptr window, i32 x, i32 y, cstr label, u32 color, i32 size, i32 bold, i32 paint, i32 fixedFont) from "libminigui_minux.so";
+extern i32 mgs_text_box(ptr window, i32 x, i32 y, i32 w, i32 h, cstr label, u32 color, i32 size, i32 weight, i32 center) from "libminigui_minux.so";
+extern i32 mgs_present(ptr window) from "libminigui_minux.so";
+
+struct Window
+{
+    dynamic handle;
+    int width;
+    int height;
+    int dpi;
+    bool closed;
+    dynamic packet;
+    string clipboard;
+    dynamic application;
+    dynamic nativeWindow;
+}
+
+int flag(bool value) { if (value) { return 1; } return 0; }
+
+dynamic open(string title, int width, int height, bool transient = false,
+             int percent = 0, dynamic placement = null, bool centered = false)
+{
+    if (width < 1 || height < 1 || width > 4096 || height > 4096 || width * height > 4194304)
+    { return error(7100, "Invalid MinUX window size"); }
+    dynamic handle = mgs_create(title, width, height);
+    if (handle == 0) { return error(7104, "Launch the window from the MinUX desktop"); }
+    return Window(handle, width, height, 96, false, bytes(20,0), "", null, null);
+}
+
+// Root controls and surface pixels share the desktop input pipe. The native
+// host composites controls with each frame and forwards their events to the
+// same Application dispatcher used by the standalone MiniGui backend.
+dynamic hostApplication(dynamic window, string id)
+{
+    if (window.closed) { return error(7182, "Surface has already closed"); }
+    if (window.application == null)
+    {
+        dynamic app = gui.Application.create();
+        window.nativeWindow = gui.Window.create(app, id, "", window.width, window.height);
+        window.application = app;
+    }
+    return window.application;
+}
+
+dynamic close(dynamic window)
+{
+    if (!window.closed && window.application != null) { gui.Application.dispose(window.application); }
+    if (!window.closed) { mgs_close(window.handle); }
+    window.closed = true;
+    window.handle = 0;
+    window.clipboard = "";
+    return true;
+}
+
+dynamic poll(dynamic window)
+{
+    if (window.closed) { return types.event("close"); }
+    dynamic p = window.packet;
+    int kind = mgs_poll(window.handle, p);
+    if (kind < 0) { return error(7105, "MinUX desktop channel closed"); }
+    if (kind == 4)
+    {
+        if (window.application != null) { gui.Application.pump(window.application, false); }
+        return types.event("none");
+    }
+    if (kind == 0) { return types.event("none"); }
+    if (kind == 1) { return types.event("close"); }
+    int x = bin.readU32LE(p,4);
+    int y = bin.readU32LE(p,8);
+    if (kind == 3)
+    {
+        window.width = x;
+        window.height = y;
+        if (window.application != null) { gui.Application.resizeWindow(window.application, window.nativeWindow, x, y); }
+        return types.event("resize","",0,0,0,x,y);
+    }
+    int key = bin.readU32LE(p,0);
+    if (kind == 10)
+    {
+        string input = "";
+        if (p[16] != 0) { input = decode(slice(p,16,1)); }
+        int mods = p[12];
+        fillBytes(p,0,len(p),0);
+        return types.keyEvent(key,input,(mods & 2)!=0,(mods & 1)!=0,(mods & 4)!=0);
+    }
+    string name = "mouse";
+    if (kind == 7) { name = "mouseup"; }
+    if (kind == 8) { name = "move"; }
+    return types.event(name,"",key,x,y);
+}
+
+dynamic present(dynamic window)
+{
+    if (window.closed || mgs_present(window.handle) == 0)
+    { return error(7105, "MinUX desktop presentation failed"); }
+    return true;
+}
+
+dynamic setTitle(dynamic window, string title)
+{
+    if (window.closed) { return false; }
+    mgs_set_title(window.handle,title);
+    return true;
+}
+
+dynamic clear(dynamic window, int color) { return !window.closed && mgs_shape(window.handle, 0, 0, 0, 0, 0, 0, color) != 0; }
+dynamic rect(dynamic window, int x, int y, int width, int height, int color)
+{ return !window.closed && mgs_shape(window.handle, 1, x, y, width, height, 0, color) != 0; }
+dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
+{ return !window.closed && mgs_shape(window.handle, 2, x1, y1, x2, y2, 0, color) != 0; }
+dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)
+{ return !window.closed && mgs_shape(window.handle, 3, x, y, width, height, radius, color) != 0; }
+dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
+{ return !window.closed && mgs_shape(window.handle, 4, x, y, width, height, 0, color) != 0; }
+
+dynamic clip(dynamic window, int x, int y, int width, int height)
+{ return !window.closed && mgs_clip(window.handle, x, y, width, height, 0) != 0; }
+dynamic resetClip(dynamic window) { return !window.closed && mgs_clip(window.handle, 0, 0, 0, 0, 1) != 0; }
+
+dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false, string family = "")
+{
+    if (window.closed) { return false; }
+    mgs_font_text(window.handle, x, y, label, color, size, flag(bold), 1, flag(family != "" && family != "Segoe UI"));
+    return true;
+}
+
+int measureText(dynamic window, string label, int size, bool bold, string family)
+{
+    if (window.closed) { return 0; }
+    return mgs_font_text(window.handle, 0, 0, label, 0, size, flag(bold), 0, flag(family != "" && family != "Segoe UI"));
+}
+
+dynamic textBox(dynamic window, int x, int y, int width, int height, string label,
+    int color, int size, int weight, bool center, bool ellipsis)
+{
+    return !window.closed &&
+        mgs_text_box(window.handle, x, y, width, height, label, color, size,
+                     weight, flag(center)) != 0;
+}
+
+// MinUX gives each window its own clipboard and owns window placement.
+dynamic getClipboardText(dynamic window) { return window.clipboard; }
+dynamic setClipboardText(dynamic window, string value) { window.clipboard = value; return true; }
+bool focus(dynamic window) { return !window.closed; }
+bool setPointer(dynamic window, string shape) { return false; }
+dynamic windowPlacement(dynamic window) { return null; }
+dynamic polygon(dynamic window, dynamic points, int color) { return false; }
+dynamic bitmap(dynamic window, int x, int y, int w, int h, string path) { return false; }
+dynamic alphaBitmap(dynamic window, int x, int y, int w, int h, string key, dynamic bmp) { return false; }
+dynamic pickFile(dynamic window, bool save, string path) { return error(7101,"No MinUX surface file picker"); }
+dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLabel) { return false; }
+bool trayBackground(dynamic window) { return false; }
+dynamic setTrayBackground(dynamic window,bool hidden) { return false; }
+dynamic trayBalloon(dynamic window,string title,string body,string severity,int duration) { return false; }
+dynamic showError(string title,string message) { return false; }
+dynamic openExternal(dynamic window,string url) { return error(7162,"No MinUX external link handler"); }

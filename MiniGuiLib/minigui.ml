@@ -7334,6 +7334,7 @@ extern function mg_message(owner as ptr, title as cstr, message as cstr, buttons
 /// @internal
 #if TARGET_OS == "minux"
 extern function mg_modal(window as ptr, owner as ptr, enabled as int) from "libminigui_minux.so" returns void
+extern function mg_choose_menu(owner as ptr, items as cstr) from "libminigui_minux.so" returns int
 #else
 extern function mg_modal(window as ptr, owner as ptr, enabled as int) from "$ORIGIN/libminigui_gtk.so" returns void
 extern function mg_center_on_screen(window as ptr, owner as ptr) from "$ORIGIN/libminigui_gtk.so" returns void
@@ -9578,6 +9579,11 @@ struct Control
     css = css + " button:hover { background: " + colors[2] + "; } button:active { background: " + colors[3] + "; }"
     css = css + " button:disabled { background: " + colors[6] + "; border-color: " + colors[7] + "; color: " + colors[8] + "; }"
     return mg_property(control.handle, "css", css, 0) != 0
+#elif TARGET_OS == "minux"
+    for i = 0 to 8
+      mg_property(control.handle, "palette", colors[i], i)
+    end for
+    return true
 #else
     return false
 #endif
@@ -9586,7 +9592,7 @@ struct Control
   /// Enables word wrapping for a native label.
   static function setTextWrap(control, wrapped)
     if control is void or control.kind != "Label" then return false end if
-#if TARGET_OS == "linux"
+#if TARGET_OS == "linux" or TARGET_OS == "minux"
     value = 0
     if wrapped then value = 1 end if
     return mg_property(control.handle, "wrapText", "", value) != 0
@@ -9905,6 +9911,8 @@ end struct
 function _runCustomModal(dialog, onIdle, context, initialFocus)
 #if TARGET_OS == "linux"
   if dialog.okButton is not void then mg_dialog_default(dialog.window.handle, dialog.okButton.handle) end if
+#elif TARGET_OS == "minux"
+  if dialog.okButton is not void then mg_property(dialog.okButton.handle, "default", "", 1) end if
 #endif
   Window.show(dialog.window)
   if initialFocus is not void then Control.focus(initialFocus) end if
@@ -9925,7 +9933,7 @@ struct Dialog
   /// Displays a native popup at the pointer. Items are [id, label, checked]
   /// and id zero inserts a separator. Dismissal returns zero.
   static function chooseMenu(owner, items)
-#if TARGET_OS == "linux"
+#if TARGET_OS == "linux" or TARGET_OS == "minux"
     if not Window.isOpen(owner) or len(items) == 0 then return 0 end if
     rows = sb.StringBuilder.new()
     for each item in items

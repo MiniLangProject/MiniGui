@@ -1,19 +1,32 @@
 # Windows, Linux and MinUX builds
 
 MiniGui uses one MSON format and one public MiniLang API. The compiler selects
-the runtime with `--target windows-x64` or `--target linux-x64`. Generated source
-contains conditional Windows callback wiring and can be reused for either target.
+the runtime with `--target windows-x64`, `--target linux-x64` or
+`--target minux-x64`. Generated source contains conditional callback
+wiring and can be reused across targets.
 
-Starting with MiniGui 0.1.1, `--target minux-x64` selects a native MinUX desktop bridge.
-On Linux/WSL run `python3 tools/build_minux_native.py --minux-root ../../MinUX`;
-the output is `build/native/minux-x64/libminigui_minux.so`. Install it into
+The 0.7.0 SDK includes the native MinUX desktop bridge.
+To rebuild on Linux or WSL run `python3 -B tools/build_minux_native.py --minux-root ../../MinUX`.
+The output is `build/native/minux-x64/libminigui_minux.so`. Install it into
 MinUX `/lib` and launch the ELF through the native desktop app channel. The CLI
 also accepts MinUX as a host target and bundles the library beside cross-built
 applications for deployment to `/lib`.
 
+For the surface renderer the build also needs Python Pillow and the Roboto
+Regular and Medium fonts (Debian packages python3-pil and fonts-roboto-unhinted).
+Ship Roboto-NOTICE.txt and LICENSE-MinUX-Interface.txt with the library.
+
+MiniGuiLib.surface on MinUX supports a single owner-drawn window with
+clipped shapes, proportional labels, fixed-width terminal text and input
+from the desktop. The bridge composites MiniGui controls and modal panels
+over the application's pixels and presents a private backbuffer over the
+shared or inline MinUX paint protocol. It waits for the matching acknowledgement
+before reusing a frame. The clipboard is window-local. Surface bitmaps,
+polygons, the tray, external links and native file picking are unavailable.
+
 Native controls and modals use snapshot/command records. There is one independent
-window per process; path/color dialogs use text entry. Unsupported WebView, tray,
-editor and canvas controls report an error. Widgets retain native limits and
+window per process. Standalone path and color dialogs use text entry.
+WebView, tray and editor controls remain unsupported. Widgets retain native limits and
 UI-thread affinity. Stdout is reserved for frames. See the compiler's
 [MinUX guide](../../MiniLangCompilerPy/docs/MINUX.md) for native libraries,
 WAV/AVI output and guest acceptance checks.

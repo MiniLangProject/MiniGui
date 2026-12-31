@@ -3,6 +3,8 @@ package MiniGuiLib.view_host;
 import "minigui.ml" as gui;
 #if TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY)
 import "surface_linux.ml2" as desktop;
+#elif TARGET_OS == "minux"
+import "surface_minux.ml2" as desktop;
 #endif
 
 struct ContentHost
@@ -29,6 +31,9 @@ dynamic fromSurface(dynamic window, string id, dynamic bounds)
 #if TARGET_OS == "windows"
     if (window.closed) { return error(7182, "Surface has already closed"); }
     return create(window.application, window.nativeWindow, id, bounds);
+#elif TARGET_OS == "minux"
+    dynamic app = desktop.hostApplication(window, id);
+    return create(app, window.nativeWindow, id, bounds);
 #elif TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY)
     dynamic app = desktop.hostApplication(window);
     return create(app, app.surfaceRoot, id, bounds);

@@ -136,9 +136,12 @@ if ($IncludeMinux) {
   } else {
     Invoke-Capture $Compiler @($ToolSource, $MinuxTool, "-I", $Root, "-I", $CompilerRoot, "--target", "minux-x64", "--pack")
   }
-  Copy-Path (Join-Path $Root "tools/build_minux_native.py") (Join-Path $PackageDir "tools/build_minux_native.py")
+  foreach ($tool in 'build_minux_native.py','minux_font.py') {
+    Copy-Path (Join-Path $Root "tools/$tool") (Join-Path $PackageDir "tools/$tool")
+  }
 }
 
+Copy-Path (Join-Path $Root "native") (Join-Path $PackageDir "native")
 foreach ($temporary in @(Get-ChildItem -LiteralPath $PackageDir -Recurse -Directory | Where-Object Name -In @('build','tmp'))) {
   $resolvedTemporary = [IO.Path]::GetFullPath($temporary.FullName)
   if (-not $resolvedTemporary.StartsWith($PackageDir.TrimEnd('\')+'\', [StringComparison]::OrdinalIgnoreCase)) {
@@ -147,14 +150,15 @@ foreach ($temporary in @(Get-ChildItem -LiteralPath $PackageDir -Recurse -Direct
   if (Test-Path -LiteralPath $resolvedTemporary) { Remove-Item -LiteralPath $resolvedTemporary -Recurse -Force }
 }
 
-Copy-Path (Join-Path $Root "native") (Join-Path $PackageDir "native")
 Copy-Path (Join-Path $Root "build/native/windows-x64/minigui_extra.dll") (Join-Path $PackageDir "build/native/windows-x64/minigui_extra.dll")
 Copy-Path (Join-Path $Root "build/native/windows-x64/minigui_desktop.dll") (Join-Path $PackageDir "build/native/windows-x64/minigui_desktop.dll")
 if (Test-Path (Join-Path $Root "build/native/linux-x64/libminigui_gtk.so")) {
   Copy-Path (Join-Path $Root "build/native/linux-x64/libminigui_gtk.so") (Join-Path $PackageDir "build/native/linux-x64/libminigui_gtk.so")
 }
 if ($IncludeMinux) {
-  Copy-Path (Join-Path $Root "build/native/minux-x64/libminigui_minux.so") (Join-Path $PackageDir "build/native/minux-x64/libminigui_minux.so")
+  foreach ($file in 'libminigui_minux.so','Roboto-NOTICE.txt','LICENSE-MinUX-Interface.txt') {
+    Copy-Path (Join-Path $Root "build/native/minux-x64/$file") (Join-Path $PackageDir "build/native/minux-x64/$file")
+  }
 }
 $packageRevision = (& git -C $Root rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify MiniGui source revision' }

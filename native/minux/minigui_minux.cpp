@@ -12,10 +12,16 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <user/gui_protocol.h>
+#include "hosted.h"
 
 using namespace MinUX::user::gui;
 static const int64_t INT32_MIN = -2147483647LL - 1;
 static const int64_t INT32_MAX = 2147483647LL;
+struct DrawOp {
+  int op, x, y, w, h;
+  unsigned color;
+  char text[96];
+};
 struct Node {
   Node *parent;
   int64_t id;
@@ -24,6 +30,11 @@ struct Node {
   char kind[32], text[1024], columns[256];
   char **rows;
   int count, capacity;
+  int size, weight, borderWidth, first, cursor, wrap;
+  unsigned fg, bg, border, palette[9];
+  Node *previousModal, *previousFocus, *defaultButton;
+  DrawOp *drawing;
+  int ops, maxOps;
 };
 static Node **nodes, *window, *modal_node;
 static char *dialog_result;
@@ -36,6 +47,10 @@ static int64_t event_id, event_type, event_value, event_extra;
 static char event_text[1024], input_line[4096];
 static size_t input_length;
 static int dropping_line;
+static Node *focusNode, *pressedNode, *comboNode, *hoverNode;
+static int hostPoll(int wait);
+static int hostProperty(Node *, const char *, const char *, int);
+static unsigned parseColor(const char *, unsigned);
 
 static void text(char *out, size_t size, const char *value) {
   if (!size)
@@ -46,6 +61,8 @@ static void text(char *out, size_t size, const char *value) {
   if (n)
     memcpy(out, value, n);
   out[n] = 0;
+  if (hostSurface())
+    return; // Pixel surfaces never serialize the label.
   // Protocol records are line delimited. Never let text inject commands.
   for (size_t i = 0; i < n; i++)
     if (out[i] == '\r' || out[i] == '\n')
@@ -64,6 +81,12 @@ static Node *find(uint32_t id) {
   return 0;
 }
 static int kind(const char *name) {
+  if (hostSurface()) {
+    if (!strcmp(name, "PasswordBox") || !strcmp(name, "TextArea"))
+      return GuiWidgetTextBox;
+    if (!strcmp(name, "DrawingCanvas"))
+      return GuiWidgetPanel;
+  }
   if (!strcmp(name, "Window"))
     return -1;
   if (!strcmp(name, "Label"))
@@ -200,6 +223,18 @@ static int publish() {
   return 1;
 }
 
+// Desktop children may have no HOME and older MinUX passwd files do not
+// expose a pw_dir field. Resolve the logged-in user as the desktop does.
+extern "C" const char *mgs_user_home() {
+  static char home[128];
+  char name[32];
+  if (MinUX::user::getUserName(name, sizeof(name)) != 0 || !name[0] ||
+      !MinUX::user::getUserHomeDirectory(home, sizeof(home)) ||
+      !strcmp(home, "/"))
+    return "";
+  return home;
+}
+
 extern "C" int64_t mg_init() {
   pthread_mutex_lock(&mutex);
   int ok = !isatty(0) && !isatty(1);
@@ -215,10 +250,11 @@ extern "C" void *mg_create(const char *name, void *parent, int64_t id,
   pthread_mutex_lock(&mutex);
   int type = name ? kind(name) : 0;
   Node *p = valid(parent), *n = 0;
-  if (!type || (type == -1 && window && window->alive) || (type != -1 && !p) ||
-      id <= 0 || id > INT32_MAX || find(id) || width < 0 || height < 0 ||
-      width > 32767 || height > 32767 || x < INT32_MIN || x > INT32_MAX ||
-      y < INT32_MIN || y > INT32_MAX || count >= 4096) {
+  if (!type || (type == -1 && window && window->alive && !hostSurface()) ||
+      (type != -1 && !p) || id <= 0 || id > INT32_MAX || find(id) ||
+      width < 0 || height < 0 || width > 32767 || height > 32767 ||
+      x < INT32_MIN || x > INT32_MAX || y < INT32_MIN || y > INT32_MAX ||
+      count >= 4096) {
     errno = ENOTSUP;
     goto done;
   }
@@ -243,11 +279,31 @@ extern "C" void *mg_create(const char *name, void *parent, int64_t id,
   n->height = height;
   n->selected = -1;
   n->maximum = 100;
+  n->size = 14;
+  n->weight = 400;
+  n->fg = 0xeef1f7;
+  n->bg = 0x171b21;
+  n->border = 0x333a46;
+  if (type == GuiWidgetTextBox) {
+    n->bg = 0x0f1217;
+    n->borderWidth = 1;
+  }
+  n->palette[1] = 0x1f232b;
+  n->palette[2] = 0x262c37;
+  n->palette[3] = 0x2f3746;
+  n->palette[4] = 0x333a46;
+  n->palette[5] = 0xd5dae4;
+  n->palette[6] = 0x1b1f26;
+  n->palette[7] = 0x262c36;
+  n->palette[8] = 0x5c6472;
   text(n->kind, sizeof(n->kind), name);
   text(n->text, sizeof(n->text), value);
+  n->cursor = strlen(n->text);
   nodes[count++] = n;
-  if (type == -1)
+  if (type == -1 && (!window || !window->alive))
     window = n;
+  else if (type == -1)
+    n->visible = 0;
   dirty = 1;
 done:
   pthread_mutex_unlock(&mutex);
@@ -276,6 +332,9 @@ extern "C" void mg_destroy(void *handle) {
       for (Node *p = nodes[i]; p; p = p->parent)
         if (p == n) {
           nodes[i]->alive = 0;
+          memset(nodes[i]->text, 0, sizeof(nodes[i]->text));
+          free(nodes[i]->drawing);
+          nodes[i]->drawing = 0;
           break;
         }
   dirty = 1;
@@ -301,7 +360,10 @@ extern "C" void mg_text(void *handle, const char *value) {
   pthread_mutex_lock(&mutex);
   Node *n = valid(handle);
   if (n) {
+    memset(text_result, 0, sizeof(text_result));
+    memset(n->text, 0, sizeof(n->text));
     text(n->text, sizeof(n->text), value);
+    n->cursor = strlen(n->text);
     dirty = 1;
   }
   pthread_mutex_unlock(&mutex);
@@ -309,6 +371,7 @@ extern "C" void mg_text(void *handle, const char *value) {
 extern "C" const char *mg_get_text(void *handle) {
   pthread_mutex_lock(&mutex);
   Node *n = valid(handle);
+  memset(text_result, 0, sizeof(text_result));
   text(text_result, sizeof(text_result), n ? n->text : "");
   pthread_mutex_unlock(&mutex);
   return text_result;
@@ -325,7 +388,7 @@ extern "C" void mg_columns(void *handle, const char *value) {
 static void clear(Node *n) {
   for (int i = 0; i < n->count; i++)
     free(n->rows[i]);
-  n->count = 0;
+  n->count = n->first = 0;
   n->selected = -1;
   dirty = 1;
 }
@@ -414,7 +477,9 @@ extern "C" int64_t mg_property(void *handle, const char *key, const char *value,
     } else if (!strcmp(key, "image") || !strcmp(key, "source")) {
       text(n->text, sizeof(n->text), value);
       result = 1;
-    } else
+    } else if (hostSurface())
+      result = hostProperty(n, key, value, number);
+    else
       errno = ENOTSUP;
     if (result)
       dirty = 1;
@@ -443,9 +508,31 @@ extern "C" int mg_video_target(void *handle) {
   pthread_mutex_unlock(&mutex);
   return ok;
 }
-extern "C" void mg_draw(void *, int64_t, double, double, double, double,
-                        const char *, const char *) {
-  errno = ENOTSUP;
+extern "C" void mg_draw(void *handle, int64_t op, double x, double y, double w,
+                        double h, const char *color, const char *value) {
+  Node *n = valid(handle);
+  if (!hostSurface() || !n) {
+    errno = ENOTSUP;
+    return;
+  }
+  dirty = 1;
+  if (!op) {
+    n->ops = 0;
+    return;
+  }
+  if (n->ops == n->maxOps) {
+    if (n->maxOps >= 65536)
+      return;
+    int capacity = n->maxOps ? 2 * n->maxOps : 64;
+    void *p = realloc(n->drawing, capacity * sizeof(DrawOp));
+    if (!p)
+      return;
+    n->drawing = (DrawOp *)p;
+    n->maxOps = capacity;
+  }
+  auto &d = n->drawing[n->ops++];
+  d = {(int)op, (int)x, (int)y, (int)w, (int)h, parseColor(color, n->fg), {}};
+  text(d.text, sizeof(d.text), value);
 }
 extern "C" int64_t mg_format(void *, int64_t, int64_t, const char *, int64_t,
                              int64_t) {
@@ -497,7 +584,19 @@ extern "C" int64_t mg_poll(int64_t);
 extern "C" void mg_modal(void *handle, void *, int64_t enabled) {
   pthread_mutex_lock(&mutex);
   Node *n = valid(handle);
-  modal_node = enabled ? n : 0;
+  if (hostSurface() && n) {
+    if (enabled) {
+      n->previousModal = modal_node;
+      n->previousFocus = focusNode;
+      modal_node = n;
+      focusNode = 0;
+    } else {
+      modal_node = valid(n->previousModal);
+      focusNode = valid(n->previousFocus);
+    }
+    pressedNode = comboNode = hoverNode = 0;
+  } else
+    modal_node = enabled ? n : 0;
   dirty = 1;
   pthread_mutex_unlock(&mutex);
 }
@@ -510,8 +609,12 @@ static int64_t dialog(void *parent, const char *title, const char *message,
     return 0;
   Node *previous = modal_node;
   const int64_t base = 0x7fff0000;
-  Node *panel = (Node *)mg_create("Dialog", owner, base, title, 20, 20, 440,
-                                  input ? 160 : 130);
+  const bool hosted = hostSurface() != nullptr;
+  if (hosted && message && strlen(message) >= sizeof(Node::text))
+    return 0;
+  int height = hosted ? (input ? 306 : 266) : (input ? 160 : 130);
+  Node *panel = (Node *)mg_create("Dialog", owner, base, title, 20, 20,
+                                  hosted ? 664 : 440, height);
   if (!panel)
     return 0;
   Node *label =
@@ -519,6 +622,12 @@ static int64_t dialog(void *parent, const char *title, const char *message,
   Node *entry = input ? (Node *)mg_create("TextBox", panel, base + 2, initial,
                                           12, 62, 410, 26)
                       : 0;
+  if (hosted && label) {
+    mg_bounds(label, 18, 46, 628, 149);
+    label->wrap = 1;
+    if (entry)
+      mg_bounds(entry, 18, 204, 628, 32);
+  }
   const char *names[3] = {"OK", "Cancel", 0};
   int codes[3] = {1, 2, 0}, number = 1;
   if (!strcmp(buttons, "okCancel"))
@@ -546,11 +655,17 @@ static int64_t dialog(void *parent, const char *title, const char *message,
   }
   int ok = label && (!input || entry);
   for (int i = 0; i < number; i++)
-    if (!mg_create("Button", panel, base + 10 + i, names[i], 12 + i * 110,
-                   input ? 112 : 82, 100, 28))
+    if (!mg_create("Button", panel, base + 10 + i, names[i],
+                   hosted ? 656 - (number - i) * 114 : 12 + i * 110,
+                   hosted ? height - 52 : (input ? 112 : 82), 100,
+                   hosted ? 34 : 28))
       ok = 0;
   int result = 2;
   mg_modal(panel, owner, 1);
+  if (hosted && input) {
+    focusNode = entry;
+    panel->defaultButton = find(base + 10);
+  }
   while (ok) {
     int kind = mg_poll(1);
     if (!kind)
@@ -566,8 +681,11 @@ static int64_t dialog(void *parent, const char *title, const char *message,
   dialog_result = 0;
   if (input && result == 1 && entry)
     dialog_result = strdup(entry->text);
+  if (hostSurface())
+    mg_modal(panel, owner, 0);
   mg_destroy(panel);
-  mg_modal(previous, owner, previous != 0);
+  if (!hostSurface())
+    mg_modal(previous, owner, previous != 0);
   return result;
 }
 extern "C" int64_t mg_message(void *parent, const char *title,
@@ -580,7 +698,8 @@ extern "C" int64_t mg_message(void *parent, const char *title,
 // Display the filter as guidance and preserve the caller's working directory.
 extern "C" const char *mg_file_dialog(void *parent, int64_t save,
                                       const char *title, const char *filter,
-                                      const char *initial, const char *extension) {
+                                      const char *initial,
+                                      const char *extension) {
   const char *caption = save ? "Save file" : "Open file";
   if (initial && strlen(initial) >= sizeof(Node::text)) {
     errno = ENAMETOOLONG;
@@ -723,6 +842,8 @@ static int command(const char *line) {
   return event_type;
 }
 extern "C" int64_t mg_poll(int64_t wait) {
+  if (hostSurface())
+    return hostPoll(wait);
   for (;;) {
     pthread_mutex_lock(&mutex);
     int ok = publish();
@@ -776,6 +897,8 @@ extern "C" void mg_shutdown() {
   pthread_mutex_lock(&mutex);
   for (size_t i = 0; i < count; i++) {
     clear(nodes[i]);
+    free(nodes[i]->drawing);
+    memset(nodes[i]->text, 0, sizeof(nodes[i]->text));
     free(nodes[i]->rows);
     free(nodes[i]);
   }
@@ -785,6 +908,9 @@ extern "C" void mg_shutdown() {
   free(dialog_result);
   dialog_result = 0;
   modal_node = 0;
+  focusNode = pressedNode = comboNode = hoverNode = 0;
+  memset(text_result, 0, sizeof(text_result));
+  event_type = 0;
   nodes = 0;
   window = 0;
   count = capacity = 0;
@@ -794,3 +920,5 @@ extern "C" void mg_shutdown() {
   dirty = failed = 0;
   pthread_mutex_unlock(&mutex);
 }
+
+#include "hosted_controls.inc"

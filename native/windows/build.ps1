@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [CmdletBinding()]
-param([string]$OutputDir = "$PSScriptRoot/../../build/native/windows-x64")
+param([string]$OutputDir = "")
+if (-not $OutputDir) { $OutputDir = Join-Path $PSScriptRoot '../../build/native/windows-x64' }
 $ErrorActionPreference = 'Stop'
 $OutputDir = [IO.Path]::GetFullPath($OutputDir)
 New-Item -ItemType Directory -Force $OutputDir | Out-Null
