@@ -576,6 +576,59 @@ extern "C" int64_t mg_message(void *parent, const char *title,
   return dialog(parent, title ? title : "Message", message ? message : "",
                 buttons ? buttons : "ok", 0, "");
 }
+// The MinUX desktop offers a text entry overlay, not a file browser.
+// Display the filter as guidance and preserve the caller's working directory.
+extern "C" const char *mg_file_dialog(void *parent, int64_t save,
+                                      const char *title, const char *filter,
+                                      const char *initial, const char *extension) {
+  const char *caption = save ? "Save file" : "Open file";
+  if (initial && strlen(initial) >= sizeof(Node::text)) {
+    errno = ENAMETOOLONG;
+    return "";
+  }
+  if (dialog(parent, title && *title ? title : caption,
+             filter && *filter ? filter : "Enter the full file path",
+             "okCancel", 1, initial ? initial : "") != 1 ||
+      !dialog_result || !*dialog_result)
+    return "";
+  const char *name = strrchr(dialog_result, '/');
+  name = name ? name + 1 : dialog_result;
+  if (!*name)
+    return "";
+  if (save && extension && *extension && !strchr(name, '.')) {
+    if (*extension == '.')
+      ++extension;
+    size_t n = strlen(dialog_result), m = strlen(extension);
+    if (!m || strchr(extension, '/') || n + 1 + m >= sizeof(Node::text)) {
+      errno = EINVAL;
+      return "";
+    }
+    char *expanded = (char *)realloc(dialog_result, n + 2 + m);
+    if (!expanded)
+      return "";
+    dialog_result = expanded;
+    dialog_result[n] = '.';
+    memcpy(dialog_result + n + 1, extension, m + 1);
+  }
+  struct stat info = {};
+  if (stat(dialog_result, &info) == 0) {
+    if (!S_ISREG(info.st_mode))
+      return "";
+    if (save) {
+      // The confirmation overlay also resets dialog_result.
+      char *selected = dialog_result;
+      dialog_result = 0;
+      if (dialog(parent, "Replace file?", selected, "yesNo", 0, "") != 6) {
+        free(selected);
+        return "";
+      }
+      dialog_result = selected;
+    }
+  } else if (!save)
+    return "";
+  return dialog_result;
+}
+
 extern "C" const char *mg_dialog(void *parent, int64_t kind, const char *title,
                                  const char *initial) {
   if (kind < 0 || kind > 3) {
