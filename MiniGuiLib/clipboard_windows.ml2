@@ -79,7 +79,7 @@ extern void SetLastError(u32 code) from "kernel32.dll";
 /// @param count Number of elements in the input or output buffer.
 extern void RtlMoveMemory(ptr destination, ptr source, u64 count) from "kernel32.dll";
 
-/// Attach the Windows error code to a clipboard failure.
+/// Internal helper. Attach the Windows error code to a clipboard failure.
 /// Returns a MiniGui clipboard error.
 /// @param operation Native operation that failed.
 /// @param code Native error or hook status code.
@@ -90,7 +90,7 @@ dynamic nativeError(string operation, int code)
 
 // Caller always closes the clipboard, including when allocation or decoding
 // raises a MiniLang error. The OS owns the returned HGLOBAL; never free it.
-/// Copy and decode Unicode data while the clipboard is open.
+/// Internal helper. Copy and decode Unicode data while the clipboard is open.
 /// Returns copied text or a clipboard error.
 dynamic readOpenedText()
 {
@@ -128,7 +128,7 @@ dynamic getText(dynamic owner)
 
 // A successful return is the sole ownership-transfer point. The caller frees
 // the allocation on failure, but never after SetClipboardData succeeds.
-/// Transfer the allocated Unicode buffer to the open clipboard.
+/// Internal helper. Transfer the allocated Unicode buffer to the open clipboard.
 /// @param memory Global allocation for Unicode text.
 dynamic publishOpenedText(dynamic memory)
 {

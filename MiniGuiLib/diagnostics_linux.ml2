@@ -62,7 +62,7 @@ struct CpuTimes
     int timestampMs;
 }
 
-/// Linux backend. Parse a decimal procfs counter.
+/// Internal helper. Linux backend. Parse a decimal procfs counter.
 /// @param field Decimal field from procfs.
 /// @returns Parsed counter or error 7191 for invalid input.
 int decimal(string field)
@@ -79,7 +79,7 @@ int decimal(string field)
     return number;
 }
 
-/// Linux backend. Read a bounded procfs file as bytes.
+/// Internal helper. Linux backend. Read a bounded procfs file as bytes.
 /// Returns file contents or a diagnostic error.
 /// @param path File path for this operation.
 dynamic readProc(string path)
@@ -98,7 +98,7 @@ dynamic readProc(string path)
     return error(7191,"Oversized procfs record");
 }
 
-/// Linux backend. Isolate stat fields after the parenthesized process name.
+/// Internal helper. Linux backend. Isolate stat fields after the parenthesized process name.
 /// Returns the remaining fields in kernel order.
 /// @param path File path for this operation.
 dynamic statFields(string path)
@@ -114,7 +114,7 @@ dynamic statFields(string path)
     return fields;
 }
 
-/// Linux backend. Convert Linux scheduler ticks to 100 ns units.
+/// Internal helper. Linux backend. Convert Linux scheduler ticks to 100 ns units.
 /// Returns a timestamped CPU sample.
 /// @param path File path for this operation.
 /// @param id Native thread ID belonging to this process.
@@ -165,7 +165,7 @@ dynamic processThreads()
     return ids.toArray();
 }
 
-/// Linux backend. Extract the first numeric value following a named procfs label.
+/// Internal helper. Linux backend. Extract the first numeric value following a named procfs label.
 /// @param lines Lines from the relevant procfs file.
 /// @param key Field prefix including its delimiter.
 /// @returns Field value or -1 when missing.

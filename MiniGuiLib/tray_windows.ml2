@@ -95,7 +95,7 @@ struct Tray
     int balloonUntil;
 }
 
-/// Copy text into a fixed-width Unicode notification field.
+/// Internal helper. Copy text into a fixed-width Unicode notification field.
 /// @param data Writable notification record.
 /// @param offset Starting byte in the notification record.
 /// @param units Available UTF-16 code units.
@@ -111,7 +111,7 @@ dynamic utf16Field(dynamic data,int offset,int units,string value)
     return true;
 }
 
-/// Construct the native notification icon record.
+/// Internal helper. Construct the native notification icon record.
 /// Returns serialized Win32 icon data.
 /// @param tray Notification icon state.
 /// @param flags Native option bits.
@@ -195,7 +195,7 @@ dynamic expire(dynamic tray,int now)
     return Shell_NotifyIconW(1,iconData(tray,0x10));
 }
 
-/// Decode a signed mouse coordinate from the tray callback.
+/// Internal helper. Decode a signed mouse coordinate from the tray callback.
 /// @param value Text or packed coordinate to encode or decode.
 /// @returns Signed screen coordinate.
 int coordinate(int value)

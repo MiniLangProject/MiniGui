@@ -110,7 +110,7 @@ dynamic findTarget(dynamic targets, int x, int y)
     return null;
 }
 
-/// Forget the pressed header and current drop target.
+/// Internal helper. Forget the pressed header and current drop target.
 /// @param state State returned by create for this docking workspace.
 /// @returns True when the operation succeeds.
 bool resetDrag(dynamic state)

@@ -215,7 +215,7 @@ dynamic threadStackLimits()
     return StackLimits(raw.readU64LE(low,0),raw.readU64LE(high,0));
 }
 
-/// Windows backend. Unpack process or thread FILETIME counters for one native handle.
+/// Internal helper. Windows backend. Unpack process or thread FILETIME counters for one native handle.
 /// Returns a CpuTimes with a creation stamp for lifetime checks.
 /// @param handle Native resource handle.
 /// @param id Native thread ID belonging to this process.

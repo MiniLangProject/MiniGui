@@ -53,7 +53,7 @@ dynamic create(dynamic workspace, string id, dynamic docked, dynamic factory,
     return DockHost(workspace, id, docked, null, null, factory, context, onDetach, null);
 }
 
-/// Hide the floating window when its pane leaves floating mode.
+/// Internal helper. Hide the floating window when its pane leaves floating mode.
 /// @param pane Host of the affected pane.
 /// @returns True when the operation succeeds.
 bool hideFloating(dynamic pane)
@@ -64,7 +64,7 @@ bool hideFloating(dynamic pane)
     return true;
 }
 
-/// Handle the floating window close request without losing the pane model.
+/// Internal helper. Handle the floating window close request without losing the pane model.
 /// @param pane Host of the affected pane.
 /// @param event Normalized input or window event.
 dynamic closeFloating(dynamic pane, dynamic event)
@@ -80,7 +80,7 @@ dynamic closeFloating(dynamic pane, dynamic event)
     return hideFloating(pane);
 }
 
-/// Change visibility of the content mounted in the dock.
+/// Internal helper. Change visibility of the content mounted in the dock.
 /// @param pane Host of the affected pane.
 /// @param value Input to convert or assign.
 /// @returns True when the operation succeeds.
@@ -90,7 +90,7 @@ bool dockedVisibility(dynamic pane, bool value)
     return true;
 }
 
-/// Arrange mounted content to fit the floating client area.
+/// Internal helper. Arrange mounted content to fit the floating client area.
 /// @param pane Host of the affected pane.
 /// @param event Normalized input or window event.
 dynamic resizeFloating(dynamic pane, dynamic event)
@@ -99,7 +99,7 @@ dynamic resizeFloating(dynamic pane, dynamic event)
     return hosts.arrange(pane.floating, geometry.Rect(0, 0, pane.window.width, pane.window.height));
 }
 
-/// Create a floating window and host on demand.
+/// Internal helper. Create a floating window and host on demand.
 /// Returns a floating content host or a docking error.
 /// @param pane Host of the affected pane.
 /// @param model Current pane model with the proposed floating bounds.

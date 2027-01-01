@@ -54,7 +54,7 @@ dynamic processThreads() { return backend.processThreads(); }
 /// Test whether this target implements process diagnostics.
 /// @returns True on Windows and Linux.
 bool available() { return false; }
-/// Report a request for unavailable process counters.
+/// Internal helper. Report a request for unavailable process counters.
 /// Returns error 7190.
 dynamic unsupported() { return error(7190,"Process diagnostics require Windows or Linux"); }
 /// Read the calling thread's operating system identity.

@@ -108,7 +108,7 @@ bool detach(dynamic host)
     return gui.Control.destroyTree(host.app, panel);
 }
 
-/// Release the host's mount or teardown guard.
+/// Internal helper. Release the host's mount or teardown guard.
 /// @param host Mounted content slot.
 /// @returns True when the operation succeeds.
 bool finishChange(dynamic host)

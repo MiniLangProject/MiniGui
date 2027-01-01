@@ -105,7 +105,7 @@ struct Window
     dynamic nativeWindow;
 }
 
-/// MinUX backend. Convert a Boolean option to a native flag.
+/// Internal helper. MinUX backend. Convert a Boolean option to a native flag.
 /// @param value Boolean to convert.
 /// @returns One if set, otherwise zero.
 int flag(bool value) { if (value) { return 1; } return 0; }

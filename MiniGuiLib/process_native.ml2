@@ -14,7 +14,7 @@ const PROCESS_ERROR = 7130;
 /// Upper bound on the copied child environment in bytes.
 const MAX_ENVIRONMENT_BYTES = 1048576;
 
-/// Write a little-endian integer into a native structure.
+/// Internal helper. Write a little-endian integer into a native structure.
 /// @param buffer Native structure bytes.
 /// @param offset Starting byte offset.
 /// @param value Integer field or text to encode.
@@ -25,7 +25,7 @@ dynamic putInteger(dynamic buffer, int offset, int value, int width)
     return true;
 }
 
-/// Read an unsigned little-endian field.
+/// Internal helper. Read an unsigned little-endian field.
 /// @param buffer Native structure bytes.
 /// @param offset Starting byte offset.
 /// @param width Size of the integer in bytes.
@@ -37,7 +37,7 @@ int getInteger(dynamic buffer, int offset, int width)
     return value;
 }
 
-/// Escape backslashes and quotes for one Windows command-line argument.
+/// Internal helper. Escape backslashes and quotes for one Windows command-line argument.
 /// @param value Integer field or text to encode.
 /// @returns Quoted argument or error 7130 for an embedded NUL.
 string quoteWindowsArgument(string value)
@@ -186,7 +186,7 @@ extern i32 RegGetValueW(ptr root,wstr subkey,wstr name,u32 flags,ptr kind,bytes 
 /// @returns Native address, handle or pointer-sized result.
 extern ptr ShellExecuteW(ptr owner,wstr operation,wstr file,wstr arguments,ptr directory,i32 show) from "shell32.dll";
 
-/// Resolve a program in the Windows system directory.
+/// Internal helper. Resolve a program in the Windows system directory.
 /// @param name Name to resolve.
 /// @returns Absolute file path or a lookup error.
 string systemExecutable(string name)
@@ -199,7 +199,7 @@ string systemExecutable(string name)
     return nativePaths.join(decode16Z(directory),name);
 }
 
-/// Read a string value from the selected Windows registry hive.
+/// Internal helper. Read a string value from the selected Windows registry hive.
 /// Returns the decoded value or a registry error.
 /// @param machine Select the machine-wide registry hive.
 /// @param key Registry subkey path.
@@ -217,7 +217,7 @@ dynamic registryString(bool machine,string key,string name)
     return decode16Z(output);
 }
 
-/// Launch a Windows tool with separate arguments and wait for completion.
+/// Internal helper. Launch a Windows tool with separate arguments and wait for completion.
 /// @param executable Application file to run.
 /// @param arguments Argument list without the program name.
 /// @returns Tool exit code or a process error.
@@ -243,7 +243,7 @@ int runWindowsTool(string executable,dynamic arguments)
     return getInteger(code,0,4);
 }
 
-/// Ask the Windows shell to start a program without waiting.
+/// Internal helper. Ask the Windows shell to start a program without waiting.
 /// @param executable Application file to run.
 /// @param arguments Argument list without the program name.
 dynamic openWindowsExecutable(string executable,dynamic arguments)
@@ -266,7 +266,7 @@ dynamic openWindowsExecutable(string executable,dynamic arguments)
     return true;
 }
 
-/// Convert launch text to Windows wide characters.
+/// Internal helper. Convert launch text to Windows wide characters.
 /// Returns terminated UTF-16 buffer.
 /// @param value Integer field or text to encode.
 dynamic wide(string value)
@@ -280,7 +280,7 @@ dynamic wide(string value)
     return buffer;
 }
 
-/// Copy the wide environment block with a one MiB bound.
+/// Internal helper. Copy the wide environment block with a one MiB bound.
 /// Returns an array of environment entries.
 /// @param address Starting native address.
 dynamic readWindowsEnvironment(dynamic address)
@@ -305,7 +305,7 @@ dynamic readWindowsEnvironment(dynamic address)
     return error(PROCESS_ERROR, "Process environment exceeds one MiB");
 }
 
-/// Compare folded UTF-8 environment entries for sorting.
+/// Internal helper. Compare folded UTF-8 environment entries for sorting.
 /// @param left First operand.
 /// @param right Second operand.
 /// @returns Negative, zero or positive ordering indicator.
@@ -325,7 +325,7 @@ int compareFoldedUtf8(string left, string right)
     return 0;
 }
 
-/// Prepare a child environment with the library path prepended.
+/// Internal helper. Prepare a child environment with the library path prepended.
 /// Returns terminated wide environment block.
 /// @param prefix Directory placed first in the library search path.
 dynamic windowsEnvironment(string prefix)
@@ -378,7 +378,7 @@ dynamic windowsEnvironment(string prefix)
     return output;
 }
 
-/// Duplicate a standard stream for inheritance by the child.
+/// Internal helper. Duplicate a standard stream for inheritance by the child.
 /// Returns an inheritable handle.
 /// @param kind Standard stream selector.
 /// @param input Select the standard input stream.
@@ -402,7 +402,7 @@ dynamic duplicateStandard(int kind, bool input)
     return getInteger(copied, 0, 8);
 }
 
-/// Dispatch the adjacent host using native process services.
+/// Internal helper. Dispatch the adjacent host using native process services.
 /// Returns the child exit status on Windows, or an error on failure.
 /// @param host Absolute path of the adjacent program.
 /// @param args Arguments forwarded to the child.
@@ -481,7 +481,7 @@ extern i32 execve(cstr path, bytes arguments, bytes environment) from "libc.so.6
 /// @returns Native address, handle or pointer-sized result.
 extern ptr __errno_location() from "libc.so.6";
 
-/// Read one 64-bit pointer from native memory.
+/// Internal helper. Read one 64-bit pointer from native memory.
 /// @param address Starting native address.
 /// @returns Address stored at the given location.
 int readPointer(dynamic address)
@@ -491,7 +491,7 @@ int readPointer(dynamic address)
     return getInteger(copied, 0, 8);
 }
 
-/// Build an environment with the plugin directory first in LD_LIBRARY_PATH.
+/// Internal helper. Build an environment with the plugin directory first in LD_LIBRARY_PATH.
 /// Returns an array of terminated environment entries.
 /// @param prefix Directory placed first in the library search path.
 dynamic linuxEnvironment(string prefix)
@@ -525,7 +525,7 @@ dynamic linuxEnvironment(string prefix)
     return error(PROCESS_ERROR, "Too many process environment entries");
 }
 
-/// Materialize pointers for an exec argument or environment vector.
+/// Internal helper. Materialize pointers for an exec argument or environment vector.
 /// Returns a native pointer vector ending in a null pointer.
 /// @param buffers Terminated byte buffers kept alive during the native call.
 dynamic pointerArray(dynamic buffers)
@@ -535,7 +535,7 @@ dynamic pointerArray(dynamic buffers)
     return output;
 }
 
-/// Dispatch the adjacent host using native process services.
+/// Internal helper. Dispatch the adjacent host using native process services.
 /// Returns the child exit status on Windows, or an error on failure.
 /// @param host Absolute path of the adjacent program.
 /// @param args Arguments forwarded to the child.

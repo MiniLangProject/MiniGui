@@ -26,7 +26,7 @@ struct RecordingWindow
     string clipboard;
 }
 
-/// SVG recording. Escape literal text for XML.
+/// Internal helper. SVG recording. Escape literal text for XML.
 /// @param value Text to escape for an SVG element.
 /// @returns Encoded text safe for SVG markup.
 string escaped(string value)
@@ -38,7 +38,7 @@ string escaped(string value)
     return value;
 }
 
-/// SVG recording. Convert a packed RGB value to SVG notation.
+/// Internal helper. SVG recording. Convert a packed RGB value to SVG notation.
 /// @param value RGB value in 0xRRGGBB order.
 /// @returns Hash-prefixed hexadecimal color.
 string color(int value)
@@ -81,7 +81,7 @@ dynamic setClipboardText(dynamic window, string text)
     return true;
 }
 
-/// SVG recording. Append one SVG element to the drawing stream.
+/// Internal helper. SVG recording. Append one SVG element to the drawing stream.
 /// @param window Target surface on the UI thread.
 /// @param element Complete SVG element markup.
 dynamic add(dynamic window, string element)
@@ -155,7 +155,7 @@ dynamic ellipse(dynamic window, int x, int y, int width, int height, int fill)
     return add(window, "<ellipse cx=\"" + str(x + width / 2) + "\" cy=\"" + str(y + height / 2) + "\" rx=\"" + str(width / 2) + "\" ry=\"" + str(height / 2) + "\" fill=\"" + color(fill) + "\"/>");
 }
 
-/// SVG recording. Format endpoint pairs or a connected path for SVG output.
+/// Internal helper. SVG recording. Format endpoint pairs or a connected path for SVG output.
 /// @param points Array of integer [x, y] coordinate pairs.
 /// @param pairs Treat consecutive endpoint pairs as independent segments.
 /// @returns SVG coordinates or path commands.
@@ -239,7 +239,7 @@ dynamic clip(dynamic window, int x, int y, int width, int height)
     return true;
 }
 
-/// SVG recording. Embed an image as a data URI at the requested size.
+/// Internal helper. SVG recording. Embed an image as a data URI at the requested size.
 /// @param window Target surface on the UI thread.
 /// @param x Horizontal client coordinate in pixels.
 /// @param y Vertical client coordinate in pixels.
@@ -266,7 +266,7 @@ dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
     return imageData(window, x, y, width, height, "image/bmp", fs.readAllBytes(path));
 }
 
-/// SVG recording. Embed the original PNG or JPEG bytes in an SVG frame.
+/// Internal helper. SVG recording. Embed the original PNG or JPEG bytes in an SVG frame.
 /// Returns false for an unrecognized image format.
 /// @param window Target surface on the UI thread.
 /// @param x Horizontal client coordinate in pixels.

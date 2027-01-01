@@ -223,7 +223,7 @@ struct Window
 /// Tracks the single open GTK presentation window.
 bool windowOpen = false;
 
-/// Linux backend. Convert a Boolean option to a native flag.
+/// Internal helper. Linux backend. Convert a Boolean option to a native flag.
 /// @param enabled Whether the parent chain permits input.
 /// @returns One if set, otherwise zero.
 int flag(bool enabled)
@@ -232,7 +232,7 @@ int flag(bool enabled)
     return 0;
 }
 
-/// Linux backend. Decode a signed 32-bit value at a byte offset.
+/// Internal helper. Linux backend. Decode a signed 32-bit value at a byte offset.
 /// @param source Native event packet.
 /// @param offset Starting byte offset.
 /// @returns Sign-extended integer.
@@ -243,7 +243,7 @@ int signed32(dynamic source, int offset)
     return value;
 }
 
-/// Linux backend. Check saved bounds before restoring a GTK window.
+/// Internal helper. Linux backend. Check saved bounds before restoring a GTK window.
 /// @param placement Saved desktop bounds and maximization state.
 /// @returns True when the placement is usable.
 bool validPlacement(dynamic placement)
@@ -326,7 +326,7 @@ dynamic windowPlacement(dynamic window)
     return placement;
 }
 
-/// Linux backend. Request the client origin or sampled pointer position.
+/// Internal helper. Linux backend. Request the client origin or sampled pointer position.
 /// Returns a coordinate pair or null if unavailable.
 /// @param window Target surface on the UI thread.
 /// @param samplePointer Select a pointer sample instead of the client origin.
@@ -380,7 +380,7 @@ bool setPointer(dynamic window, string shape)
     return mgs_pointer(window.handle, shape) != 0;
 }
 
-/// Linux backend. Decode one native GTK input packet.
+/// Internal helper. Linux backend. Decode one native GTK input packet.
 /// Returns a normalized event.
 /// @param window Target surface on the UI thread.
 dynamic pollSurface(dynamic window)
@@ -584,7 +584,7 @@ dynamic textBox(dynamic window, int x, int y, int width, int height, string labe
                      weight, flag(center), flag(ellipsis)) != 0;
 }
 
-/// Linux backend. Search for a resource relative to the program and its parents.
+/// Internal helper. Linux backend. Search for a resource relative to the program and its parents.
 /// @param path File path for this operation.
 /// @returns Resolved path or original name.
 string resolveAsset(string path)

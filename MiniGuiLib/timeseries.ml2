@@ -40,7 +40,7 @@ dynamic create(int capacity)
     return Series(array(capacity,0),array(capacity,0),capacity,0,0);
 }
 
-/// Check that a sample is numeric and within the supported magnitude.
+/// Internal helper. Check that a sample is numeric and within the supported magnitude.
 /// @param value Numeric sample in the range from -2^58 through 2^58.
 /// @returns True for finite values in the accepted range.
 bool validValue(dynamic value)
@@ -73,7 +73,7 @@ dynamic append(dynamic series, int ms, dynamic value)
     return true;
 }
 
-/// Translate a logical sample index to a physical ring position.
+/// Internal helper. Translate a logical sample index to a physical ring position.
 /// Returns storage index or error 7193 for an invalid index.
 /// @param series Single-owner history to inspect or update.
 /// @param index Zero-based logical index.
@@ -124,7 +124,7 @@ int nearest(dynamic series, int ms)
     return at;
 }
 
-/// Check chronological order and timestamp limits.
+/// Internal helper. Check chronological order and timestamp limits.
 /// @param startMs Inclusive start time in milliseconds.
 /// @param endMs Inclusive end time in milliseconds.
 /// @returns True for an accepted inclusive interval.
@@ -155,7 +155,7 @@ dynamic statistics(dynamic series, int startMs, int endMs)
     return Statistics(stopIndex-first,low,high,mean);
 }
 
-/// Map a timestamp to a horizontal pixel position.
+/// Internal helper. Map a timestamp to a horizontal pixel position.
 /// @param ms Millisecond timestamp on the series timeline.
 /// @param startMs Inclusive start time in milliseconds.
 /// @param endMs Inclusive end time in milliseconds.

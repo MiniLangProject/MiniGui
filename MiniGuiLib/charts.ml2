@@ -83,7 +83,7 @@ dynamic lineChart(string label, dynamic series, int color)
 dynamic areaChart(string label, dynamic series, int color, int fill)
 { return Curve(label,series,color,fill); }
 
-/// Round ordinary fractional values and append the display unit.
+/// Internal helper. Round ordinary fractional values and append the display unit.
 /// @param value Numeric measurement in the chosen display unit.
 /// @param theme Plot style and optional scale overrides.
 /// @returns Formatted axis or tooltip text.
@@ -94,7 +94,7 @@ string labelValue(dynamic value, dynamic theme)
     return str(value) + theme.unit;
 }
 
-/// Check that both plot extents are between 2 and 16384 pixels.
+/// Internal helper. Check that both plot extents are between 2 and 16384 pixels.
 /// @param box Client rectangle available for the chart.
 /// @returns True for a drawable box.
 bool validBox(dynamic box)
@@ -102,7 +102,7 @@ bool validBox(dynamic box)
     return box.width >= 2 && box.height >= 2 && box.width <= 16384 && box.height <= 16384;
 }
 
-/// Lay out colored series labels inside the chart.
+/// Internal helper. Lay out colored series labels inside the chart.
 /// @param window Target surface on the UI thread.
 /// @param box Client rectangle available for the chart.
 /// @param entries Labeled series or categories.
@@ -121,7 +121,7 @@ void legend(dynamic window, dynamic box, dynamic entries, dynamic theme)
     }
 }
 
-/// Position a hover label within the chart bounds.
+/// Internal helper. Position a hover label within the chart bounds.
 /// @param window Target surface on the UI thread.
 /// @param box Client rectangle available for the chart.
 /// @param x Horizontal client coordinate in pixels.
@@ -141,7 +141,7 @@ void tooltip(dynamic window, dynamic box, int x, int y, string label, dynamic th
     surface.textFont(window,left+8,top+5,label,theme.background,12,true);
 }
 
-/// Map a numeric sample to the inverted vertical plot axis.
+/// Internal helper. Map a numeric sample to the inverted vertical plot axis.
 /// @param box Client rectangle available for the chart.
 /// @param value Numeric measurement in the chosen display unit.
 /// @param low Lower bound of the value scale.
@@ -154,7 +154,7 @@ int ordinate(dynamic box, dynamic value, dynamic low, dynamic high)
     return box.y+box.height-1-math.roundInt(((value-low)/(high-low))*(box.height-1));
 }
 
-/// Format an offset relative to the newest edge of the plot.
+/// Internal helper. Format an offset relative to the newest edge of the plot.
 /// @param elapsed Distance from the time origin in milliseconds.
 /// @returns Relative time in seconds or milliseconds.
 string timeLabel(int elapsed)
@@ -165,7 +165,7 @@ string timeLabel(int elapsed)
     return "-" + str(elapsed) + " ms";
 }
 
-/// Draw axis subdivisions for the specified time and value ranges.
+/// Internal helper. Draw axis subdivisions for the specified time and value ranges.
 /// @param window Target surface on the UI thread.
 /// @param plot Inner drawing rectangle.
 /// @param theme Plot style and optional scale overrides.
@@ -203,7 +203,7 @@ dynamic grid(dynamic window, dynamic plot, dynamic theme, int span, dynamic low,
     return surface.drawLines(window,points.toArray(),theme.grid);
 }
 
-/// Transform selected history samples into plot coordinates.
+/// Internal helper. Transform selected history samples into plot coordinates.
 /// Returns an ordered array of point pairs.
 /// @param series History referenced by the curve.
 /// @param indices Logical sample indices in drawing order.
@@ -226,7 +226,7 @@ dynamic makePath(dynamic series, dynamic indices, dynamic plot, int startMs, int
 
 // Pick the nearest timestamp in each visible series, then the closest plotted point.
 // Look up original samples, including those omitted by pixel reduction.
-/// Display the nearest samples under the pointer.
+/// Internal helper. Display the nearest samples under the pointer.
 /// @param window Target surface on the UI thread.
 /// @param plot Inner drawing rectangle.
 /// @param curves Curves sharing the visible time interval.
@@ -363,7 +363,7 @@ dynamic sparkline(dynamic window, dynamic box, dynamic series, int startMs, int 
     return timePlot(window,box,[lineChart("",series,color)],startMs,endMs,theme);
 }
 
-/// Sum nonnegative categories within the supported numeric range.
+/// Internal helper. Sum nonnegative categories within the supported numeric range.
 /// Returns the combined value or error 7194.
 /// @param parts Labeled category values and colors.
 dynamic totalValue(dynamic parts)
@@ -423,7 +423,7 @@ dynamic barChart(dynamic window, dynamic box, dynamic parts, dynamic theme, int 
 }
 
 // The same cumulative fractions determine boundaries and pointer hit tests.
-/// Lay out category shares as a ring or a horizontal stack.
+/// Internal helper. Lay out category shares as a ring or a horizontal stack.
 /// Returns whether the shares were drawn.
 /// @param window Target surface on the UI thread.
 /// @param box Client rectangle available for the chart.

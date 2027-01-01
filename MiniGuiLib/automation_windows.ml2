@@ -74,7 +74,7 @@ dynamic create(dynamic surfaceWindow, dynamic focusChanged = null, dynamic conte
     return Automation(surfaceWindow.handle, maps.HashMap.@new(), 2, [], focusChanged, context);
 }
 
-/// Windows backend. Map a control role to its Windows automation type.
+/// Internal helper. Windows backend. Map a control role to its Windows automation type.
 /// @param role Accessible control role.
 /// @returns UI Automation control type identifier.
 int roleId(string role)
@@ -94,7 +94,7 @@ int roleId(string role)
     }
 }
 
-/// Windows backend. Assign or reuse the native number for an application element ID.
+/// Internal helper. Windows backend. Assign or reuse the native number for an application element ID.
 /// @param automation Accessibility provider for the target surface.
 /// @param id Numeric provider ID for this element.
 /// @returns Persistent numeric ID for this provider.
@@ -103,7 +103,7 @@ int stableId(dynamic automation, string id)
     return automationTree.stableId(automation, id);
 }
 
-/// Windows backend. Append one element to the native provider's staged tree.
+/// Internal helper. Windows backend. Append one element to the native provider's staged tree.
 /// @param automation Accessibility provider for the target surface.
 /// @param id Numeric provider ID for this element.
 /// @param parent Native ID of the containing element.
@@ -117,7 +117,7 @@ bool add(dynamic automation, int id, int parent, dynamic element, int flags)
         r.x, r.y, r.width, r.height, flags) != 0;
 }
 
-/// Windows backend. Validate unique IDs and stage up to 8192 nodes with inherited enabled state.
+/// Internal helper. Windows backend. Validate unique IDs and stage up to 8192 nodes with inherited enabled state.
 /// Returns true on success, or error 7186.
 /// @param automation Accessibility provider for the target surface.
 /// @param staged Nodes collected for the next publication.

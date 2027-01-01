@@ -94,7 +94,7 @@ bool unsubscribe(dynamic subscription)
     return false;
 }
 
-/// Clear the guard after notifying subscribers.
+/// Internal helper. Clear the guard after notifying subscribers.
 /// @param source Observable property to subscribe to or update.
 /// @returns True when the operation succeeds.
 bool finishNotification(dynamic source)
@@ -122,7 +122,7 @@ dynamic set(dynamic source, dynamic value)
     return true;
 }
 
-/// Release the binding's feedback guard.
+/// Internal helper. Release the binding's feedback guard.
 /// @param binding Active source-to-view connection.
 /// @returns True when the operation succeeds.
 bool finishWrite(dynamic binding)

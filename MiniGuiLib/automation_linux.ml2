@@ -75,7 +75,7 @@ dynamic create(dynamic surfaceWindow, dynamic focusChanged = null, dynamic conte
     return Automation(surfaceWindow, maps.HashMap.@new(), 2, [], focusChanged, context);
 }
 
-/// Linux backend. Append one element to the native provider's staged tree.
+/// Internal helper. Linux backend. Append one element to the native provider's staged tree.
 /// @param automation Accessibility provider for the target surface.
 /// @param id Numeric provider ID for this element.
 /// @param parent Native ID of the containing element.

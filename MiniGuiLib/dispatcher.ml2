@@ -163,7 +163,7 @@ dynamic drain(dynamic dispatcher, int budget = 32)
     return processed;
 }
 
-/// Clear the active drain guard after callback processing.
+/// Internal helper. Clear the active drain guard after callback processing.
 /// @param dispatcher Queue owned by the UI thread.
 /// @returns True when the operation succeeds.
 bool finishDrain(dynamic dispatcher)

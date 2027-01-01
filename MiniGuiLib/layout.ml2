@@ -78,11 +78,11 @@ dynamic leaf(dynamic measureContent, dynamic applyBounds, dynamic context)
     return node;
 }
 
-/// Limit a layout dimension to the supported nonnegative range.
+/// Internal helper. Limit a layout dimension to the supported nonnegative range.
 /// @param value Input to convert or assign.
 /// @returns Clamped dimension.
 int nonnegative(int value) { return geometry.clamp(value, 0, 1000000); }
-/// Compare two layout dimensions.
+/// Internal helper. Compare two layout dimensions.
 /// @param a First dimension.
 /// @param b Second dimension.
 /// @returns Larger dimension.
@@ -113,7 +113,7 @@ dynamic gridTracks(dynamic node, bool horizontal)
     return tracks;
 }
 
-/// Sum requested sizes across a row or column specification.
+/// Internal helper. Sum requested sizes across a row or column specification.
 /// @param tracks Ordered track specifications.
 /// @returns Desired extent along the chosen axis.
 int desiredTracks(dynamic tracks)
@@ -185,7 +185,7 @@ dynamic measure(dynamic node, int width, int height)
     return node.desired;
 }
 
-/// Add the extents preceding a zero-based track.
+/// Internal helper. Add the extents preceding a zero-based track.
 /// @param sizes Allocated track extents.
 /// @param index Zero-based logical index.
 /// @returns Offset from the grid origin.
@@ -196,7 +196,7 @@ int trackStart(dynamic sizes, int index)
     return offset;
 }
 
-/// Assign zero-sized bounds to a hidden subtree.
+/// Internal helper. Assign zero-sized bounds to a hidden subtree.
 /// Returns collapsed bounds.
 /// @param node Layout subtree to process.
 /// @param x Horizontal client coordinate in pixels.

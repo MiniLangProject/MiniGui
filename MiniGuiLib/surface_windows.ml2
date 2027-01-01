@@ -620,7 +620,7 @@ struct Window
     dynamic tray;
 }
 
-/// Windows backend. Decode a signed 32-bit value at a byte offset.
+/// Internal helper. Windows backend. Decode a signed 32-bit value at a byte offset.
 /// @param buffer Bytes containing the native field.
 /// @param offset Starting byte offset.
 /// @returns Sign-extended integer.
@@ -631,7 +631,7 @@ int signed32(dynamic buffer, int offset)
     return value;
 }
 
-/// Windows backend. Sign extend the low word of a message parameter.
+/// Internal helper. Windows backend. Sign extend the low word of a message parameter.
 /// @param value Saved placement or packed native integer.
 /// @returns Signed 16-bit coordinate.
 int signed16(int value)
@@ -641,7 +641,7 @@ int signed16(int value)
     return value;
 }
 
-/// Windows backend. Test the high bit of the Windows key state.
+/// Internal helper. Windows backend. Test the high bit of the Windows key state.
 /// @param key Virtual key code to query.
 /// @returns True while the key is held.
 bool keyDown(int key)
@@ -649,7 +649,7 @@ bool keyDown(int key)
     return (GetKeyState(key) & 32768) != 0;
 }
 
-/// Windows backend. Convert the public RGB order to a Windows COLORREF.
+/// Internal helper. Windows backend. Convert the public RGB order to a Windows COLORREF.
 /// @param color Packed RGB color.
 /// @returns Packed native color.
 int rgb(int color)
@@ -657,7 +657,7 @@ int rgb(int color)
     return ((color & 255) << 16) | (color & 0x00FF00) | ((color >> 16) & 255);
 }
 
-/// Windows backend. Resize the drawing buffer to match the current client area.
+/// Internal helper. Windows backend. Resize the drawing buffer to match the current client area.
 /// @param window Target surface on the UI thread.
 dynamic updateSize(dynamic window)
 {
@@ -682,7 +682,7 @@ dynamic updateSize(dynamic window)
 
 // WINDOWPLACEMENT.rcNormalPosition is in workspace coordinates for the main
 // window. Pass it back to SetWindowPlacement instead of treating it as screen pixels.
-/// Windows backend. Check dimensions and coordinates of a saved window placement.
+/// Internal helper. Windows backend. Check dimensions and coordinates of a saved window placement.
 /// @param value Saved placement or packed native integer.
 /// @returns True when safe to restore.
 bool validWindowPlacement(dynamic value)
@@ -697,7 +697,7 @@ bool validWindowPlacement(dynamic value)
     return width > 0 && width <= 16384 && height > 0 && height <= 16384;
 }
 
-/// Windows backend. Allocate a WINDOWPLACEMENT structure and initialize its length.
+/// Internal helper. Windows backend. Allocate a WINDOWPLACEMENT structure and initialize its length.
 /// Returns writable structure buffer.
 dynamic placementBuffer()
 {
@@ -722,7 +722,7 @@ dynamic windowPlacement(dynamic window)
     return value;
 }
 
-/// Windows backend. Apply saved normal bounds and maximization state.
+/// Internal helper. Windows backend. Apply saved normal bounds and maximization state.
 /// @param window Target surface on the UI thread.
 /// @param value Saved placement or packed native integer.
 /// @returns True if the native placement succeeded.
@@ -737,7 +737,7 @@ bool restoreWindowPlacement(dynamic window, dynamic value)
     return SetWindowPlacement(window.handle,state);
 }
 
-/// Windows backend. Locate the usable desktop area of the monitor under the pointer.
+/// Internal helper. Windows backend. Locate the usable desktop area of the monitor under the pointer.
 /// Returns work area edges in screen coordinates.
 dynamic pointerWorkArea()
 {
@@ -756,7 +756,7 @@ dynamic pointerWorkArea()
     return [0,0,GetSystemMetrics(0),GetSystemMetrics(1)];
 }
 
-/// Windows backend. Release the application used by a closing Windows surface.
+/// Internal helper. Windows backend. Release the application used by a closing Windows surface.
 /// @param application MiniGui application owning the window.
 void disposeApplication(dynamic application)
 {
@@ -977,7 +977,7 @@ dynamic screenOrigin(dynamic window)
     return [signed32(point, 0), signed32(point, 4)];
 }
 
-/// Windows backend. Process one Windows message and update pending surface state.
+/// Internal helper. Windows backend. Process one Windows message and update pending surface state.
 /// Returns a normalized event for the message.
 /// @param window Target surface on the UI thread.
 dynamic pollOnce(dynamic window)
@@ -1170,7 +1170,7 @@ dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
     return ok;
 }
 
-/// Windows backend. Count Windows code units for a UTF-8 label.
+/// Internal helper. Windows backend. Count Windows code units for a UTF-8 label.
 /// @param label Text to display.
 /// @returns Number of UTF-16 units excluding the terminator.
 int utf16Length(string label)
@@ -1216,7 +1216,7 @@ dynamic present(dynamic window)
 }
 
 // Cached LOGFONTs avoid allocating an HFONT for every label on each repaint.
-/// Windows backend. Reuse or create a font for the current text style.
+/// Internal helper. Windows backend. Reuse or create a font for the current text style.
 /// Returns a window-owned font handle or stock fallback.
 /// @param window Target surface on the UI thread.
 /// @param size Font size in pixels.
@@ -1441,7 +1441,7 @@ dynamic polygon(dynamic window, dynamic points, int color)
     return ok;
 }
 
-/// Windows backend. Search for a resource relative to the program and its parents.
+/// Internal helper. Windows backend. Search for a resource relative to the program and its parents.
 /// @param path File path for this operation.
 /// @returns Resolved path or original name.
 string resolveAsset(string path)
@@ -1459,7 +1459,7 @@ string resolveAsset(string path)
     return path;
 }
 
-/// Windows backend. Select a bitmap into a drawing context and retain it until close.
+/// Internal helper. Windows backend. Select a bitmap into a drawing context and retain it until close.
 /// Returns a cached image entry or error 7112.
 /// @param window Target surface on the UI thread.
 /// @param key Stable bitmap cache identifier.
@@ -1482,7 +1482,7 @@ dynamic cacheBitmap(dynamic window, string key, dynamic handle, int width, int h
     return entry;
 }
 
-/// Windows backend. Resolve and cache a BMP file for repeated drawing.
+/// Internal helper. Windows backend. Resolve and cache a BMP file for repeated drawing.
 /// Returns a cached image or error 7112.
 /// @param window Target surface on the UI thread.
 /// @param path File path for this operation.
@@ -1528,7 +1528,7 @@ dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
     return ok;
 }
 
-/// Windows backend. Create a cached DIB from premultiplied 32-bit source bytes.
+/// Internal helper. Windows backend. Create a cached DIB from premultiplied 32-bit source bytes.
 /// Returns a cached image or error 7112.
 /// @param window Target surface on the UI thread.
 /// @param identity Stable image cache key.
@@ -1751,7 +1751,7 @@ dynamic validateNativeInput(dynamic window)
     return true;
 }
 
-/// Windows backend. Update message counters for startup diagnostics.
+/// Internal helper. Windows backend. Update message counters for startup diagnostics.
 /// @param kind Type or operation discriminator.
 dynamic recordNativeMessage(int kind)
 {
@@ -1775,7 +1775,7 @@ dynamic recordNativeMessage(int kind)
     return true;
 }
 
-/// Windows backend. Write throttled input and message-loop diagnostics.
+/// Internal helper. Windows backend. Write throttled input and message-loop diagnostics.
 dynamic recordPumpHeartbeat()
 {
     global pumpCalls, pumpMessages, pumpMouseMoves, pumpClicks, pumpKeys, pumpWheels, pumpLastMessage;
