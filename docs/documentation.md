@@ -26,7 +26,9 @@ $env:MINILANG_ROOT = (Resolve-Path ../MiniLangCompilerML).Path
 
 `-Check` generates fresh HTML and Markdown in a temporary directory, including
 graphs, search indexes and manifests. It compares all files with the committed
-reference, accepting LF or CRLF line endings. On a clean SDK extraction,
+reference, accepting LF or CRLF line endings. Generation normalizes the
+trailing decimal points that the Windows build sometimes prints for integer
+graph coordinates and zero complexity averages. On a clean SDK extraction,
 `BUILD_INFO.json` provides the API revision. Git history is needed in a source
 checkout. Both the SDK and the repository include the generation script.
 

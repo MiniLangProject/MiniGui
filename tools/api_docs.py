@@ -77,9 +77,20 @@ def contents(path):
             for f in path.rglob("*") if f.is_file()}
 
 
+def canonicalize(files):
+    # MiniDoc 0.5.0 on Windows sometimes prints integral SVG coordinates as
+    # "491." and zero mean complexity as "0.". Linux prints "491" and "0".
+    for path, data in files.items():
+        if path.match("assets/graph-*.svg"):
+            files[path] = re.sub(rb'(?<=\d)\.(?=[ ,"])', b"", data)
+        elif path.name in ("Metrics.md", "metrics.html"):
+            files[path] = data.replace(b"0 / 0. / 0", b"0 / 0 / 0")
+
+
 def sync(project, output, check):
     destination = ROOT / output
     new = contents(project / output)
+    canonicalize(new)
     old = contents(destination)
     if not new or Path(".minidoc-output") not in new:
         raise SystemExit(f"Missing generated files under {output}")

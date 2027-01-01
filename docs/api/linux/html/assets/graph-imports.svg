@@ -19,7 +19,7 @@
 <path d="M 430 203 C 430 194, 150 194, 150 185" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 710 221 C 710 491, 710 491, 710 761" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 990 239 C 990 500, 710 500, 710 761" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 990 239 C 990 536, 430 536, 430 833." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 990 239 C 990 536, 430 536, 430 833" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 990 239 C 990 347, 150 347, 150 455" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 990 239 C 990 383, 1270 383, 1270 527" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 990 239 C 990 437, 150 437, 150 635" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -31,14 +31,14 @@
 <path d="M 710 311 C 710 554, 1270 554, 1270 797" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 710 311 C 710 563, 150 563, 150 815" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 710 311 C 710 590, 990 590, 990 869" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 710 311 C 710 599, 1270 599, 1270 887." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 710 311 C 710 599, 1270 599, 1270 887" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 710 311 C 710 626, 710 626, 710 941" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 990 329 C 990 527, 150 527, 150 725" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 990 329 C 990 545, 710 545, 710 761" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 990 329 C 990 599, 990 599, 990 869" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 990 329 C 990 635, 710 635, 710 941" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 1270 347 C 1270 554, 710 554, 710 761" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 1270 347 C 1270 635, 430 635, 430 923." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 1270 347 C 1270 635, 430 635, 430 923" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 365 C 150 383, 710 383, 710 401" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 365 C 150 401, 1270 401, 1270 437" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 365 C 150 410, 150 410, 150 455" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -55,28 +55,28 @@
 <path d="M 1270 437 C 1270 572, 1270 572, 1270 707" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 1270 437 C 1270 590, 430 590, 430 743" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 1270 437 C 1270 599, 710 599, 710 761" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 1270 437 C 1270 635, 430 635, 430 833." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 1270 437 C 1270 662, 1270 662, 1270 887." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 1270 437 C 1270 635, 430 635, 430 833" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 1270 437 C 1270 662, 1270 662, 1270 887" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 1270 437 C 1270 671, 150 671, 150 905" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 1270 437 C 1270 689, 710 689, 710 941" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 455 C 150 608, 710 608, 710 761" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 150 455 C 150 671, 1270 671, 1270 887." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 150 455 C 150 671, 1270 671, 1270 887" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 455 C 150 491, 1270 491, 1270 527" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 430 473 C 430 599, 150 599, 150 725" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 430 473 C 430 617, 710 617, 710 761" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 430 473 C 430 662, 710 662, 710 851" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 430 473 C 430 671, 990 671, 990 869" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 430 473 C 430 680, 1270 680, 1270 887." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 430 473 C 430 680, 1270 680, 1270 887" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 430 473 C 430 689, 150 689, 150 905" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 710 491. C 710 635, 990 635, 990 779" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 710 491. C 710 644, 1270 644, 1270 797" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 710 491. C 710 689., 1270 689., 1270 887." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 710 491. C 710 698, 150 698, 150 905" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 710 491. C 710 374, 1270 374, 1270 257" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 990 509. C 990 617, 150 617, 150 725" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 990 509. C 990 653, 1270 653, 1270 797" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 710 491 C 710 635, 990 635, 990 779" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 710 491 C 710 644, 1270 644, 1270 797" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 710 491 C 710 689, 1270 689, 1270 887" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 710 491 C 710 698, 150 698, 150 905" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 710 491 C 710 374, 1270 374, 1270 257" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 990 509 C 990 617, 150 617, 150 725" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 990 509 C 990 653, 1270 653, 1270 797" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 1270 527 C 1270 437, 1270 437, 1270 347" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 1270 527 C 1270 509, 710 509, 710 491." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 1270 527 C 1270 509, 710 509, 710 491" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 1270 527 C 1270 536, 150 536, 150 545" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 545 C 150 635, 150 635, 150 725" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 545 C 150 671, 1270 671, 1270 797" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -99,7 +99,7 @@
 <path d="M 990 599 C 990 626, 430 626, 430 653" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 1270 617 C 1270 455, 430 455, 430 293" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 635 C 150 698, 710 698, 710 761" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 430 653 C 430 770, 1270 770, 1270 887." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 430 653 C 430 770, 1270 770, 1270 887" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 430 653 C 430 797, 710 797, 710 941" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 430 653 C 430 563, 430 563, 430 473" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 710 671 C 710 554, 1270 554, 1270 437" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -109,7 +109,7 @@
 <path d="M 150 95 C 150 428, 710 428, 710 761" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 95 C 150 446, 1270 446, 1270 797" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 95 C 150 482, 990 482, 990 869" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 150 95 C 150 491., 1270 491., 1270 887." fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 150 95 C 150 491, 1270 491, 1270 887" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 150 95 C 150 500, 150 500, 150 905" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
 <g><rect x="20" y="65" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="32" y="100" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">(global)</text></g>
 <g><rect x="300" y="83" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="312" y="118" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.accessibility</text></g>
@@ -133,8 +133,8 @@
 <g><rect x="1140" y="407" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="1152" y="442" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.minigui</text></g>
 <g><rect x="20" y="425" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="32" y="460" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.presentation</text></g>
 <g><rect x="300" y="443" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="312" y="478" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.process_native</text></g>
-<g><rect x="580" y="461." width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="592" y="496." font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.recording</text></g>
-<g><rect x="860" y="479." width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="872" y="514" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.rich_text</text></g>
+<g><rect x="580" y="461" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="592" y="496" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.recording</text></g>
+<g><rect x="860" y="479" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="872" y="514" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.rich_text</text></g>
 <g><rect x="1140" y="497" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="1152" y="532" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.surface</text></g>
 <g><rect x="20" y="515" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="32" y="550" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.surface_linux</text></g>
 <g><rect x="300" y="533" width="260" height="60" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/><text x="312" y="568" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">MiniGuiLib.surface_minux</text></g>
@@ -152,11 +152,11 @@
 <g><rect x="860" y="749" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="872" y="784" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.encoding.base64</text></g>
 <g><rect x="1140" y="767" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="1152" y="802" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.fs</text></g>
 <g><rect x="20" y="785" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="32" y="820" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.io.file</text></g>
-<g><rect x="300" y="803." width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="312" y="838." font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.math</text></g>
+<g><rect x="300" y="803" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="312" y="838" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.math</text></g>
 <g><rect x="580" y="821" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="592" y="856" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.path</text></g>
 <g><rect x="860" y="839" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="872" y="874" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.process</text></g>
-<g><rect x="1140" y="857." width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="1152" y="892." font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.string</text></g>
+<g><rect x="1140" y="857" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="1152" y="892" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.string</text></g>
 <g><rect x="20" y="875" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="32" y="910" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.string_builder</text></g>
-<g><rect x="300" y="893." width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="312" y="928." font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.threading</text></g>
+<g><rect x="300" y="893" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="312" y="928" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.threading</text></g>
 <g><rect x="580" y="911" width="260" height="60" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="592" y="946" font-family="ui-monospace,monospace" font-size="12" fill="#0f172a">std.time</text></g>
 </svg>

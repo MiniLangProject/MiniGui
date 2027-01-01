@@ -51,7 +51,7 @@ Coverage is split by documentation contract so strong API summaries cannot hide 
 | [`MiniGuiLib/automation.ml2`](File-miniguilib-automation-ml2-1596365017.md) | 13 | 3 | 3 / 1 / 1 | 0 / 0 | 0 (0%) | 351.75 | 57.47 |
 | [`MiniGuiLib/automation_linux.ml2`](File-miniguilib-automation-linux-ml2-191570396.md) | 60 | 5 | 14 / 2.8 / 5 | 9 / 4 | 0 (0%) | 3778.7 | 34.28 |
 | [`MiniGuiLib/automation_tree.ml2`](File-miniguilib-automation-tree-ml2-1556222928.md) | 51 | 4 | 24 / 6 / 9 | 25 / 13 | 0 (0%) | 3083.41 | 35.09 |
-| [`MiniGuiLib/automation_windows.ml2`](File-miniguilib-automation-windows-ml2-1315873907.md) | 5 | 0 | 0 / 0. / 0 | 0 / 0 | 0 (0%) | 143.06 | 69.66 |
+| [`MiniGuiLib/automation_windows.ml2`](File-miniguilib-automation-windows-ml2-1315873907.md) | 5 | 0 | 0 / 0 / 0 | 0 / 0 | 0 (0%) | 143.06 | 69.66 |
 | [`MiniGuiLib/binding.ml2`](File-miniguilib-binding-ml2-1395906817.md) | 115 | 11 | 26 / 2.36 / 7 | 18 / 7 | 0 (0%) | 4088.82 | 26.26 |
 | [`MiniGuiLib/charts.ml2`](File-miniguilib-charts-ml2-844963039.md) | 353 | 19 | 127 / 6.68 / 38 | 145 / 47 | 0 (0%) | 34213.64 | 0 |
 | [`MiniGuiLib/clipboard_text.ml2`](File-miniguilib-clipboard-text-ml2-601017038.md) | 109 | 5 | 54 / 10.8 / 37 | 92 / 73 | 0 (0%) | 6629 | 21.53 |
@@ -69,8 +69,8 @@ Coverage is split by documentation contract so strong API summaries cannot hide 
 | [`MiniGuiLib/presentation.ml2`](File-miniguilib-presentation-ml2-2052715206.md) | 447 | 20 | 120 / 6 / 23 | 184 / 30 | 0 (0%) | 36302.94 | 0 |
 | [`MiniGuiLib/process_native.ml2`](File-miniguilib-process-native-ml2-1417470347.md) | 114 | 8 | 34 / 4.25 / 11 | 36 / 16 | 0 (0%) | 8252.67 | 23.13 |
 | [`MiniGuiLib/recording.ml2`](File-miniguilib-recording-ml2-707048867.md) | 148 | 21 | 50 / 2.38 / 10 | 32 / 9 | 0 (0%) | 11957.92 | 17.38 |
-| [`MiniGuiLib/rich_text.ml2`](File-miniguilib-rich-text-ml2-1330404780.md) | 3 | 0 | 0 / 0. / 0 | 0 / 0 | 0 (0%) | 65.73 | 76.86 |
-| [`MiniGuiLib/rich_text_windows.ml2`](File-miniguilib-rich-text-windows-ml2-1940245954.md) | 1 | 0 | 0 / 0. / 0 | 0 / 0 | 0 (0%) | 11.61 | 92.54 |
+| [`MiniGuiLib/rich_text.ml2`](File-miniguilib-rich-text-ml2-1330404780.md) | 3 | 0 | 0 / 0 / 0 | 0 / 0 | 0 (0%) | 65.73 | 76.86 |
+| [`MiniGuiLib/rich_text_windows.ml2`](File-miniguilib-rich-text-windows-ml2-1940245954.md) | 1 | 0 | 0 / 0 / 0 | 0 / 0 | 0 (0%) | 11.61 | 92.54 |
 | [`MiniGuiLib/surface.ml2`](File-miniguilib-surface-ml2-1836847603.md) | 245 | 44 | 101 / 2.3 / 11 | 66 / 14 | 0 (0%) | 16202.46 | 4.82 |
 | [`MiniGuiLib/surface_linux.ml2`](File-miniguilib-surface-linux-ml2-832065190.md) | 347 | 39 | 139 / 3.56 / 18 | 113 / 17 | 0 (0%) | 31204.36 | 0 |
 | [`MiniGuiLib/surface_minux.ml2`](File-miniguilib-surface-minux-ml2-1691201453.md) | 148 | 32 | 61 / 1.91 / 13 | 32 / 15 | 0 (0%) | 13757.8 | 15.48 |
