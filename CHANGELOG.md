@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.1 - Unreleased
+## 0.7.1 - 2027-01-01
 
 - Document the classic runtime, MSON generator and Modern modules for Windows,
   Linux and MinUX x64. Include all three MiniDoc 0.5.0 references in the SDK.

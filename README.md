@@ -11,8 +11,10 @@ or draw an interactive workspace with the presentation modules (`.ml2`).
 [User guide](docs/minigui.md) · [MSON reference](docs/mson-reference.md) ·
 [Platform guide](docs/platforms.md) · [Latest published SDK](https://github.com/MiniLangProject/MiniGui/releases/latest)
 
-[**0.7.1**](RELEASE_NOTES_0.7.1.md) is the documentation and quality update
-in preparation. The examples below use MiniLang **1.3.49**.
+[**MiniGui 0.7.1**](RELEASE_NOTES_0.7.1.md) includes complete API documentation
+for all three targets. [Download the SDK](https://github.com/MiniLangProject/MiniGui/releases/download/v0.7.1/MiniGui-0.7.1.zip)
+and verify its [SHA-256 checksum](https://github.com/MiniLangProject/MiniGui/releases/download/v0.7.1/MiniGui-0.7.1.zip.sha256).
+The examples below use MiniLang **1.3.49**.
 
 ![MiniGui on Linux showing a ribbon, docked panes and a counter](docs/images/presentation-linux.png)
 
