@@ -1,5 +1,6 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Immediate-mode charts. Data belongs to the caller. All drawing stays on the UI thread.
+//! Immediate-mode plots for caller-owned histories and category values.
 package MiniGuiLib.charts;
 import "surface.ml2" as surface;
 import "timeseries.ml2" as samples;
@@ -7,27 +8,85 @@ import "presentation.ml2" as layout;
 import std.math as math;
 import std.ds.list as lists;
 
-struct Curve { string label; dynamic series; int color; int fill; }
-struct Part { string label; dynamic value; int color; }
+/// Time plot data and styling.
+struct Curve
+{
+    /// Series name.
+    string label;
+    /// History supplied by the caller.
+    dynamic series;
+    /// RGB stroke.
+    int color;
+    /// RGB area color or -1 for no fill.
+    int fill;
+}
+/// One chart category.
+struct Part
+{
+    /// Display name.
+    string label;
+    /// Nonnegative magnitude.
+    dynamic value;
+    /// RGB fill.
+    int color;
+}
+/// Shared chart presentation options.
 struct Style
 {
-    int background; int text; int grid; int cursor;
-    int rows; int columns; bool axes; bool legend;
-    dynamic minimum; dynamic maximum; string unit;
+    /// RGB plot background.
+    int background;
+    /// RGB text color.
+    int text;
+    /// RGB grid color.
+    int grid;
+    /// RGB hover marker.
+    int cursor;
+    /// Vertical subdivision count.
+    int rows;
+    /// Horizontal subdivision count.
+    int columns;
+    /// Show axis labels.
+    bool axes;
+    /// Show the series key.
+    bool legend;
+    /// Lower scale bound or null for automatic.
+    dynamic minimum;
+    /// Upper scale bound or null for automatic.
+    dynamic maximum;
+    /// Suffix appended to values.
+    string unit;
 }
 
+/// Construct mutable chart colors, axis options and automatic range limits.
+/// Returns a fresh light or dark style.
+/// @param dark Start with a dark background and light labels.
 dynamic style(bool dark = false)
 {
     if (dark) { return Style(0x162336,0xE2EAF4,0x31445A,0x9BB3CA,4,4,true,true,null,null,""); }
     return Style(0xFFFFFF,0x223650,0xDFE7F0,0x697F99,4,4,true,true,null,null,"");
 }
 
+/// Describe an unfilled curve without copying samples.
+/// Returns a curve referencing the supplied series.
+/// @param label Text to display.
+/// @param series History referenced by the curve.
+/// @param color Packed RGB color.
 dynamic lineChart(string label, dynamic series, int color)
 { return Curve(label,series,color,-1); }
 
+/// Describe a curve with a solid area below the line.
+/// Returns a curve with distinct stroke and fill colors.
+/// @param label Text to display.
+/// @param series History referenced by the curve.
+/// @param color Packed RGB color.
+/// @param fill RGB fill color.
 dynamic areaChart(string label, dynamic series, int color, int fill)
 { return Curve(label,series,color,fill); }
 
+/// Round ordinary fractional values and append the display unit.
+/// @param value Numeric measurement in the chosen display unit.
+/// @param theme Plot style and optional scale overrides.
+/// @returns Formatted axis or tooltip text.
 string labelValue(dynamic value, dynamic theme)
 {
     if (typeof(value) == "float" && math.abs(value) < 1000000000)
@@ -35,11 +94,19 @@ string labelValue(dynamic value, dynamic theme)
     return str(value) + theme.unit;
 }
 
+/// Check that both plot extents are between 2 and 16384 pixels.
+/// @param box Client rectangle available for the chart.
+/// @returns True for a drawable box.
 bool validBox(dynamic box)
 {
     return box.width >= 2 && box.height >= 2 && box.width <= 16384 && box.height <= 16384;
 }
 
+/// Lay out colored series labels inside the chart.
+/// @param window Target surface on the UI thread.
+/// @param box Client rectangle available for the chart.
+/// @param entries Labeled series or categories.
+/// @param theme Plot style and optional scale overrides.
 void legend(dynamic window, dynamic box, dynamic entries, dynamic theme)
 {
     int x = box.x+10;
@@ -47,22 +114,39 @@ void legend(dynamic window, dynamic box, dynamic entries, dynamic theme)
     {
         int width = surface.measureText(window,item.label,12);
         if (x + width + 18 > box.x+box.width)
-        { surface.textFont(window,x,box.y+6,"…",theme.text,12); break; }
+        { surface.textFont(window,x,box.y+6,"ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦",theme.text,12); break; }
         surface.roundRect(window,x,box.y+9,10,8,2,item.color);
         surface.textFont(window,x+15,box.y+6,item.label,theme.text,12);
         x += width+34;
     }
 }
 
+/// Position a hover label within the chart bounds.
+/// @param window Target surface on the UI thread.
+/// @param box Client rectangle available for the chart.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Text to display.
+/// @param theme Plot style and optional scale overrides.
 void tooltip(dynamic window, dynamic box, int x, int y, string label, dynamic theme)
 {
-    int width = surface.measureText(window,label,12,true)+16;
+    int advance = surface.measureText(window,label,12,true);
+    // SVG uses a half-em estimate. Allow wider bold fallback glyphs for
+    // desktop viewers without changing placement on native font engines.
+    if (surface.isRecording()) { advance += (advance+3) div 4; }
+    int width = advance+16;
     int left = layout.clamp(x+10,box.x,box.x+box.width-width);
     int top = layout.clamp(y-31,box.y,box.y+box.height-24);
     surface.roundRect(window,left,top,width,24,5,theme.text);
     surface.textFont(window,left+8,top+5,label,theme.background,12,true);
 }
 
+/// Map a numeric sample to the inverted vertical plot axis.
+/// @param box Client rectangle available for the chart.
+/// @param value Numeric measurement in the chosen display unit.
+/// @param low Lower bound of the value scale.
+/// @param high Upper bound of the value scale.
+/// @returns Client Y coordinate in pixels.
 int ordinate(dynamic box, dynamic value, dynamic low, dynamic high)
 {
     if (value <= low) { return box.y+box.height-1; }
@@ -70,6 +154,9 @@ int ordinate(dynamic box, dynamic value, dynamic low, dynamic high)
     return box.y+box.height-1-math.roundInt(((value-low)/(high-low))*(box.height-1));
 }
 
+/// Format an offset relative to the newest edge of the plot.
+/// @param elapsed Distance from the time origin in milliseconds.
+/// @returns Relative time in seconds or milliseconds.
 string timeLabel(int elapsed)
 {
     if (elapsed == 0) { return "0 s"; }
@@ -78,6 +165,13 @@ string timeLabel(int elapsed)
     return "-" + str(elapsed) + " ms";
 }
 
+/// Draw axis subdivisions for the specified time and value ranges.
+/// @param window Target surface on the UI thread.
+/// @param plot Inner drawing rectangle.
+/// @param theme Plot style and optional scale overrides.
+/// @param span Visible time span in milliseconds.
+/// @param low Lower bound of the value scale.
+/// @param high Upper bound of the value scale.
 dynamic grid(dynamic window, dynamic plot, dynamic theme, int span, dynamic low, dynamic high)
 {
     dynamic points = lists.List.@new();
@@ -109,6 +203,15 @@ dynamic grid(dynamic window, dynamic plot, dynamic theme, int span, dynamic low,
     return surface.drawLines(window,points.toArray(),theme.grid);
 }
 
+/// Transform selected history samples into plot coordinates.
+/// Returns an ordered array of point pairs.
+/// @param series History referenced by the curve.
+/// @param indices Logical sample indices in drawing order.
+/// @param plot Inner drawing rectangle.
+/// @param startMs Inclusive start time in milliseconds.
+/// @param endMs Inclusive end time in milliseconds.
+/// @param low Lower bound of the value scale.
+/// @param high Upper bound of the value scale.
 dynamic makePath(dynamic series, dynamic indices, dynamic plot, int startMs, int endMs, dynamic low, dynamic high)
 {
     dynamic path = array(len(indices));
@@ -123,6 +226,17 @@ dynamic makePath(dynamic series, dynamic indices, dynamic plot, int startMs, int
 
 // Pick the nearest timestamp in each visible series, then the closest plotted point.
 // Look up original samples, including those omitted by pixel reduction.
+/// Display the nearest samples under the pointer.
+/// @param window Target surface on the UI thread.
+/// @param plot Inner drawing rectangle.
+/// @param curves Curves sharing the visible time interval.
+/// @param startMs Inclusive start time in milliseconds.
+/// @param endMs Inclusive end time in milliseconds.
+/// @param low Lower bound of the value scale.
+/// @param high Upper bound of the value scale.
+/// @param theme Plot style and optional scale overrides.
+/// @param mx Horizontal pointer position for hover feedback.
+/// @param my Vertical pointer position for hover feedback.
 void hover(dynamic window, dynamic plot, dynamic curves, int startMs, int endMs,
     dynamic low, dynamic high, dynamic theme, int mx, int my)
 {
@@ -157,6 +271,16 @@ void hover(dynamic window, dynamic plot, dynamic curves, int startMs, int endMs,
     tooltip(window,plot,px,py,label,theme);
 }
 
+/// Draw multiple curves over an inclusive time interval with optional hover feedback.
+/// Returns true on completion, false for an undrawable plot, or a range error.
+/// @param window Target surface on the UI thread.
+/// @param box Client rectangle available for the chart.
+/// @param curves Curves sharing the visible time interval.
+/// @param startMs Inclusive start time in milliseconds.
+/// @param endMs Inclusive end time in milliseconds.
+/// @param theme Plot style and optional scale overrides.
+/// @param mouseX Horizontal pointer position for hover feedback.
+/// @param mouseY Vertical pointer position for hover feedback.
 dynamic timePlot(dynamic window, dynamic box, dynamic curves, int startMs, int endMs,
     dynamic theme, int mouseX = -1, int mouseY = -1)
 {
@@ -222,6 +346,15 @@ dynamic timePlot(dynamic window, dynamic box, dynamic curves, int startMs, int e
     return true;
 }
 
+/// Render a compact history without labels or axes.
+/// Returns the result of drawing the single-curve plot.
+/// @param window Target surface on the UI thread.
+/// @param box Client rectangle available for the chart.
+/// @param series History referenced by the curve.
+/// @param startMs Inclusive start time in milliseconds.
+/// @param endMs Inclusive end time in milliseconds.
+/// @param color Packed RGB color.
+/// @param background Background RGB color.
 dynamic sparkline(dynamic window, dynamic box, dynamic series, int startMs, int endMs, int color, int background)
 {
     dynamic theme = style();
@@ -230,6 +363,9 @@ dynamic sparkline(dynamic window, dynamic box, dynamic series, int startMs, int 
     return timePlot(window,box,[lineChart("",series,color)],startMs,endMs,theme);
 }
 
+/// Sum nonnegative categories within the supported numeric range.
+/// Returns the combined value or error 7194.
+/// @param parts Labeled category values and colors.
 dynamic totalValue(dynamic parts)
 {
     if (typeof(parts) != "array" || len(parts) == 0) { return error(7194,"Expected chart categories"); }
@@ -243,6 +379,14 @@ dynamic totalValue(dynamic parts)
     return total;
 }
 
+/// Compare category magnitudes in separate bars.
+/// Returns whether the chart was painted, or an invalid-data error.
+/// @param window Target surface on the UI thread.
+/// @param box Client rectangle available for the chart.
+/// @param parts Labeled category values and colors.
+/// @param theme Plot style and optional scale overrides.
+/// @param mx Horizontal pointer position for hover feedback.
+/// @param my Vertical pointer position for hover feedback.
 dynamic barChart(dynamic window, dynamic box, dynamic parts, dynamic theme, int mx = -1, int my = -1)
 {
     totalValue(parts);
@@ -279,6 +423,15 @@ dynamic barChart(dynamic window, dynamic box, dynamic parts, dynamic theme, int 
 }
 
 // The same cumulative fractions determine boundaries and pointer hit tests.
+/// Lay out category shares as a ring or a horizontal stack.
+/// Returns whether the shares were drawn.
+/// @param window Target surface on the UI thread.
+/// @param box Client rectangle available for the chart.
+/// @param parts Labeled category values and colors.
+/// @param theme Plot style and optional scale overrides.
+/// @param donut Draw a ring instead of a stacked bar.
+/// @param mx Horizontal pointer position for hover feedback.
+/// @param my Vertical pointer position for hover feedback.
 dynamic proportions(dynamic window, dynamic box, dynamic parts, dynamic theme, bool donut, int mx, int my)
 {
     dynamic total = totalValue(parts);
@@ -352,8 +505,24 @@ dynamic proportions(dynamic window, dynamic box, dynamic parts, dynamic theme, b
     return true;
 }
 
+/// Draw one horizontal bar partitioned by category value.
+/// Returns the result of rendering the stacked proportions.
+/// @param window Target surface on the UI thread.
+/// @param box Client rectangle available for the chart.
+/// @param parts Labeled category values and colors.
+/// @param theme Plot style and optional scale overrides.
+/// @param mx Horizontal pointer position for hover feedback.
+/// @param my Vertical pointer position for hover feedback.
 dynamic stackedBarChart(dynamic window, dynamic box, dynamic parts, dynamic theme, int mx = -1, int my = -1)
 { return proportions(window,box,parts,theme,false,mx,my); }
 
+/// Render category shares around a circular opening.
+/// Returns the result of rendering the ring.
+/// @param window Target surface on the UI thread.
+/// @param box Client rectangle available for the chart.
+/// @param parts Labeled category values and colors.
+/// @param theme Plot style and optional scale overrides.
+/// @param mx Horizontal pointer position for hover feedback.
+/// @param my Vertical pointer position for hover feedback.
 dynamic donutChart(dynamic window, dynamic box, dynamic parts, dynamic theme, int mx = -1, int my = -1)
 { return proportions(window,box,parts,theme,true,mx,my); }

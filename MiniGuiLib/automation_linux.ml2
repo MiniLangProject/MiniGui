@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Linux implementation. Publish accessible controls to UI Automation or AT-SPI on the surface thread.
 package MiniGuiLib.automation_linux;
 import "automation_tree.ml2" as automationTree;
 import "surface_linux.ml2" as gtkSurfaceTypes;
@@ -6,15 +7,67 @@ import std.bytes as bin;
 import std.ds.list as lists;
 import std.ds.hashmap as maps;
 
+/// Start a new accessibility tree publication.
+/// @group Native ABI
+/// @param surfaceWindow Native presentation surface handle.
+/// @param focused Numeric identity of the focused element.
+/// @returns Signed bridge result from mgs_atk_begin.
 extern i32 mgs_atk_begin(ptr surfaceWindow, i32 focused) from "$ORIGIN/libminigui_gtk.so";
+/// Add one node to the pending accessibility tree.
+/// @group Native ABI
+/// @param surfaceWindow Native presentation surface handle.
+/// @param id Stable identifier used for lookup.
+/// @param parent Native parent or parent identifier.
+/// @param role Native accessibility role.
+/// @param name Native name or output buffer for the requested name.
+/// @param description Native description or accessible help text.
+/// @param accessibleId Stable name for assistive clients.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param flags Option bits defined by this entry point.
+/// @returns Signed bridge result from mgs_atk_add.
 extern i32 mgs_atk_add(ptr surfaceWindow, i32 id, i32 parent, cstr role, cstr name, cstr description,
     cstr accessibleId, i32 x, i32 y, i32 width, i32 height, u32 flags) from "$ORIGIN/libminigui_gtk.so";
+/// Expose the staged accessibility tree.
+/// @group Native ABI
+/// @param surfaceWindow Native presentation surface handle.
+/// @returns Signed bridge result from mgs_atk_commit.
 extern i32 mgs_atk_commit(ptr surfaceWindow) from "$ORIGIN/libminigui_gtk.so";
+/// Read a pending accessibility provider action.
+/// @group Native ABI
+/// @param surfaceWindow Native presentation surface handle.
+/// @param output Buffer receiving the native result.
+/// @returns Signed bridge result from mgs_atk_poll.
 extern i32 mgs_atk_poll(ptr surfaceWindow, bytes output) from "$ORIGIN/libminigui_gtk.so";
+/// Focus the accessible surface.
+/// @group Native ABI
+/// @param surfaceWindow Native presentation surface handle.
 extern void mgs_atk_focus(ptr surfaceWindow) from "$ORIGIN/libminigui_gtk.so";
 
-struct Automation { dynamic window; dynamic ids; int nextId; dynamic active; dynamic focusChanged; dynamic context; }
+/// Native accessibility publication state.
+struct Automation
+{
+    /// Underlying surface or window handle.
+    dynamic window;
+    /// Map from semantic to native IDs.
+    dynamic ids;
+    /// Next unassigned numeric ID.
+    int nextId;
+    /// Committed elements eligible for actions.
+    dynamic active;
+    /// Callback for focus transitions.
+    dynamic focusChanged;
+    /// Application callback state.
+    dynamic context;
+}
 
+/// Linux backend. Connect an open surface to its native accessibility provider.
+/// Returns provider state or error 7186 when unavailable.
+/// @param surfaceWindow Open native presentation window.
+/// @param focusChanged Callback notified when the accessibility focus changes.
+/// @param context Application state passed to callbacks.
 dynamic create(dynamic surfaceWindow, dynamic focusChanged = null, dynamic context = null)
 {
     if (!(surfaceWindow is gtkSurfaceTypes.Window) || surfaceWindow.closed)
@@ -22,6 +75,13 @@ dynamic create(dynamic surfaceWindow, dynamic focusChanged = null, dynamic conte
     return Automation(surfaceWindow, maps.HashMap.@new(), 2, [], focusChanged, context);
 }
 
+/// Linux backend. Append one element to the native provider's staged tree.
+/// @param automation Accessibility provider for the target surface.
+/// @param id Numeric provider ID for this element.
+/// @param parent Native ID of the containing element.
+/// @param element Node to expose to assistive technology.
+/// @param flags Native option bits.
+/// @returns True when the provider accepted the node.
 bool add(dynamic automation, int id, int parent, dynamic element, int flags)
 {
     dynamic r = element.bounds;
@@ -29,6 +89,11 @@ bool add(dynamic automation, int id, int parent, dynamic element, int flags)
         element.id, r.x, r.y, r.width, r.height, flags) != 0;
 }
 
+/// Linux backend. Replace the accessible tree and identify the focused element.
+/// Returns true after committing the tree, or error 7186.
+/// @param automation Accessibility provider for the target surface.
+/// @param root Root of the tree to traverse.
+/// @param focused Identifier of the focused element, or empty for none.
 dynamic publish(dynamic automation, dynamic root, string focused = "")
 {
     if (automation.window.closed || root == null) { return error(7186, "Accessibility requires an open surface and a tree root"); }
@@ -41,6 +106,8 @@ dynamic publish(dynamic automation, dynamic root, string focused = "")
     return true;
 }
 
+/// Linux backend. Give the native surface keyboard focus.
+/// @param automation Accessibility provider for the target surface.
 dynamic grabFocus(dynamic automation)
 {
     mgs_atk_focus(automation.window.handle);
@@ -48,6 +115,10 @@ dynamic grabFocus(dynamic automation)
 }
 
 // AT-SPI queues requests in GTK. Application callbacks still run in the surface loop.
+/// Linux backend. Dispatch a bounded batch of native focus and invoke requests.
+/// @param automation Accessibility provider for the target surface.
+/// @param budget Maximum number of callbacks to process this pass.
+/// @returns Number of requests processed.
 int drain(dynamic automation, int budget = 32)
 {
     dynamic message = bytes(8, 0);

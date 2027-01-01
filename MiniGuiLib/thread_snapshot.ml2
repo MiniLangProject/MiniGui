@@ -1,6 +1,7 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Optional Windows 8.1+ backend. Capture only IDs for the current process.
 // No context, address-space clone, handles or caller-supplied process IDs.
+//! Process-local Windows thread counts and identifiers from bounded snapshots.
 package MiniGuiLib.thread_snapshot;
 import "diagnostics.ml2" as diag;
 #if TARGET_OS == "windows"
@@ -8,13 +9,52 @@ import "diagnostics_windows.ml2" as win;
 import std.bytes as raw;
 import std.process as process;
 
+/// Bind PssCaptureSnapshot from kernel32.dll for thread snapshot.
+/// @group Native ABI
+/// @param owner Native owner handle.
+/// @param flags Option bits defined by this entry point.
+/// @param context Context flags for thread capture.
+/// @param result Output buffer for the native response.
+/// @returns Unsigned status, identifier or count from PssCaptureSnapshot.
 extern u32 PssCaptureSnapshot(ptr owner, u32 flags, u32 context, bytes result) from "kernel32.dll";
+/// Bind PssFreeSnapshot from kernel32.dll for thread snapshot.
+/// @group Native ABI
+/// @param owner Native owner handle.
+/// @param snapshot Open process snapshot.
+/// @returns Unsigned status, identifier or count from PssFreeSnapshot.
 extern u32 PssFreeSnapshot(ptr owner, ptr snapshot) from "kernel32.dll";
+/// Bind PssQuerySnapshot from kernel32.dll for thread snapshot.
+/// @group Native ABI
+/// @param snapshot Open process snapshot.
+/// @param kind Type or operation discriminator.
+/// @param info Native information structure.
+/// @param size Buffer or structure size as defined by the native call.
+/// @returns Unsigned status, identifier or count from PssQuerySnapshot.
 extern u32 PssQuerySnapshot(ptr snapshot, u32 kind, bytes info, u32 size) from "kernel32.dll";
+/// Bind PssWalkMarkerCreate from kernel32.dll for thread snapshot.
+/// @group Native ABI
+/// @param allocator Optional snapshot marker allocator.
+/// @param result Output buffer for the native response.
+/// @returns Unsigned status, identifier or count from PssWalkMarkerCreate.
 extern u32 PssWalkMarkerCreate(ptr allocator, bytes result) from "kernel32.dll";
+/// Bind PssWalkMarkerFree from kernel32.dll for thread snapshot.
+/// @group Native ABI
+/// @param marker Cursor for walking a process snapshot.
+/// @returns Unsigned status, identifier or count from PssWalkMarkerFree.
 extern u32 PssWalkMarkerFree(ptr marker) from "kernel32.dll";
+/// Bind PssWalkSnapshot from kernel32.dll for thread snapshot.
+/// @group Native ABI
+/// @param snapshot Open process snapshot.
+/// @param kind Type or operation discriminator.
+/// @param marker Cursor for walking a process snapshot.
+/// @param entry Buffer receiving one snapshot entry.
+/// @param size Buffer or structure size as defined by the native call.
+/// @returns Unsigned status, identifier or count from PssWalkSnapshot.
 extern u32 PssWalkSnapshot(ptr snapshot, u32 kind, ptr marker, bytes entry, u32 size) from "kernel32.dll";
 
+/// Query a process snapshot and release its walk resources.
+/// Returns a thread count or an array of IDs as requested.
+/// @param ids Collect identifiers as well as a count.
 dynamic capture(bool ids)
 {
     dynamic owner = win.GetCurrentProcess();
@@ -46,6 +86,8 @@ dynamic capture(bool ids)
 #endif
 
 // Keep the existing Toolhelp implementation as a fallback on query errors.
+/// Count threads using the Windows snapshot API.
+/// Returns the number of threads in the process.
 dynamic processThreadCount()
 {
 #if TARGET_OS == "windows"
@@ -55,6 +97,8 @@ dynamic processThreadCount()
     return diag.processThreadCount();
 }
 
+/// Enumerate threads from one Windows process snapshot.
+/// Returns an array of process-local thread IDs.
 dynamic processThreads()
 {
 #if TARGET_OS == "windows"

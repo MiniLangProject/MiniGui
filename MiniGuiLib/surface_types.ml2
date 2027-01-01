@@ -1,22 +1,48 @@
 // MiniGui native presentation surface extension.
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+//! Normalized input records, Unicode composition, wheel and key translation.
 package MiniGuiLib.surface_types;
 
+/// Normalized input or lifecycle event.
 struct UiEvent
 {
+    /// Event discriminator.
     string kind;
+    /// Committed text or event payload.
     string text;
+    /// Virtual key or pointer action.
     int key;
+    /// Horizontal position.
     int x;
+    /// Vertical position.
     int y;
+    /// Reported client width.
     int width;
+    /// Reported client height.
     int height;
+    /// Control modifier.
     bool ctrl;
+    /// Shift modifier.
     bool shift;
+    /// Alt modifier.
     bool alt;
+    /// Number of consecutive clicks.
     int clickCount;
 }
 
+/// Construct an input record with neutral defaults for unused fields.
+/// Returns a UiEvent for the controller.
+/// @param kind Normalized event name.
+/// @param text Text to transfer or display.
+/// @param key Virtual key code or pointer action.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param ctrl Whether Control is down.
+/// @param shift Whether Shift is down.
+/// @param alt Whether Alt is down.
+/// @param clickCount Consecutive clicks for this event.
 dynamic event(string kind, string text = "", int key = 0, int x = 0,
     int y = 0, int width = 0, int height = 0, bool ctrl = false,
     bool shift = false, bool alt = false, int clickCount = 1)
@@ -26,6 +52,14 @@ dynamic event(string kind, string text = "", int key = 0, int x = 0,
 
 // Text and command keys are separate. AltGr may produce ordinary text while
 // Ctrl+RightAlt is reported; command dispatch must require ctrl && !alt.
+/// Separate command keystrokes from text and preserve AltGr input.
+/// Returns a normalized key event.
+/// @param key Virtual key code or pointer action.
+/// @param text Text to transfer or display.
+/// @param ctrl Whether Control is down.
+/// @param shift Whether Shift is down.
+/// @param alt Whether Alt is down.
+/// @param altGr Preserve printable text produced by AltGr.
 dynamic keyEvent(int key, string text = "", bool ctrl = false,
     bool shift = false, bool alt = false, bool altGr = false)
 {
@@ -39,6 +73,9 @@ dynamic keyEvent(int key, string text = "", bool ctrl = false,
 
 // X11 keysyms for the navigation keys supported by this application. Shift+Tab
 // has a separate keysym even though it remains the same key with a modifier.
+/// Map supported X11 navigation keysyms to shared key values.
+/// @param key X11 keysym to translate.
+/// @returns Portable key code or the original keysym.
 int x11KeyCode(int key)
 {
     if (key == 65293 || key == 65421) { return 13; }
@@ -58,6 +95,9 @@ int x11KeyCode(int key)
     return key;
 }
 
+/// Test for cursor movement, editing and traversal keys.
+/// @param key Virtual key code or pointer action.
+/// @returns True for a recognized navigation key.
 bool navigationKey(int key)
 {
     return (key >= 33 && key <= 40) || key == 45 || key == 46 ||
@@ -66,6 +106,10 @@ bool navigationKey(int key)
 
 // Win32 wheels may send less than WHEEL_DELTA (120). Retain the fraction;
 // negative partial notches must not be rounded down to an entire step.
+/// Accumulate partial wheel rotations in 120-unit steps.
+/// Returns whole steps followed by the remaining delta.
+/// @param remainder Unconsumed wheel units from the previous event.
+/// @param delta Signed wheel movement in native units.
 dynamic wheelDelta(int remainder, int delta)
 {
     int total = remainder + delta;
@@ -76,6 +120,9 @@ dynamic wheelDelta(int remainder, int delta)
 
 // UTF-8 output for Windows WM_CHAR UTF-16 code units. Surrogates are joined
 // across messages; isolated surrogates become U+FFFD rather than invalid UTF-8.
+/// Encode a Unicode scalar as application text.
+/// @param value Unicode scalar value.
+/// @returns UTF-8 string for the character.
 string codepointText(int value)
 {
     if (value < 0 || value > 1114111 || (value >= 55296 && value <= 57343)) { value = 65533; }
@@ -98,6 +145,10 @@ string codepointText(int value)
     return decode(output);
 }
 
+/// Combine a Windows UTF-16 unit with any pending high surrogate.
+/// Returns the next pending surrogate and emitted text.
+/// @param pendingHigh High surrogate from a preceding event, or zero.
+/// @param unit Next UTF-16 code unit.
 dynamic utf16Input(int pendingHigh, int unit)
 {
     if (unit < 0 || unit > 65535) { return [0, codepointText(65533)]; }
@@ -123,8 +174,17 @@ dynamic utf16Input(int pendingHigh, int unit)
 // Win32 virtual-key values are already uppercase for letter commands. They
 // must not pass through ASCII lowercase folding: VK_F1..VK_F11 overlap the
 // ASCII range p..z (for example VK_F5=116 would otherwise become 'T'=84).
+/// Recognize the virtual-key range F1 through F24.
+/// @param key Virtual key code or pointer action.
+/// @returns True for a function key.
 bool functionKey(int key) { return key >= 112 && key <= 135; }
 
+/// Translate a Windows command key without producing printable text.
+/// Returns a normalized command event.
+/// @param key Virtual key code or pointer action.
+/// @param ctrl Whether Control is down.
+/// @param shift Whether Shift is down.
+/// @param alt Whether Alt is down.
 dynamic windowsCommandKey(int key, bool ctrl = false, bool shift = false, bool alt = false)
 {
     return event("key", "", key, 0, 0, 0, 0, ctrl, shift, alt);

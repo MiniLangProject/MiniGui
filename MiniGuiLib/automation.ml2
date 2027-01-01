@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Publish accessible controls to UI Automation or AT-SPI on the surface thread.
 package MiniGuiLib.automation;
 
 #const NATIVE_AUTOMATION = TARGET_OS == "windows" || (TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY))
@@ -8,6 +9,11 @@ import "automation_windows.ml2" as automationBackend;
 import "automation_linux.ml2" as automationBackend;
 #endif
 
+/// Connect an open surface to its native accessibility provider.
+/// Returns provider state or error 7186 when unavailable.
+/// @param surfaceWindow Open native presentation window.
+/// @param focusChanged Callback notified when the accessibility focus changes.
+/// @param context Application state passed to callbacks.
 dynamic create(dynamic surfaceWindow, dynamic focusChanged = null, dynamic context = null)
 {
 #if NATIVE_AUTOMATION
@@ -17,6 +23,11 @@ dynamic create(dynamic surfaceWindow, dynamic focusChanged = null, dynamic conte
 #endif
 }
 
+/// Replace the accessible tree and identify the focused element.
+/// Returns true after committing the tree, or error 7186.
+/// @param automation Accessibility provider for the target surface.
+/// @param root Root of the tree to traverse.
+/// @param focused Identifier of the focused element, or empty for none.
 dynamic publish(dynamic automation, dynamic root, string focused = "")
 {
 #if NATIVE_AUTOMATION
@@ -26,6 +37,10 @@ dynamic publish(dynamic automation, dynamic root, string focused = "")
 #endif
 }
 
+/// Dispatch a bounded batch of native focus and invoke requests.
+/// @param automation Accessibility provider for the target surface.
+/// @param budget Maximum number of callbacks to process this pass.
+/// @returns Number of requests processed.
 int drain(dynamic automation, int budget = 32)
 {
 #if NATIVE_AUTOMATION

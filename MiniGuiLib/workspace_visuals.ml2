@@ -1,12 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Zoom transforms and hit testing for canvas visuals and overlay adorners.
 package MiniGuiLib.workspace_visuals;
 import "presentation.ml2" as geometry;
 import "surface.ml2" as surface;
 
-struct Viewport { int x; int y; int percent; }
-struct Visual { string id; dynamic bounds; bool hitVisible; }
-struct Adorner { string id; dynamic bounds; int fill; int stroke; bool hitVisible; }
+/// Translation and scale for a workspace canvas.
+struct Viewport
+{
+    /// Horizontal origin.
+    int x;
+    /// Vertical origin.
+    int y;
+    /// Zoom percentage.
+    int percent;
+}
+/// Hit-testable document item.
+struct Visual
+{
+    /// Item identifier.
+    string id;
+    /// Workspace rectangle.
+    dynamic bounds;
+    /// Participates in pointer tests.
+    bool hitVisible;
+}
+/// Visual overlay above document content.
+struct Adorner
+{
+    /// Overlay identifier.
+    string id;
+    /// Workspace rectangle.
+    dynamic bounds;
+    /// RGB interior.
+    int fill;
+    /// RGB outline.
+    int stroke;
+    /// Participates in pointer tests.
+    bool hitVisible;
+}
 
+/// Transform workspace bounds into surface coordinates.
+/// Returns scaled client rectangle.
+/// @param view Translation and zoom used to display the document.
+/// @param bounds Rectangle in the parent's coordinate system.
 dynamic toScreen(dynamic view, dynamic bounds)
 {
     int zoom = geometry.clamp(view.percent, 1, 10000);
@@ -17,6 +53,11 @@ dynamic toScreen(dynamic view, dynamic bounds)
         (bounds.y + bounds.height) * zoom div 100 - y);
 }
 
+/// Invert the viewport translation and zoom.
+/// Returns workspace coordinates as a pair.
+/// @param view Translation and zoom used to display the document.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
 dynamic fromScreen(dynamic view, int x, int y)
 {
     int zoom = geometry.clamp(view.percent, 1, 10000);
@@ -24,6 +65,13 @@ dynamic fromScreen(dynamic view, int x, int y)
 }
 
 // Both collections are in paint order. Non-interactive overlays pass through.
+/// Search visible adorners and visuals in front-to-back order.
+/// Returns the topmost hit or null.
+/// @param view Translation and zoom used to display the document.
+/// @param visuals Document visuals in painting order.
+/// @param adorners Overlay elements in painting order.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
 dynamic hit(dynamic view, dynamic visuals, dynamic adorners, int x, int y)
 {
     int index = len(adorners) - 1;
@@ -43,6 +91,10 @@ dynamic hit(dynamic view, dynamic visuals, dynamic adorners, int x, int y)
     return null;
 }
 
+/// Paint transformed overlay fills and borders above the document.
+/// @param window Target surface on the UI thread.
+/// @param view Translation and zoom used to display the document.
+/// @param adorners Overlay elements in painting order.
 dynamic drawAdorners(dynamic window, dynamic view, dynamic adorners)
 {
     foreach (item in adorners)

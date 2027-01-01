@@ -1,34 +1,61 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Native content lifetime as a pane moves between docked and floating windows.
 package MiniGuiLib.dock_host;
 import "docking.ml2" as dock;
-import "minigui.ml" as gui;
+import MiniGuiLib.minigui as gui;
 import "presentation.ml2" as geometry;
 import "view_host.ml2" as hosts;
 
 #if TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY)
+/// Bind mgs_dock_grip from libminigui_gtk.so for dock host.
+/// @group Native ABI
+/// @param floating Native floating pane window.
+/// @returns Signed bridge result from mgs_dock_grip.
 extern i32 mgs_dock_grip(ptr floating) from "$ORIGIN/libminigui_gtk.so";
 #endif
 
+/// Binding between a pane and native content.
 struct DockHost
 {
+    /// Pane model collection.
     dynamic workspace;
+    /// Identifier of the hosted pane.
     string id;
+    /// Host inside the workspace.
     dynamic docked;
+    /// Host inside the floating window.
     dynamic floating;
+    /// Floating top-level window.
     dynamic window;
+    /// Content constructor.
     dynamic factory;
+    /// Factory state.
     dynamic context;
+    /// Cleanup callback.
     dynamic onDetach;
+    /// Currently attached host.
     dynamic mounted;
+    /// Last rectangle applied to the host.
     dynamic appliedBounds = null;
 }
 
+/// Associate one pane with a host and a content factory.
+/// Returns unattached DockHost.
+/// @param workspace Docking model containing the panes.
+/// @param id Stable identifier used for lookup.
+/// @param docked Host within the main workspace.
+/// @param factory Callback constructing the root control in its host.
+/// @param context Application state passed to callbacks.
+/// @param onDetach Optional teardown callback receiving the original context.
 dynamic create(dynamic workspace, string id, dynamic docked, dynamic factory,
     dynamic context = null, dynamic onDetach = null)
 {
     return DockHost(workspace, id, docked, null, null, factory, context, onDetach, null);
 }
 
+/// Hide the floating window when its pane leaves floating mode.
+/// @param pane Host of the affected pane.
+/// @returns True when the operation succeeds.
 bool hideFloating(dynamic pane)
 {
     if (pane.window == null) { return true; }
@@ -37,6 +64,9 @@ bool hideFloating(dynamic pane)
     return true;
 }
 
+/// Handle the floating window close request without losing the pane model.
+/// @param pane Host of the affected pane.
+/// @param event Normalized input or window event.
 dynamic closeFloating(dynamic pane, dynamic event)
 {
     event.cancel = true;
@@ -50,18 +80,29 @@ dynamic closeFloating(dynamic pane, dynamic event)
     return hideFloating(pane);
 }
 
+/// Change visibility of the content mounted in the dock.
+/// @param pane Host of the affected pane.
+/// @param value Input to convert or assign.
+/// @returns True when the operation succeeds.
 bool dockedVisibility(dynamic pane, bool value)
 {
     if (pane.docked.panel != null) { hosts.visible(pane.docked, value); }
     return true;
 }
 
+/// Arrange mounted content to fit the floating client area.
+/// @param pane Host of the affected pane.
+/// @param event Normalized input or window event.
 dynamic resizeFloating(dynamic pane, dynamic event)
 {
     if (pane.floating == null || pane.floating.panel == null) { return true; }
     return hosts.arrange(pane.floating, geometry.Rect(0, 0, pane.window.width, pane.window.height));
 }
 
+/// Create a floating window and host on demand.
+/// Returns a floating content host or a docking error.
+/// @param pane Host of the affected pane.
+/// @param model Current pane model with the proposed floating bounds.
 dynamic ensureFloating(dynamic pane, dynamic model)
 {
     if (pane.window == null)
@@ -86,6 +127,10 @@ dynamic ensureFloating(dynamic pane, dynamic model)
 }
 
 // The application supplies the dock or auto-hide overlay rectangle from its shell layout.
+/// Reconcile native hosts with the pane's mode and assigned bounds.
+/// Returns true when visible content is presented, or an error.
+/// @param pane Host of the affected pane.
+/// @param bounds Rectangle in the parent's coordinate system.
 dynamic show(dynamic pane, dynamic bounds)
 {
     dynamic model = dock.find(pane.workspace, pane.id);
@@ -139,6 +184,9 @@ dynamic show(dynamic pane, dynamic bounds)
 }
 
 // The application reuses the hidden native floating window until it shuts down.
+/// Release both mounts and close the floating window.
+/// @param pane Host of the affected pane.
+/// @returns True when the operation succeeds.
 bool detach(dynamic pane)
 {
     if (pane.mounted != null) { hosts.detach(pane.mounted); pane.mounted = null; }

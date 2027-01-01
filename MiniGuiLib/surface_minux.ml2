@@ -1,34 +1,124 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+//! MinUX implementation. Shared native drawing and input interface with explicit SVG recording.
 package MiniGuiLib.surface_minux;
 import std.bytes as bin;
 import "surface_types.ml2" as types;
-import "minigui.ml" as gui;
+import MiniGuiLib.minigui as gui;
 
+/// Allocate a MinUX window and its private backbuffer.
+/// @group Native ABI
+/// @param title Window or notification caption.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr mgs_create(cstr title, i32 width, i32 height) from "libminigui_minux.so";
+/// Release the surface and its native data.
+/// @group Native ABI
+/// @param window Native window handle.
 extern void mgs_close(ptr window) from "libminigui_minux.so";
+/// Set the desktop window caption.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param title Window or notification caption.
 extern void mgs_set_title(ptr window, cstr title) from "libminigui_minux.so";
+/// Retrieve an input event in the shared packet layout.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param packet Buffer for an event or geometry record.
+/// @returns Signed bridge result from mgs_poll.
 extern i32 mgs_poll(ptr window, bytes packet) from "libminigui_minux.so";
+/// Paint a primitive identified by the bridge shape code.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param shape Named system pointer shape.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param w Width in pixels.
+/// @param h Height in pixels.
+/// @param r Corner radius in pixels.
+/// @param color Packed RGB color.
+/// @returns Signed bridge result from mgs_shape.
 extern i32 mgs_shape(ptr window, i32 shape, i32 x, i32 y, i32 w, i32 h, i32 r, u32 color) from "libminigui_minux.so";
+/// Intersect or reset the active drawing clip.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param w Width in pixels.
+/// @param h Height in pixels.
+/// @param reset Reset the drawing clip.
+/// @returns Signed bridge result from mgs_clip.
 extern i32 mgs_clip(ptr window, i32 x, i32 y, i32 w, i32 h, i32 reset) from "libminigui_minux.so";
+/// Measure or draw a single font run.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Display text.
+/// @param color Packed RGB color.
+/// @param size Buffer or structure size as defined by the native call.
+/// @param bold Select a heavier face.
+/// @param paint Draw glyphs when set, otherwise measure only.
+/// @param fixedFont Use the fixed-width font for terminal text.
+/// @returns Signed bridge result from mgs_font_text.
 extern i32 mgs_font_text(ptr window, i32 x, i32 y, cstr label, u32 color, i32 size, i32 bold, i32 paint, i32 fixedFont) from "libminigui_minux.so";
+/// Paint text in a bounded layout rectangle.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param w Width in pixels.
+/// @param h Height in pixels.
+/// @param label Display text.
+/// @param color Packed RGB color.
+/// @param size Buffer or structure size as defined by the native call.
+/// @param weight Requested font weight.
+/// @param center Center the line horizontally.
+/// @returns Signed bridge result from mgs_text_box.
 extern i32 mgs_text_box(ptr window, i32 x, i32 y, i32 w, i32 h, cstr label, u32 color, i32 size, i32 weight, i32 center) from "libminigui_minux.so";
+/// Submit the current drawing buffer to the desktop.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns Signed bridge result from mgs_present.
 extern i32 mgs_present(ptr window) from "libminigui_minux.so";
 
+/// MinUX presentation window.
 struct Window
 {
+    /// Native bridge handle.
     dynamic handle;
+    /// MinUX client width.
     int width;
+    /// MinUX client height.
     int height;
+    /// MinUX dots per inch.
     int dpi;
+    /// Whether the surface is closed.
     bool closed;
+    /// Reusable input buffer.
     dynamic packet;
+    /// Window-local clipboard text.
     string clipboard;
+    /// Hosted MiniGui application.
     dynamic application;
+    /// Native parent for hosted controls.
     dynamic nativeWindow;
 }
 
+/// MinUX backend. Convert a Boolean option to a native flag.
+/// @param value Boolean to convert.
+/// @returns One if set, otherwise zero.
 int flag(bool value) { if (value) { return 1; } return 0; }
 
+/// MinUX backend. Create a buffered window on the UI thread using client-pixel dimensions.
+/// Returns a surface window or a native startup error.
+/// @param title Window or notification caption.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param transient Accepted for API compatibility and ignored by MinUX.
+/// @param percent Accepted for API compatibility and ignored by MinUX.
+/// @param placement Accepted for API compatibility and ignored by MinUX.
+/// @param centered Accepted for API compatibility and ignored by MinUX.
 dynamic open(string title, int width, int height, bool transient = false,
              int percent = 0, dynamic placement = null, bool centered = false)
 {
@@ -42,6 +132,10 @@ dynamic open(string title, int width, int height, bool transient = false,
 // Root controls and surface pixels share the desktop input pipe. The native
 // host composites controls with each frame and forwards their events to the
 // same Application dispatcher used by the standalone MiniGui backend.
+/// MinUX backend. Obtain the application for controls hosted on this surface.
+/// Returns the application sharing the native surface lifecycle.
+/// @param window Target surface on the UI thread.
+/// @param id Stable identifier used for lookup.
 dynamic hostApplication(dynamic window, string id)
 {
     if (window.closed) { return error(7182, "Surface has already closed"); }
@@ -54,6 +148,8 @@ dynamic hostApplication(dynamic window, string id)
     return window.application;
 }
 
+/// MinUX backend. Release the window and its drawing resources on the owner thread.
+/// @param window Target surface on the UI thread.
 dynamic close(dynamic window)
 {
     if (!window.closed && window.application != null) { gui.Application.dispose(window.application); }
@@ -64,6 +160,9 @@ dynamic close(dynamic window)
     return true;
 }
 
+/// MinUX backend. Process pending input without blocking the UI thread.
+/// Returns one normalized event, with kind none when idle.
+/// @param window Target surface on the UI thread.
 dynamic poll(dynamic window)
 {
     if (window.closed) { return types.event("close"); }
@@ -101,6 +200,9 @@ dynamic poll(dynamic window)
     return types.event(name,"",key,x,y);
 }
 
+/// MinUX backend. Submit the completed backbuffer to the native window.
+/// Returns whether the frame was accepted.
+/// @param window Target surface on the UI thread.
 dynamic present(dynamic window)
 {
     if (window.closed || mgs_present(window.handle) == 0)
@@ -108,6 +210,9 @@ dynamic present(dynamic window)
     return true;
 }
 
+/// MinUX backend. Update the top-level caption without reopening the surface.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
 dynamic setTitle(dynamic window, string title)
 {
     if (window.closed) { return false; }
@@ -115,20 +220,69 @@ dynamic setTitle(dynamic window, string title)
     return true;
 }
 
+/// MinUX backend. Paint the entire drawing area with one color.
+/// @param window Target surface on the UI thread.
+/// @param color Packed RGB color.
 dynamic clear(dynamic window, int color) { return !window.closed && mgs_shape(window.handle, 0, 0, 0, 0, 0, 0, color) != 0; }
+/// MinUX backend. Fill an axis-aligned rectangle in client coordinates.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param color Packed RGB color.
 dynamic rect(dynamic window, int x, int y, int width, int height, int color)
 { return !window.closed && mgs_shape(window.handle, 1, x, y, width, height, 0, color) != 0; }
+/// MinUX backend. Draw a straight segment between two endpoints.
+/// @param window Target surface on the UI thread.
+/// @param x1 Horizontal start coordinate.
+/// @param y1 Vertical start coordinate.
+/// @param x2 Horizontal end coordinate.
+/// @param y2 Vertical end coordinate.
+/// @param color Packed RGB color.
 dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
 { return !window.closed && mgs_shape(window.handle, 2, x1, y1, x2, y2, 0, color) != 0; }
+/// MinUX backend. Fill a rectangle with rounded corners.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param radius Corner radius in pixels.
+/// @param color Packed RGB color.
 dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)
 { return !window.closed && mgs_shape(window.handle, 3, x, y, width, height, radius, color) != 0; }
+/// MinUX backend. Fill an ellipse inscribed in the specified rectangle.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param color Packed RGB color.
 dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
 { return !window.closed && mgs_shape(window.handle, 4, x, y, width, height, 0, color) != 0; }
 
+/// MinUX backend. Intersect drawing with a client rectangle until resetClip.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic clip(dynamic window, int x, int y, int width, int height)
 { return !window.closed && mgs_clip(window.handle, x, y, width, height, 0) != 0; }
+/// MinUX backend. Restore the previous drawing clip when supported by the backend.
+/// @param window Target surface on the UI thread.
 dynamic resetClip(dynamic window) { return !window.closed && mgs_clip(window.handle, 0, 0, 0, 0, 1) != 0; }
 
+/// MinUX backend. Draw a single text run with an optional font family and weight.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
+/// @param size Font size in pixels.
+/// @param bold Select a heavier face.
+/// @param family Font family, or an empty string for the default face.
 dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false, string family = "")
 {
     if (window.closed) { return false; }
@@ -136,12 +290,32 @@ dynamic textFont(dynamic window, int x, int y, string label, int color, int size
     return true;
 }
 
+/// MinUX backend. Measure the horizontal advance for the specified text style.
+/// @param window Target surface on the UI thread.
+/// @param label Text to display.
+/// @param size Font size in pixels.
+/// @param bold Select a heavier face.
+/// @param family Font family, or an empty string for the default face.
+/// @returns Width in pixels, estimated for SVG recordings.
 int measureText(dynamic window, string label, int size, bool bold, string family)
 {
     if (window.closed) { return 0; }
     return mgs_font_text(window.handle, 0, 0, label, 0, size, flag(bold), 0, flag(family != "" && family != "Segoe UI"));
 }
 
+/// MinUX backend. Place one line vertically centered inside the requested layout box.
+/// Returns false for an empty label or invalid extent.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
+/// @param size Font size in pixels.
+/// @param weight Requested font weight.
+/// @param center Center the line horizontally.
+/// @param ellipsis Accepted for API compatibility and ignored by MinUX.
 dynamic textBox(dynamic window, int x, int y, int width, int height, string label,
     int color, int size, int weight, bool center, bool ellipsis)
 {
@@ -151,18 +325,90 @@ dynamic textBox(dynamic window, int x, int y, int width, int height, string labe
 }
 
 // MinUX gives each window its own clipboard and owns window placement.
+/// MinUX backend. Read text from the desktop clipboard or the window-local MinUX or recording clipboard.
+/// Returns UTF-8 text, empty if absent, or a read error.
+/// @param window Target surface on the UI thread.
 dynamic getClipboardText(dynamic window) { return window.clipboard; }
+/// MinUX backend. Publish text to the desktop clipboard or store it locally on MinUX and SVG targets.
+/// Returns true on success or a transfer failure.
+/// @param window Target surface on the UI thread.
+/// @param value Text retained by this window.
 dynamic setClipboardText(dynamic window, string value) { window.clipboard = value; return true; }
+/// MinUX backend. Return input focus to the drawing surface after editing a hosted control.
+/// @param window Target surface on the UI thread.
+/// @returns True when the surface can receive focus.
 bool focus(dynamic window) { return !window.closed; }
+/// Report that MinUX does not implement setPointer on this surface.
+/// @param window Target surface on the UI thread.
+/// @param shape Named system pointer shape.
+/// @returns Always false.
 bool setPointer(dynamic window, string shape) { return false; }
+/// Leave placement to the MinUX desktop.
+/// Always returns null.
+/// @param window Target surface on the UI thread.
 dynamic windowPlacement(dynamic window) { return null; }
+/// Report that MinUX does not implement polygon on this surface.
+/// Always returns false.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param color Packed RGB color.
 dynamic polygon(dynamic window, dynamic points, int color) { return false; }
+/// Report that MinUX does not implement bitmap on this surface.
+/// Always returns false.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param w Width in pixels.
+/// @param h Height in pixels.
+/// @param path File path for this operation.
 dynamic bitmap(dynamic window, int x, int y, int w, int h, string path) { return false; }
+/// Report that MinUX does not implement alphaBitmap on this surface.
+/// Always returns false.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param w Width in pixels.
+/// @param h Height in pixels.
+/// @param key Stable bitmap cache identifier.
+/// @param bmp Bottom-up 32-bit BMP with premultiplied BGRA pixels.
 dynamic alphaBitmap(dynamic window, int x, int y, int w, int h, string key, dynamic bmp) { return false; }
+/// Reject requests for a native surface file chooser on MinUX.
+/// Returns error 7101.
+/// @param window Target surface on the UI thread.
+/// @param save Select a save prompt.
+/// @param path File path for this operation.
 dynamic pickFile(dynamic window, bool save, string path) { return error(7101,"No MinUX surface file picker"); }
+/// Report that MinUX does not implement enableTray on this surface.
+/// Always returns false.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
+/// @param restoreLabel Caption of the restore command.
+/// @param exitLabel Caption of the exit command.
 dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLabel) { return false; }
+/// Report that MinUX does not implement trayBackground on this surface.
+/// @param window Target surface on the UI thread.
+/// @returns Always false.
 bool trayBackground(dynamic window) { return false; }
+/// Report that MinUX does not implement setTrayBackground on this surface.
+/// Always returns false.
+/// @param window Target surface on the UI thread.
+/// @param hidden Hide when true and restore when false.
 dynamic setTrayBackground(dynamic window,bool hidden) { return false; }
+/// Report that MinUX does not implement trayBalloon on this surface.
+/// Always returns false.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
+/// @param body Message displayed below the notification title.
+/// @param severity Notification icon category.
+/// @param duration Requested display interval in milliseconds.
 dynamic trayBalloon(dynamic window,string title,string body,string severity,int duration) { return false; }
+/// Report that MinUX does not implement showError on this surface.
+/// Always returns false.
+/// @param title Window or notification caption.
+/// @param message Diagnostic or dialog text.
 dynamic showError(string title,string message) { return false; }
+/// Reject desktop link launches on MinUX.
+/// Returns error 7162.
+/// @param window Target surface on the UI thread.
+/// @param url Link passed to the desktop handler.
 dynamic openExternal(dynamic window,string url) { return error(7162,"No MinUX external link handler"); }

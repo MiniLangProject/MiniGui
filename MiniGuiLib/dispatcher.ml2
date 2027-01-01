@@ -1,20 +1,65 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Bounded thread-safe work queue drained by its creating UI thread.
 package MiniGuiLib.dispatcher;
 import std.threading as threading;
 import std.ds.list as lists;
 
 #if TARGET_OS == "windows"
+/// Identify the Windows thread that owns or drains the dispatcher.
+/// @group Native ABI
+/// @returns Unsigned status, identifier or count from GetCurrentThreadId.
 extern u32 GetCurrentThreadId() from "kernel32.dll";
 #elif TARGET_OS == "minux"
+/// Read the current POSIX thread handle.
+/// @group Native ABI
+/// @returns Native 64-bit identifier or value.
 extern u64 pthread_self() from "libc.so.1";
 #else
+/// Read the current POSIX thread handle.
+/// @group Native ABI
+/// @returns Native 64-bit identifier or value.
 extern u64 pthread_self() from "libc.so.6";
 #endif
 
-struct Dispatcher { dynamic gate; dynamic queue; int limit; dynamic owner; bool stopped; bool draining; }
-struct WorkScope { dynamic dispatcher; bool cancelled; }
-struct WorkItem { dynamic scope; string key; dynamic callback; dynamic state; }
+/// Queue owned by one UI thread.
+struct Dispatcher
+{
+    /// Lock guarding queued work.
+    dynamic gate;
+    /// Pending FIFO entries.
+    dynamic queue;
+    /// Maximum pending entries.
+    int limit;
+    /// Creating thread identity.
+    dynamic owner;
+    /// Whether new posts are rejected.
+    bool stopped;
+    /// Guard against recursive drains.
+    bool draining;
+}
+/// Group of work with shared cancellation.
+struct WorkScope
+{
+    /// Queue accepting this scope.
+    dynamic dispatcher;
+    /// Whether cancellation has been requested.
+    bool cancelled;
+}
+/// One pending UI callback.
+struct WorkItem
+{
+    /// Optional cancellation group.
+    dynamic scope;
+    /// Replacement key or empty string.
+    string key;
+    /// Function run on the owner thread.
+    dynamic callback;
+    /// Callback argument.
+    dynamic state;
+}
 
+/// Read the platform identity of the current thread.
+/// Returns identity suitable for owner comparisons.
 dynamic threadIdentity()
 {
 #if TARGET_OS == "windows"
@@ -24,14 +69,27 @@ dynamic threadIdentity()
 #endif
 }
 
+/// Bind a bounded FIFO queue to the calling thread.
+/// Returns a dispatcher, or error 7180 for a nonpositive capacity.
+/// @param capacity Maximum number of retained entries.
 dynamic create(int capacity = 256)
 {
     if (capacity < 1) { return error(7180, "Dispatcher capacity must be positive"); }
     return Dispatcher(threading.Lock.@new(), lists.List.@new(), capacity, threadIdentity(), false, false);
 }
 
+/// Create a cancellable group for queued work.
+/// Returns a new scope associated with this dispatcher.
+/// @param dispatcher Queue owned by the UI thread.
 dynamic scope(dynamic dispatcher) { return WorkScope(dispatcher, false); }
 
+/// Enqueue work or replace a pending item with the same scope and nonempty key.
+/// Returns false if stopped, full, locked out or given an invalid scope.
+/// @param dispatcher Queue owned by the UI thread.
+/// @param callback Function to invoke with the associated state.
+/// @param state Argument passed to the posted callback.
+/// @param scope Optional cancellation group associated with this queue.
+/// @param key Nonempty replacement key, or empty for a separate item.
 dynamic post(dynamic dispatcher, dynamic callback, dynamic state, dynamic scope = null, string key = "")
 {
     if (!dispatcher.gate.acquire()) { return false; }
@@ -54,6 +112,9 @@ dynamic post(dynamic dispatcher, dynamic callback, dynamic state, dynamic scope 
     return true;
 }
 
+/// Prevent new posts and discard queued work for a scope.
+/// @param scope Optional cancellation group associated with this queue.
+/// @returns True when the lock was acquired and the scope cancelled.
 bool cancel(dynamic scope)
 {
     dynamic dispatcher = scope.dispatcher;
@@ -69,6 +130,9 @@ bool cancel(dynamic scope)
     return true;
 }
 
+/// Remove the oldest queued callback under the dispatcher lock.
+/// Returns a work item or null if none can be taken.
+/// @param dispatcher Queue owned by the UI thread.
 dynamic take(dynamic dispatcher)
 {
     if (!dispatcher.gate.acquire()) { return null; }
@@ -78,6 +142,10 @@ dynamic take(dynamic dispatcher)
 }
 
 // Worker threads post only. The GUI thread calls drain before polling input.
+/// Run callbacks on the owner thread, ignoring nested drains.
+/// Returns the number processed, or error 7180 on a foreign thread.
+/// @param dispatcher Queue owned by the UI thread.
+/// @param budget Maximum number of callbacks to process this pass.
 dynamic drain(dynamic dispatcher, int budget = 32)
 {
     if (threadIdentity() != dispatcher.owner) { return error(7180, "Only the dispatcher owner can drain it"); }
@@ -95,12 +163,18 @@ dynamic drain(dynamic dispatcher, int budget = 32)
     return processed;
 }
 
+/// Clear the active drain guard after callback processing.
+/// @param dispatcher Queue owned by the UI thread.
+/// @returns True when the operation succeeds.
 bool finishDrain(dynamic dispatcher)
 {
     dispatcher.draining = false;
     return true;
 }
 
+/// Reject further work and clear the pending queue.
+/// @param dispatcher Queue owned by the UI thread.
+/// @returns True when the dispatcher was stopped.
 bool stop(dynamic dispatcher)
 {
     if (!dispatcher.gate.acquire()) { return false; }
@@ -111,6 +185,9 @@ bool stop(dynamic dispatcher)
 }
 
 // The owner disposes after all producers have joined.
+/// Close the queue lock on the owner thread after producers have stopped.
+/// @param dispatcher Queue owned by the UI thread.
+/// @returns False on the wrong thread or during a drain.
 bool dispose(dynamic dispatcher)
 {
     if (threadIdentity() != dispatcher.owner || dispatcher.draining) { return false; }

@@ -1,4 +1,5 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
+//! Linux implementation. Shared native drawing and input interface with explicit SVG recording.
 package MiniGuiLib.surface_linux;
 import std.bytes as bin;
 import std.fs as fs;
@@ -6,58 +7,235 @@ import std.path as paths;
 import std.process as process;
 import "surface_types.ml2" as types;
 import "clipboard_text.ml2" as clipboard;
-import "minigui.ml" as gui;
+import MiniGuiLib.minigui as gui;
 
+/// Allocate a GTK window and its Cairo backbuffer.
+/// @group Native ABI
+/// @param title Window or notification caption.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param transient Request a temporary borderless window.
+/// @param percent Initial percentage of the monitor work area.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param placed Whether saved placement data is available.
+/// @param maximized Request maximized placement.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr mgs_open(cstr title, i32 width, i32 height, i32 transient, i32 percent,
     i32 x, i32 y, i32 placed, i32 maximized) from "$ORIGIN/libminigui_gtk.so";
+/// Release the surface and its native data.
+/// @group Native ABI
+/// @param window Native window handle.
 extern void mgs_close(ptr window) from "$ORIGIN/libminigui_gtk.so";
+/// Obtain the native container for mounted controls.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param id Stable identifier used for lookup.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr mgs_host(ptr window, i64 id) from "$ORIGIN/libminigui_gtk.so";
+/// Retrieve an input event in the shared packet layout.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param packet Buffer for an event or geometry record.
+/// @returns Signed bridge result from mgs_poll.
 extern i32 mgs_poll(ptr window, bytes packet) from "$ORIGIN/libminigui_gtk.so";
+/// Query current surface dimensions and scale.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param packet Buffer for an event or geometry record.
 extern void mgs_dimensions(ptr window, bytes packet) from "$ORIGIN/libminigui_gtk.so";
+/// Return the GTK window position and size.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param packet Buffer for an event or geometry record.
 extern void mgs_placement(ptr window, bytes packet) from "$ORIGIN/libminigui_gtk.so";
+/// Query the client origin or pointer sample.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param samplePointer Select a pointer sample instead of the client origin.
+/// @param packet Buffer for an event or geometry record.
+/// @returns Signed bridge result from mgs_client_position.
 extern i32 mgs_client_position(ptr window, i32 samplePointer, bytes packet) from "$ORIGIN/libminigui_gtk.so";
+/// Select the requested client cursor.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param shape Named system pointer shape.
+/// @returns Signed bridge result from mgs_pointer.
 extern i32 mgs_pointer(ptr window, cstr shape) from "$ORIGIN/libminigui_gtk.so";
+/// Paint a primitive identified by the bridge shape code.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param shape Named system pointer shape.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param radius Corner radius in pixels.
+/// @param color Packed RGB color.
+/// @returns Signed bridge result from mgs_shape.
 extern i32 mgs_shape(ptr window, i32 shape, i32 x, i32 y, i32 width, i32 height,
     i32 radius, u32 color) from "$ORIGIN/libminigui_gtk.so";
+/// Fill the given vertex sequence.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param count Number of elements in the input or output buffer.
+/// @param color Packed RGB color.
+/// @returns Signed bridge result from mgs_polygon.
 extern i32 mgs_polygon(ptr window, bytes points, i32 count, u32 color) from "$ORIGIN/libminigui_gtk.so";
+/// Intersect or reset the active drawing clip.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param restore Restore the previous drawing clip.
+/// @returns Signed bridge result from mgs_clip.
 extern i32 mgs_clip(ptr window, i32 x, i32 y, i32 width, i32 height, i32 restore) from "$ORIGIN/libminigui_gtk.so";
+/// Restore keyboard focus to the drawing area.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns Signed bridge result from mgs_focus.
 extern i32 mgs_focus(ptr window) from "$ORIGIN/libminigui_gtk.so";
+/// Paint text in a bounded layout rectangle.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param text Text to transfer or display.
+/// @param color Packed RGB color.
+/// @param size Buffer or structure size as defined by the native call.
+/// @param weight Requested font weight.
+/// @param center Center the line horizontally.
+/// @param ellipsis Request truncation with an ellipsis where supported.
+/// @returns Signed bridge result from mgs_text_box.
 extern i32 mgs_text_box(ptr window, i32 x, i32 y, i32 width, i32 height, cstr text,
     u32 color, i32 size, i32 weight, i32 center, i32 ellipsis) from "$ORIGIN/libminigui_gtk.so";
+/// Measure or draw a single font run.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param text Text to transfer or display.
+/// @param color Packed RGB color.
+/// @param size Buffer or structure size as defined by the native call.
+/// @param bold Select a heavier face.
+/// @param show Initial window display command.
+/// @param family Font family, or an empty string for the default face.
+/// @returns Signed bridge result from mgs_font_text.
 extern i32 mgs_font_text(ptr window, i32 x, i32 y, cstr text, u32 color, i32 size,
     i32 bold, i32 show, cstr family) from "$ORIGIN/libminigui_gtk.so";
+/// Draw a bitmap resource by path.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param path File path for this operation.
+/// @returns Signed bridge result from mgs_bitmap.
 extern i32 mgs_bitmap(ptr window, i32 x, i32 y, i32 width, i32 height, cstr path) from "$ORIGIN/libminigui_gtk.so";
+/// Blend cached BGRA pixels onto the GTK surface.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param key Native key code or resource identifier.
+/// @param bmp Bottom-up 32-bit BMP with premultiplied BGRA pixels.
+/// @param sourceWidth Width of the source rectangle.
+/// @param sourceHeight Height of the source rectangle.
+/// @returns Signed bridge result from mgs_alpha_bitmap.
 extern i32 mgs_alpha_bitmap(ptr window, i32 x, i32 y, i32 width, i32 height, cstr key,
     bytes bmp, i32 sourceWidth, i32 sourceHeight) from "$ORIGIN/libminigui_gtk.so";
+/// Submit the current drawing buffer to the desktop.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns Signed bridge result from mgs_present.
 extern i32 mgs_present(ptr window) from "$ORIGIN/libminigui_gtk.so";
+/// Publish text through the GTK clipboard selection.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param text Text to transfer or display.
+/// @returns Signed bridge result from mgs_set_clipboard.
 extern i32 mgs_set_clipboard(ptr window, cstr text) from "$ORIGIN/libminigui_gtk.so";
+/// Read clipboard text into the bridge result buffer.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns Signed bridge result from mgs_get_clipboard.
 extern i32 mgs_get_clipboard(ptr window) from "$ORIGIN/libminigui_gtk.so";
+/// Transfer the last bridge string into application memory.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param output Buffer receiving the native result.
+/// @param length Number of input units or available output units.
 extern void mgs_copy_result(ptr window, bytes output, i32 length) from "$ORIGIN/libminigui_gtk.so";
+/// Open an owned GTK file chooser.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param save Select a save prompt.
+/// @param initialPath Suggested directory or file name.
+/// @returns Signed bridge result from mgs_pick_file.
 extern i32 mgs_pick_file(ptr window, i32 save, cstr initialPath) from "$ORIGIN/libminigui_gtk.so";
+/// Set the desktop window caption.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param title Window or notification caption.
 extern void mgs_set_title(ptr window, cstr title) from "$ORIGIN/libminigui_gtk.so";
+/// Present a GTK error message.
+/// @group Native ABI
+/// @param title Window or notification caption.
+/// @param message Native message number or message record.
+/// @returns Signed bridge result from mgs_show_error.
 extern i32 mgs_show_error(cstr title, cstr message) from "$ORIGIN/libminigui_gtk.so";
+/// Open a URI using the system association.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param uri Resource to open externally.
+/// @returns Signed bridge result from mgs_open_external.
 extern i32 mgs_open_external(ptr window, cstr uri) from "$ORIGIN/libminigui_gtk.so";
 
+/// GTK presentation window.
 struct Window
 {
+    /// Native bridge handle.
     dynamic handle;
+    /// Linux client width.
     int width;
+    /// Linux client height.
     int height;
+    /// Linux dots per inch.
     int dpi;
+    /// Whether the bridge is closed.
     bool closed;
+    /// Reusable input buffer.
     dynamic packet;
+    /// Window caption.
     string title;
+    /// Hosted MiniGui application.
     dynamic application;
 }
 
+/// Tracks the single open GTK presentation window.
 bool windowOpen = false;
 
+/// Linux backend. Convert a Boolean option to a native flag.
+/// @param enabled Whether the parent chain permits input.
+/// @returns One if set, otherwise zero.
 int flag(bool enabled)
 {
     if (enabled) { return 1; }
     return 0;
 }
 
+/// Linux backend. Decode a signed 32-bit value at a byte offset.
+/// @param source Native event packet.
+/// @param offset Starting byte offset.
+/// @returns Sign-extended integer.
 int signed32(dynamic source, int offset)
 {
     int value = bin.readU32LE(source, offset);
@@ -65,6 +243,9 @@ int signed32(dynamic source, int offset)
     return value;
 }
 
+/// Linux backend. Check saved bounds before restoring a GTK window.
+/// @param placement Saved desktop bounds and maximization state.
+/// @returns True when the placement is usable.
 bool validPlacement(dynamic placement)
 {
     if (typeof(placement) != "array" || len(placement) != 5 || typeof(placement[4]) != "bool") { return false; }
@@ -77,6 +258,15 @@ bool validPlacement(dynamic placement)
     return width > 0 && width <= 16384 && height > 0 && height <= 16384;
 }
 
+/// Linux backend. Create a buffered window on the UI thread using client-pixel dimensions.
+/// Returns a surface window or a native startup error.
+/// @param title Window or notification caption.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param transient Request a temporary borderless window.
+/// @param percent Initial percentage of the monitor work area.
+/// @param placement Saved desktop bounds and maximization state.
+/// @param centered Request initial window centering.
 dynamic open(string title, int width, int height, bool transient = false, int percent = 0, dynamic placement = null, bool centered = false)
 {
     global windowOpen;
@@ -106,6 +296,9 @@ dynamic open(string title, int width, int height, bool transient = false, int pe
     return Window(handle, bin.readU32LE(packet, 0), bin.readU32LE(packet, 4), bin.readU32LE(packet, 8), false, packet, title, null);
 }
 
+/// Linux backend. Obtain the application for controls hosted on this surface.
+/// Returns the application sharing the native surface lifecycle.
+/// @param window Target surface on the UI thread.
 dynamic hostApplication(dynamic window)
 {
     if (!(window is Window) || window.closed) { return error(7182, "Surface has already closed or cannot host native controls"); }
@@ -119,6 +312,9 @@ dynamic hostApplication(dynamic window)
     return window.application;
 }
 
+/// Linux backend. Read normal bounds and maximization state for later restoration.
+/// Returns a placement record or null when unavailable.
+/// @param window Target surface on the UI thread.
 dynamic windowPlacement(dynamic window)
 {
     if (window.closed) { return null; }
@@ -130,6 +326,10 @@ dynamic windowPlacement(dynamic window)
     return placement;
 }
 
+/// Linux backend. Request the client origin or sampled pointer position.
+/// Returns a coordinate pair or null if unavailable.
+/// @param window Target surface on the UI thread.
+/// @param samplePointer Select a pointer sample instead of the client origin.
 dynamic _clientPosition(dynamic window, int samplePointer)
 {
     if (window.closed) { return null; }
@@ -138,9 +338,17 @@ dynamic _clientPosition(dynamic window, int samplePointer)
     return [signed32(packet, 0), signed32(packet, 4)];
 }
 
+/// Linux backend. Translate the client origin to desktop coordinates.
+/// Returns screen coordinate pair or null.
+/// @param window Target surface on the UI thread.
 dynamic screenOrigin(dynamic window) { return _clientPosition(window, 0); }
+/// Linux backend. Sample the current pointer for a docking drag.
+/// Returns a coordinate pair or null when unavailable.
+/// @param window Target surface on the UI thread.
 dynamic pointerPosition(dynamic window) { return _clientPosition(window, 1); }
 
+/// Linux backend. Release the window and its drawing resources on the owner thread.
+/// @param window Target surface on the UI thread.
 dynamic close(dynamic window)
 {
     global windowOpen;
@@ -153,11 +361,18 @@ dynamic close(dynamic window)
     return true;
 }
 
+/// Linux backend. Return input focus to the drawing surface after editing a hosted control.
+/// @param window Target surface on the UI thread.
+/// @returns True when the surface can receive focus.
 bool focus(dynamic window)
 {
     return !window.closed && mgs_focus(window.handle) != 0;
 }
 
+/// Linux backend. Select a named cursor over the surface.
+/// @param window Target surface on the UI thread.
+/// @param shape Named system pointer shape.
+/// @returns True if the backend supports the requested cursor.
 bool setPointer(dynamic window, string shape)
 {
     // Recording targets and host-supplied doubles are not native GTK windows.
@@ -165,6 +380,9 @@ bool setPointer(dynamic window, string shape)
     return mgs_pointer(window.handle, shape) != 0;
 }
 
+/// Linux backend. Decode one native GTK input packet.
+/// Returns a normalized event.
+/// @param window Target surface on the UI thread.
 dynamic pollSurface(dynamic window)
 {
     dynamic packet = window.packet;
@@ -197,6 +415,9 @@ dynamic pollSurface(dynamic window)
         (modifiers & 1) != 0, (modifiers & 2) != 0, (modifiers & 4) != 0, bin.readU32LE(packet, 16));
 }
 
+/// Linux backend. Process pending input without blocking the UI thread.
+/// Returns one normalized event, with kind none when idle.
+/// @param window Target surface on the UI thread.
 dynamic poll(dynamic window)
 {
     if (window.closed) { return types.event("close"); }
@@ -217,6 +438,9 @@ dynamic poll(dynamic window)
     return event;
 }
 
+/// Linux backend. Read text from the desktop clipboard or the window-local MinUX or recording clipboard.
+/// Returns UTF-8 text, empty if absent, or a read error.
+/// @param window Target surface on the UI thread.
 dynamic getClipboardText(dynamic window)
 {
     if (window.closed) { return error(7116, "Cannot read clipboard text for a closed window"); }
@@ -227,6 +451,10 @@ dynamic getClipboardText(dynamic window)
     return clipboard.decodeUtf16(clipboard.encodeUtf8(result));
 }
 
+/// Linux backend. Publish text to the desktop clipboard or store it locally on MinUX and SVG targets.
+/// Returns true on success or a transfer failure.
+/// @param window Target surface on the UI thread.
+/// @param text Text to transfer or display.
 dynamic setClipboardText(dynamic window, string text)
 {
     if (window.closed) { return error(7116, "Cannot write clipboard text for a closed window"); }
@@ -234,16 +462,53 @@ dynamic setClipboardText(dynamic window, string text)
     return mgs_set_clipboard(window.handle, normalized) != 0;
 }
 
+/// Linux backend. Paint the entire drawing area with one color.
+/// @param window Target surface on the UI thread.
+/// @param color Packed RGB color.
 dynamic clear(dynamic window, int color) { return !window.closed && mgs_shape(window.handle, 0, 0, 0, 0, 0, 0, color) != 0; }
+/// Linux backend. Fill an axis-aligned rectangle in client coordinates.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param color Packed RGB color.
 dynamic rect(dynamic window, int x, int y, int width, int height, int color)
 { return !window.closed && mgs_shape(window.handle, 1, x, y, width, height, 0, color) != 0; }
+/// Linux backend. Draw a straight segment between two endpoints.
+/// @param window Target surface on the UI thread.
+/// @param x1 Horizontal start coordinate.
+/// @param y1 Vertical start coordinate.
+/// @param x2 Horizontal end coordinate.
+/// @param y2 Vertical end coordinate.
+/// @param color Packed RGB color.
 dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
 { return !window.closed && mgs_shape(window.handle, 2, x1, y1, x2, y2, 0, color) != 0; }
+/// Linux backend. Fill a rectangle with rounded corners.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param radius Corner radius in pixels.
+/// @param color Packed RGB color.
 dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)
 { return !window.closed && mgs_shape(window.handle, 3, x, y, width, height, radius, color) != 0; }
+/// Linux backend. Fill an ellipse inscribed in the specified rectangle.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param color Packed RGB color.
 dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
 { return !window.closed && mgs_shape(window.handle, 4, x, y, width, height, 0, color) != 0; }
 
+/// Linux backend. Fill the closed outline described by client points.
+/// Returns false when the backend cannot fill the polygon.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param color Packed RGB color.
 dynamic polygon(dynamic window, dynamic points, int color)
 {
     if (window.closed || typeof(points) != "array" || len(points) < 3 || len(points) > 4096) { return false; }
@@ -257,10 +522,27 @@ dynamic polygon(dynamic window, dynamic points, int color)
     return mgs_polygon(window.handle, packet, len(points), color) != 0;
 }
 
+/// Linux backend. Intersect drawing with a client rectangle until resetClip.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic clip(dynamic window, int x, int y, int width, int height)
 { return !window.closed && mgs_clip(window.handle, x, y, width, height, 0) != 0; }
+/// Linux backend. Restore the previous drawing clip when supported by the backend.
+/// @param window Target surface on the UI thread.
 dynamic resetClip(dynamic window) { return !window.closed && mgs_clip(window.handle, 0, 0, 0, 0, 1) != 0; }
 
+/// Linux backend. Draw a single text run with an optional font family and weight.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
+/// @param size Font size in pixels.
+/// @param bold Select a heavier face.
+/// @param family Font family, or an empty string for the default face.
 dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false, string family = "")
 {
     if (window.closed) { return false; }
@@ -268,12 +550,32 @@ dynamic textFont(dynamic window, int x, int y, string label, int color, int size
     return true;
 }
 
+/// Linux backend. Measure the horizontal advance for the specified text style.
+/// @param window Target surface on the UI thread.
+/// @param label Text to display.
+/// @param size Font size in pixels.
+/// @param bold Select a heavier face.
+/// @param family Font family, or an empty string for the default face.
+/// @returns Width in pixels, estimated for SVG recordings.
 int measureText(dynamic window, string label, int size, bool bold, string family)
 {
     if (window.closed) { return 0; }
     return mgs_font_text(window.handle, 0, 0, label, 0, size, flag(bold), 0, family);
 }
 
+/// Linux backend. Place one line vertically centered inside the requested layout box.
+/// Returns false for an empty label or invalid extent.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
+/// @param size Font size in pixels.
+/// @param weight Requested font weight.
+/// @param center Center the line horizontally.
+/// @param ellipsis Request truncation with an ellipsis where supported.
 dynamic textBox(dynamic window, int x, int y, int width, int height, string label,
     int color, int size, int weight, bool center, bool ellipsis)
 {
@@ -282,6 +584,9 @@ dynamic textBox(dynamic window, int x, int y, int width, int height, string labe
                      weight, flag(center), flag(ellipsis)) != 0;
 }
 
+/// Linux backend. Search for a resource relative to the program and its parents.
+/// @param path File path for this operation.
+/// @returns Resolved path or original name.
 string resolveAsset(string path)
 {
     if (fs.isFile(path)) { return path; }
@@ -297,6 +602,14 @@ string resolveAsset(string path)
     return path;
 }
 
+/// Linux backend. Load and scale a bitmap from a file.
+/// Returns the drawing result or a loading error.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param path File path for this operation.
 dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
 {
     if (window.closed || width <= 0 || height <= 0) { return false; }
@@ -305,6 +618,15 @@ dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
     return true;
 }
 
+/// Linux backend. Scale a cached premultiplied BGRA bitmap or embed its original image in SVG.
+/// Returns the drawing result or an image error.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param key Stable bitmap cache identifier.
+/// @param bmp Bottom-up 32-bit BMP with premultiplied BGRA pixels.
 dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string key, dynamic bmp)
 {
     if (window.closed || width <= 0 || height <= 0) { return false; }
@@ -322,8 +644,16 @@ dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string 
     return true;
 }
 
+/// Linux backend. Submit the completed backbuffer to the native window.
+/// Returns whether the frame was accepted.
+/// @param window Target surface on the UI thread.
 dynamic present(dynamic window) { return !window.closed && mgs_present(window.handle) != 0; }
 
+/// Linux backend. Prompt for an existing or new file using the surface as owner.
+/// Returns the selected path, an empty string on cancellation, or a backend error.
+/// @param window Target surface on the UI thread.
+/// @param save Select a save prompt.
+/// @param initialPath Suggested directory or file name.
 dynamic pickFile(dynamic window, bool save, string initialPath)
 {
     if (window.closed) { return error(7113, "Cannot open a file dialog for a closed window"); }
@@ -334,6 +664,9 @@ dynamic pickFile(dynamic window, bool save, string initialPath)
     return decode(output);
 }
 
+/// Linux backend. Update the top-level caption without reopening the surface.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
 dynamic setTitle(dynamic window, string title)
 {
     if (window.closed) { return false; }
@@ -347,12 +680,19 @@ dynamic setTitle(dynamic window, string title)
     return true;
 }
 
+/// Linux backend. Request a desktop error dialog during startup.
+/// @param title Window or notification caption.
+/// @param message Diagnostic or dialog text.
 dynamic showError(string title, string message)
 {
     if (mgs_show_error(title, message) == 0) { print(title + ": " + message); }
     return true;
 }
 
+/// Linux backend. Hand a link to the desktop's external application handler.
+/// Returns the launch result or an unsupported-backend error.
+/// @param window Target surface on the UI thread.
+/// @param uri Resource to open externally.
 dynamic openExternal(dynamic window, string uri)
 {
     if (window.closed) { return false; }
@@ -360,27 +700,71 @@ dynamic openExternal(dynamic window, string uri)
     return true;
 }
 
+/// Create a notification icon and its action menu.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param title Window or notification caption.
+/// @param restoreLabel Caption of the restore command.
+/// @param exitLabel Caption of the exit command.
+/// @returns Signed bridge result from mgs_enable_tray.
 extern i32 mgs_enable_tray(ptr window, cstr title, cstr restoreLabel, cstr exitLabel) from "$ORIGIN/libminigui_gtk.so";
+/// Test if the native surface is hidden.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns Signed bridge result from mgs_tray_background.
 extern i32 mgs_tray_background(ptr window) from "$ORIGIN/libminigui_gtk.so";
+/// Switch between foreground and tray modes.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param hidden Hide when true and restore when false.
+/// @returns Signed bridge result from mgs_set_tray_background.
 extern i32 mgs_set_tray_background(ptr window, i32 hidden) from "$ORIGIN/libminigui_gtk.so";
+/// Send a desktop notification.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param title Window or notification caption.
+/// @param body Message displayed below the notification title.
+/// @param severity Notification icon category.
+/// @param duration Requested display interval in milliseconds.
+/// @returns Signed bridge result from mgs_tray_balloon.
 extern i32 mgs_tray_balloon(ptr window, cstr title, cstr body, cstr severity, i32 duration) from "$ORIGIN/libminigui_gtk.so";
 
+/// Linux backend. Register a notification icon with restore and exit commands.
+/// Returns whether the backend registered the icon.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
+/// @param restoreLabel Caption of the restore command.
+/// @param exitLabel Caption of the exit command.
 dynamic enableTray(dynamic window, string title, string restoreLabel, string exitLabel)
 {
     if (window.closed) { return error(7140, "Cannot attach a notification icon to a closed window"); }
     return mgs_enable_tray(window.handle, title, restoreLabel, exitLabel) != 0;
 }
 
+/// Linux backend. Test whether the window is minimized or hidden.
+/// @param window Target surface on the UI thread.
+/// @returns True if the desktop window is in the background.
 bool trayBackground(dynamic window)
 {
     return !window.closed && mgs_tray_background(window.handle) != 0;
 }
 
+/// Linux backend. Hide or restore the desktop window through its tray integration.
+/// Returns true when the operation is supported and succeeds.
+/// @param window Target surface on the UI thread.
+/// @param hidden Hide when true and restore when false.
 dynamic setTrayBackground(dynamic window, bool hidden)
 {
     return !window.closed && mgs_set_tray_background(window.handle, flag(hidden)) != 0;
 }
 
+/// Linux backend. Request a notification using the desktop's timing and display policy.
+/// Returns whether the notification was accepted.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
+/// @param body Message displayed below the notification title.
+/// @param severity Notification icon category.
+/// @param duration Requested display interval in milliseconds.
 dynamic trayBalloon(dynamic window, string title, string body, string severity, int duration)
 {
     return !window.closed && mgs_tray_balloon(window.handle, title, body, severity, duration) != 0;

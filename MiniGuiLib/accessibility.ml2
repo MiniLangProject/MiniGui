@@ -1,20 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Focus traversal and invocation for owner-drawn accessibility trees.
 package MiniGuiLib.accessibility;
 
+/// One accessible node.
 struct Element
 {
+    /// Stable element identifier.
     string id;
+    /// Accessible control role.
     string role;
+    /// Name announced to users.
     string name;
+    /// Supplementary accessible text.
     string description;
+    /// Client rectangle.
     dynamic bounds;
+    /// Whether the subtree accepts input.
     bool enabled;
+    /// Whether the element can receive focus.
     bool focusable;
+    /// Optional action callback.
     dynamic invoke;
+    /// Application state passed to callbacks.
     dynamic context;
+    /// Children in traversal order.
     dynamic children;
 }
 
+/// Search depth first, optionally skipping disabled subtrees.
+/// Returns the matching element or null.
+/// @param root Root of the tree to traverse.
+/// @param id Stable identifier used for lookup.
+/// @param requireEnabled Exclude disabled elements and their descendants.
 dynamic find(dynamic root, string id, bool requireEnabled = false)
 {
     if (root == null || (requireEnabled && !root.enabled)) { return null; }
@@ -27,6 +44,9 @@ dynamic find(dynamic root, string id, bool requireEnabled = false)
     return null;
 }
 
+/// Collect enabled focus stops in tree order.
+/// Returns focusable elements in traversal order.
+/// @param root Root of the tree to traverse.
 dynamic focusOrder(dynamic root)
 {
     if (root == null || !root.enabled) { return []; }
@@ -36,6 +56,11 @@ dynamic focusOrder(dynamic root)
     return items;
 }
 
+/// Move forward or backward through the circular focus order.
+/// Returns the next focus stop, or null for an empty order.
+/// @param root Root of the tree to traverse.
+/// @param current Identifier that currently has focus.
+/// @param reverse Traverse in reverse order.
 dynamic nextFocus(dynamic root, string current, bool reverse = false)
 {
     dynamic items = focusOrder(root);
@@ -51,6 +76,10 @@ dynamic nextFocus(dynamic root, string current, bool reverse = false)
     return items[0];
 }
 
+/// Run the selected element's action with its context.
+/// Returns true if an enabled action was called.
+/// @param root Root of the tree to traverse.
+/// @param id Stable identifier used for lookup.
 dynamic invoke(dynamic root, string id)
 {
     dynamic item = find(root, id, true);

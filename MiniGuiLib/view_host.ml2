@@ -1,31 +1,53 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Mount, arrange and release native controls beside owner-drawn content.
 package MiniGuiLib.view_host;
-import "minigui.ml" as gui;
+import MiniGuiLib.minigui as gui;
 #if TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY)
 import "surface_linux.ml2" as desktop;
 #elif TARGET_OS == "minux"
 import "surface_minux.ml2" as desktop;
 #endif
 
+/// Slot for one mounted native control tree.
 struct ContentHost
 {
+    /// Owning application.
     dynamic app;
+    /// Native parent.
     dynamic parent;
+    /// Host identifier.
     string id;
+    /// Private wrapper panel.
     dynamic panel;
+    /// Mounted root control.
     dynamic content;
+    /// State for teardown.
     dynamic context;
+    /// Cleanup handler.
     dynamic onDetach;
+    /// Current slot rectangle.
     dynamic bounds;
+    /// Guard against nested changes.
     bool changing;
 }
 
 // A surface window exposes its MiniGui application and native parent.
+/// Define a content slot beneath an existing native parent.
+/// Returns an empty host with the requested bounds.
+/// @param app Owning MiniGui application.
+/// @param parent Existing window or panel in the same application.
+/// @param id Stable identifier used for lookup.
+/// @param bounds Rectangle in the parent's coordinate system.
 dynamic create(dynamic app, dynamic parent, string id, dynamic bounds)
 {
     return ContentHost(app, parent, id, null, null, null, null, bounds, false);
 }
 
+/// Bind a host to an open presentation window on the UI thread.
+/// Returns an empty content host or error 7182 when unavailable.
+/// @param window Target surface on the UI thread.
+/// @param id Stable identifier used for lookup.
+/// @param bounds Rectangle in the parent's coordinate system.
 dynamic fromSurface(dynamic window, string id, dynamic bounds)
 {
 #if TARGET_OS == "windows"
@@ -42,6 +64,10 @@ dynamic fromSurface(dynamic window, string id, dynamic bounds)
 #endif
 }
 
+/// Show or hide mounted controls without rebuilding the view.
+/// @param host Mounted content slot.
+/// @param value True to show the mounted content.
+/// @returns False if no panel is attached.
 bool visible(dynamic host, bool value)
 {
     if (host.panel == null) { return false; }
@@ -49,6 +75,10 @@ bool visible(dynamic host, bool value)
     return true;
 }
 
+/// Save the slot bounds and reflow any mounted content.
+/// Returns true for an empty slot or the child reflow result.
+/// @param host Mounted content slot.
+/// @param bounds Rectangle in the parent's coordinate system.
 dynamic arrange(dynamic host, dynamic bounds)
 {
     host.bounds = bounds;
@@ -58,6 +88,9 @@ dynamic arrange(dynamic host, dynamic bounds)
     return gui.Control.reflowChildren(host.app, host.content);
 }
 
+/// Notify the owner and remove the mounted panel, children and handlers.
+/// @param host Mounted content slot.
+/// @returns False for a reentrant change or failed removal.
 bool detach(dynamic host)
 {
     if (host.changing) { return false; }
@@ -75,6 +108,9 @@ bool detach(dynamic host)
     return gui.Control.destroyTree(host.app, panel);
 }
 
+/// Release the host's mount or teardown guard.
+/// @param host Mounted content slot.
+/// @returns True when the operation succeeds.
 bool finishChange(dynamic host)
 {
     host.changing = false;
@@ -82,6 +118,12 @@ bool finishChange(dynamic host)
 }
 
 // The factory follows the MSON-generated create(app, parent, id, x, y) contract.
+/// Build content in a private host panel using the supplied factory.
+/// Returns the root control or error 7182 for an invalid mount.
+/// @param host Mounted content slot.
+/// @param factory Callback constructing the root control in its host.
+/// @param context Application state passed to callbacks.
+/// @param onDetach Optional teardown callback receiving the original context.
 dynamic attach(dynamic host, dynamic factory, dynamic context = null, dynamic onDetach = null)
 {
     if (host.changing) { return error(7182, "A content host cannot be changed from its lifecycle callback"); }

@@ -1,5 +1,6 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Owner-drawn MiniGui surface with a deterministic offscreen recording target.
+//! Shared native drawing and input interface with explicit SVG recording.
 package MiniGuiLib.surface;
 import "recording.ml2" as recording;
 import "dispatcher.ml2" as dispatcher;
@@ -12,8 +13,15 @@ import "surface_minux.ml2" as backend;
 import "surface_linux.ml2" as backend;
 #endif
 
+/// Routes surface calls to the current SVG recording.
 bool recordingActive = false;
+/// Check whether drawing is routed to SVG.
+/// @returns True between beginRecording and finishRecording.
 bool isRecording() { return recordingActive; }
+/// Route drawing to a new offscreen SVG buffer until finishRecording.
+/// Returns a recording window to pass to drawing functions.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic beginRecording(int width, int height)
 {
     global recordingActive;
@@ -21,6 +29,10 @@ dynamic beginRecording(int width, int height)
     recordingActive = true;
     return window;
 }
+/// Write the SVG frame and restore native drawing even on a save failure.
+/// Returns true or the save error.
+/// @param window Target surface on the UI thread.
+/// @param path File path for this operation.
 dynamic finishRecording(dynamic window, string path)
 {
     global recordingActive;
@@ -29,6 +41,12 @@ dynamic finishRecording(dynamic window, string path)
     if (typeof(saved) == "error") { return saved; }
     return true;
 }
+/// Create a buffered window on the UI thread using client-pixel dimensions.
+/// Returns a surface window or a native startup error.
+/// @param title Window or notification caption.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param centered Request initial window centering.
 dynamic open(string title, int width, int height, bool centered = false)
 {
 #if SURFACE_NATIVE
@@ -38,6 +56,11 @@ dynamic open(string title, int width, int height, bool centered = false)
 #endif
 }
 
+/// Create a borderless temporary surface before opening the main window.
+/// Returns a transient surface or a backend error.
+/// @param title Window or notification caption.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic openTransient(string title, int width, int height)
 {
 #if SURFACE_NATIVE
@@ -47,6 +70,11 @@ dynamic openTransient(string title, int width, int height)
 #endif
 }
 
+/// Restore previous desktop placement or size a window relative to the work area.
+/// Returns a newly opened surface or a backend error.
+/// @param title Window or notification caption.
+/// @param placement Saved desktop bounds and maximization state.
+/// @param workAreaPercent Initial percentage of the monitor work area.
 dynamic openPlaced(string title, dynamic placement = null, int workAreaPercent = 75)
 {
 #if SURFACE_NATIVE
@@ -58,6 +86,9 @@ dynamic openPlaced(string title, dynamic placement = null, int workAreaPercent =
 #endif
 }
 
+/// Read normal bounds and maximization state for later restoration.
+/// Returns a placement record or null when unavailable.
+/// @param window Target surface on the UI thread.
 dynamic windowPlacement(dynamic window)
 {
 #if SURFACE_NATIVE
@@ -66,6 +97,8 @@ dynamic windowPlacement(dynamic window)
     return null;
 }
 
+/// Release the window and its drawing resources on the owner thread.
+/// @param window Target surface on the UI thread.
 dynamic close(dynamic window)
 {
     if (recordingActive) { return true; }
@@ -76,6 +109,10 @@ dynamic close(dynamic window)
 #endif
 }
 
+/// Select a named cursor over the surface.
+/// @param window Target surface on the UI thread.
+/// @param shape Named system pointer shape.
+/// @returns True if the backend supports the requested cursor.
 bool setPointer(dynamic window, string shape)
 {
 #if SURFACE_NATIVE
@@ -85,6 +122,9 @@ bool setPointer(dynamic window, string shape)
 }
 
 // Gives the drawing surface keyboard focus after a hosted control or dialog.
+/// Return input focus to the drawing surface after editing a hosted control.
+/// @param window Target surface on the UI thread.
+/// @returns True when the surface can receive focus.
 bool focus(dynamic window)
 {
 #if SURFACE_NATIVE
@@ -93,6 +133,9 @@ bool focus(dynamic window)
     return false;
 }
 
+/// Process pending input without blocking the UI thread.
+/// Returns one normalized event, with kind none when idle.
+/// @param window Target surface on the UI thread.
 dynamic poll(dynamic window)
 {
 #if SURFACE_NATIVE
@@ -102,6 +145,12 @@ dynamic poll(dynamic window)
 #endif
 }
 
+/// Register a notification icon with restore and exit commands.
+/// Returns whether the backend registered the icon.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
+/// @param restoreLabel Caption of the restore command.
+/// @param exitLabel Caption of the exit command.
 dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLabel)
 {
 #if SURFACE_NATIVE
@@ -110,6 +159,9 @@ dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLa
     return false;
 }
 
+/// Test whether the window is minimized or hidden.
+/// @param window Target surface on the UI thread.
+/// @returns True if the desktop window is in the background.
 bool trayBackground(dynamic window)
 {
 #if SURFACE_NATIVE
@@ -118,6 +170,10 @@ bool trayBackground(dynamic window)
     return false;
 }
 
+/// Hide or restore the desktop window through its tray integration.
+/// Returns true when the operation is supported and succeeds.
+/// @param window Target surface on the UI thread.
+/// @param hidden Hide when true and restore when false.
 dynamic setTrayBackground(dynamic window,bool hidden)
 {
 #if SURFACE_NATIVE
@@ -126,6 +182,13 @@ dynamic setTrayBackground(dynamic window,bool hidden)
     return false;
 }
 
+/// Request a notification using the desktop's timing and display policy.
+/// Returns whether the notification was accepted.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
+/// @param body Message displayed below the notification title.
+/// @param severity Notification icon category.
+/// @param duration Requested display interval in milliseconds.
 dynamic trayBalloon(dynamic window,string title,string body,string severity,int duration)
 {
 #if SURFACE_NATIVE
@@ -135,12 +198,20 @@ dynamic trayBalloon(dynamic window,string title,string body,string severity,int 
 }
 
 // Use this in place of poll when a workspace has background UI producers.
+/// Drain a bounded amount of posted UI work before polling for input.
+/// Returns the next event from poll.
+/// @param window Target surface on the UI thread.
+/// @param queue Dispatcher on the calling thread.
+/// @param budget Maximum number of callbacks to process this pass.
 dynamic pollWithDispatcher(dynamic window, dynamic queue, int budget = 32)
 {
     dispatcher.drain(queue, budget);
     return poll(window);
 }
 
+/// Read text from the desktop clipboard or the window-local MinUX or recording clipboard.
+/// Returns UTF-8 text, empty if absent, or a read error.
+/// @param window Target surface on the UI thread.
 dynamic getClipboardText(dynamic window)
 {
     if (recordingActive) { return recording.getClipboardText(window); }
@@ -151,6 +222,10 @@ dynamic getClipboardText(dynamic window)
 #endif
 }
 
+/// Publish text to the desktop clipboard or store it locally on MinUX and SVG targets.
+/// Returns true on success or a transfer failure.
+/// @param window Target surface on the UI thread.
+/// @param text Text to transfer or display.
 dynamic setClipboardText(dynamic window, string text)
 {
     if (recordingActive) { return recording.setClipboardText(window, text); }
@@ -161,6 +236,9 @@ dynamic setClipboardText(dynamic window, string text)
 #endif
 }
 
+/// Paint the entire drawing area with one color.
+/// @param window Target surface on the UI thread.
+/// @param color Packed RGB color.
 dynamic clear(dynamic window, int color)
 {
     if (recordingActive) { return recording.clear(window, color); }
@@ -171,6 +249,13 @@ dynamic clear(dynamic window, int color)
 #endif
 }
 
+/// Fill an axis-aligned rectangle in client coordinates.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param color Packed RGB color.
 dynamic rect(dynamic window, int x, int y, int width, int height, int color)
 {
     if (recordingActive) { return recording.rect(window, x, y, width, height, color); }
@@ -181,6 +266,13 @@ dynamic rect(dynamic window, int x, int y, int width, int height, int color)
 #endif
 }
 
+/// Draw a straight segment between two endpoints.
+/// @param window Target surface on the UI thread.
+/// @param x1 Horizontal start coordinate.
+/// @param y1 Vertical start coordinate.
+/// @param x2 Horizontal end coordinate.
+/// @param y2 Vertical end coordinate.
+/// @param color Packed RGB color.
 dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
 {
     if (recordingActive) { return recording.line(window, x1, y1, x2, y2, color); }
@@ -193,6 +285,9 @@ dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
 
 // Connected points or consecutive endpoint pairs. Reject malformed paths
 // before any native call or partial drawing, including on recording targets.
+/// Check 2 to 65536 integer coordinate pairs before drawing.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @returns True for signed 32-bit points of the expected shape.
 bool validPoints(dynamic points)
 {
     if (typeof(points) != "array" || len(points) < 2 || len(points) > 65536) { return false; }
@@ -205,6 +300,12 @@ bool validPoints(dynamic points)
     return true;
 }
 
+/// Draw a connected path or independent line segments.
+/// Returns the drawing result or error 7111 for malformed points.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param color Packed RGB color.
+/// @param pairs Treat consecutive endpoint pairs as independent segments.
 dynamic strokePoints(dynamic window, dynamic points, int color, bool pairs)
 {
     if (!validPoints(points) || (pairs && len(points) % 2 != 0))
@@ -227,14 +328,30 @@ dynamic strokePoints(dynamic window, dynamic points, int color, bool pairs)
 #endif
 }
 
+/// Connect each successive pair of points with a line.
+/// Returns the drawing result or error 7111 for invalid points.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param color Packed RGB color.
 dynamic polyline(dynamic window, dynamic points, int color)
 { return strokePoints(window,points,color,false); }
 
+/// Draw disjoint segments from consecutive pairs of endpoints.
+/// Returns the drawing result or error 7111 for an invalid or odd number of points.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param color Packed RGB color.
 dynamic drawLines(dynamic window, dynamic points, int color)
 { return strokePoints(window,points,color,true); }
 
 // Keep each closed polygon within the shared backend limit. Adjacent spans
 // share one boundary point so the filled area has no gaps.
+/// Fill the area between a path and a horizontal baseline.
+/// Returns false when polygons are unsupported, or error 7111 for invalid points.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param baseline Vertical coordinate closing the filled area.
+/// @param color Packed RGB color.
 dynamic fillArea(dynamic window, dynamic points, int baseline, int color)
 {
     if (!validPoints(points) || baseline < -2147483648 || baseline > 2147483647)
@@ -254,6 +371,15 @@ dynamic fillArea(dynamic window, dynamic points, int baseline, int color)
     return true;
 }
 
+/// Draw a single text run with an optional font family and weight.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
+/// @param size Font size in pixels.
+/// @param bold Select a heavier face.
+/// @param family Font family, or an empty string for the default face.
 dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false, string family = "")
 {
     if (recordingActive) { return recording.textFont(window, x, y, label, color, size, bold, family); }
@@ -265,6 +391,19 @@ dynamic textFont(dynamic window, int x, int y, string label, int color, int size
 }
 
 // Paint one vertically centered line inside a clipped rectangle.
+/// Place one line vertically centered inside the requested layout box.
+/// Returns false for an empty label or invalid extent.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
+/// @param size Font size in pixels.
+/// @param weight Requested font weight.
+/// @param center Center the line horizontally.
+/// @param ellipsis Request truncation with an ellipsis where supported.
 dynamic textBox(dynamic window, int x, int y, int width, int height, string label,
     int color, int size, int weight = 400, bool center = false, bool ellipsis = false)
 {
@@ -282,6 +421,9 @@ dynamic textBox(dynamic window, int x, int y, int width, int height, string labe
 }
 
 // Dimensions on the native surface are physical pixels. Recording uses 96 DPI.
+/// Read the scale used to convert device-independent layout units.
+/// @param window Target surface on the UI thread.
+/// @returns Dots per inch, using 96 for recordings.
 int dpi(dynamic window)
 {
 #if SURFACE_NATIVE
@@ -290,6 +432,13 @@ int dpi(dynamic window)
     return 96;
 }
 
+/// Measure the horizontal advance for the specified text style.
+/// @param window Target surface on the UI thread.
+/// @param label Text to display.
+/// @param size Font size in pixels.
+/// @param bold Select a heavier face.
+/// @param family Font family, or an empty string for the default face.
+/// @returns Width in pixels, estimated for SVG recordings.
 int measureText(dynamic window, string label, int size, bool bold = false, string family = "")
 {
 #if SURFACE_NATIVE
@@ -299,6 +448,14 @@ int measureText(dynamic window, string label, int size, bool bold = false, strin
     return len(label) * size div 2;
 }
 
+/// Fill a rectangle with rounded corners.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param radius Corner radius in pixels.
+/// @param color Packed RGB color.
 dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)
 {
     if (recordingActive) { return recording.roundRect(window, x, y, width, height, radius, color); }
@@ -309,6 +466,13 @@ dynamic roundRect(dynamic window, int x, int y, int width, int height, int radiu
 #endif
 }
 
+/// Fill an ellipse inscribed in the specified rectangle.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param color Packed RGB color.
 dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
 {
     if (recordingActive) { return recording.ellipse(window, x, y, width, height, color); }
@@ -319,6 +483,11 @@ dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
 #endif
 }
 
+/// Fill the closed outline described by client points.
+/// Returns false when the backend cannot fill the polygon.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param color Packed RGB color.
 dynamic polygon(dynamic window, dynamic points, int color)
 {
     if (recordingActive) { return recording.polygon(window, points, color); }
@@ -329,6 +498,12 @@ dynamic polygon(dynamic window, dynamic points, int color)
 #endif
 }
 
+/// Intersect drawing with a client rectangle until resetClip.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic clip(dynamic window, int x, int y, int width, int height)
 {
     if (recordingActive) { return recording.clip(window, x, y, width, height); }
@@ -339,6 +514,8 @@ dynamic clip(dynamic window, int x, int y, int width, int height)
 #endif
 }
 
+/// Restore the previous drawing clip when supported by the backend.
+/// @param window Target surface on the UI thread.
 dynamic resetClip(dynamic window)
 {
     if (recordingActive) { return recording.resetClip(window); }
@@ -349,6 +526,14 @@ dynamic resetClip(dynamic window)
 #endif
 }
 
+/// Load and scale a bitmap from a file.
+/// Returns the drawing result or a loading error.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param path File path for this operation.
 dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
 {
     if (recordingActive) { return recording.bitmap(window, x, y, width, height, path); }
@@ -359,6 +544,16 @@ dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
 #endif
 }
 
+/// Scale a cached premultiplied BGRA bitmap or embed its original image in SVG.
+/// Returns the drawing result or an image error.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param key Stable bitmap cache identifier.
+/// @param bmp Bottom-up 32-bit BMP with premultiplied BGRA pixels.
+/// @param original Original PNG or JPEG bytes for SVG embedding.
 dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string key, dynamic bmp, dynamic original)
 {
     if (recordingActive) { return recording.originalBitmap(window, x, y, width, height, original); }
@@ -369,6 +564,9 @@ dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string 
 #endif
 }
 
+/// Submit the completed backbuffer to the native window.
+/// Returns whether the frame was accepted.
+/// @param window Target surface on the UI thread.
 dynamic present(dynamic window)
 {
     if (recordingActive) { return true; }
@@ -379,6 +577,11 @@ dynamic present(dynamic window)
 #endif
 }
 
+/// Prompt for an existing or new file using the surface as owner.
+/// Returns the selected path, an empty string on cancellation, or a backend error.
+/// @param window Target surface on the UI thread.
+/// @param saveMode Request a save dialog rather than an open dialog.
+/// @param initialPath Suggested directory or file name.
 dynamic pickFile(dynamic window, bool saveMode, string initialPath)
 {
 #if SURFACE_NATIVE
@@ -388,6 +591,9 @@ dynamic pickFile(dynamic window, bool saveMode, string initialPath)
 #endif
 }
 
+/// Request a desktop error dialog during startup.
+/// @param title Window or notification caption.
+/// @param message Diagnostic or dialog text.
 dynamic showError(string title, string message)
 {
 #if SURFACE_NATIVE
@@ -398,6 +604,8 @@ dynamic showError(string title, string message)
 #endif
 }
 
+/// Append a diagnostic to the optional startup trace on supported hosts.
+/// @param message Diagnostic or dialog text.
 dynamic traceStartup(string message)
 {
 #if TARGET_OS == "windows"
@@ -407,9 +615,18 @@ dynamic traceStartup(string message)
 #endif
 }
 
+/// Draw a label using the default text style.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
 dynamic text(dynamic window, int x, int y, string label, int color) { return textFont(window, x, y, label, color, 13, false); }
 
 
+/// Update the top-level caption without reopening the surface.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
 dynamic setTitle(dynamic window, string title)
 {
     if (recordingActive) { return true; }
@@ -419,6 +636,10 @@ dynamic setTitle(dynamic window, string title)
     return true;
 #endif
 }
+/// Hand a link to the desktop's external application handler.
+/// Returns the launch result or an unsupported-backend error.
+/// @param window Target surface on the UI thread.
+/// @param url Link passed to the desktop handler.
 dynamic openExternal(dynamic window, string url)
 {
 #if SURFACE_NATIVE

@@ -1,35 +1,105 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Windows x64 notification area support for the native MiniGui surface.
+//! Windows notification icon lifecycle, action menu and timed balloon handling.
 package MiniGuiLib.tray_windows;
 import "process_native.ml2" as trayProcess;
 import std.string as strings;
 import std.time as clock;
 
+/// Bind Shell_NotifyIconW from shell32.dll for tray windows.
+/// @group Native ABI
+/// @param message Native message number or message record.
+/// @param data Native structure for the requested operation.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool Shell_NotifyIconW(u32 message, bytes data) from "shell32.dll";
+/// Bind RegisterWindowMessageW from user32.dll for tray windows.
+/// @group Native ABI
+/// @param name Native name or output buffer for the requested name.
+/// @returns Unsigned status, identifier or count from RegisterWindowMessageW.
 extern u32 RegisterWindowMessageW(wstr name) from "user32.dll";
+/// Bind LoadIconW from user32.dll for tray windows.
+/// @group Native ABI
+/// @param instance Module supplying the resource.
+/// @param name Native name or output buffer for the requested name.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr LoadIconW(ptr instance, ptr name) from "user32.dll";
+/// Bind CreatePopupMenu from user32.dll for tray windows.
+/// @group Native ABI
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreatePopupMenu() from "user32.dll";
+/// Bind AppendMenuW from user32.dll for tray windows.
+/// @group Native ABI
+/// @param menu Native menu handle.
+/// @param flags Option bits defined by this entry point.
+/// @param id Stable identifier used for lookup.
+/// @param label Display text.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool AppendMenuW(ptr menu,u32 flags,ptr id,wstr label) from "user32.dll";
+/// Release a menu and its attached submenus.
+/// @group Native ABI
+/// @param menu Native menu handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool DestroyMenu(ptr menu) from "user32.dll";
+/// Bind TrackPopupMenu from user32.dll for tray windows.
+/// @group Native ABI
+/// @param menu Native menu handle.
+/// @param flags Option bits defined by this entry point.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param reserved Reserved by the native API.
+/// @param owner Native owner handle.
+/// @param rectangle Native RECT structure.
+/// @returns Unsigned status, identifier or count from TrackPopupMenu.
 extern u32 TrackPopupMenu(ptr menu,u32 flags,i32 x,i32 y,i32 reserved,ptr owner,ptr rectangle) from "user32.dll";
+/// Request activation of a top-level window.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool SetForegroundWindow(ptr window) from "user32.dll";
+/// Bind ShowWindow from user32.dll for tray windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param command Native operation or child command line.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool ShowWindow(ptr window,i32 command) from "user32.dll";
+/// Bind IsIconic from user32.dll for tray windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool IsIconic(ptr window) from "user32.dll";
+/// Bind IsWindowVisible from user32.dll for tray windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool IsWindowVisible(ptr window) from "user32.dll";
 
+/// Private Windows message for notification icon events.
 const CALLBACK_MESSAGE = 0x8055;
 
+/// Windows notification icon state.
 struct Tray
 {
+    /// Owner window.
     dynamic owner;
+    /// Native icon.
     dynamic icon;
+    /// Tooltip text.
     string title;
+    /// Restore menu caption.
     string restoreLabel;
+    /// Exit menu caption.
     string exitLabel;
+    /// Explorer restart message.
     int taskbarCreated;
+    /// Balloon expiry timestamp.
     int balloonUntil;
 }
 
+/// Copy text into a fixed-width Unicode notification field.
+/// @param data Writable notification record.
+/// @param offset Starting byte in the notification record.
+/// @param units Available UTF-16 code units.
+/// @param value Text or packed coordinate to encode or decode.
 dynamic utf16Field(dynamic data,int offset,int units,string value)
 {
     // Reserve room for the zero terminator and keep surrogate pairs together.
@@ -41,6 +111,10 @@ dynamic utf16Field(dynamic data,int offset,int units,string value)
     return true;
 }
 
+/// Construct the native notification icon record.
+/// Returns serialized Win32 icon data.
+/// @param tray Notification icon state.
+/// @param flags Native option bits.
 dynamic iconData(dynamic tray,int flags)
 {
     // Offsets and size of NOTIFYICONDATAW with eight-byte Win64 pointers.
@@ -54,6 +128,9 @@ dynamic iconData(dynamic tray,int flags)
     return data;
 }
 
+/// Register the icon with the Windows notification area.
+/// Returns true when registration succeeded.
+/// @param tray Notification icon state.
 dynamic add(dynamic tray)
 {
     dynamic data = iconData(tray,0x87); // callback, icon, tooltip and show tooltip
@@ -65,6 +142,13 @@ dynamic add(dynamic tray)
     return true;
 }
 
+/// Create a Windows tray icon and remember the taskbar restart message.
+/// Returns tray state or a registration error.
+/// @param owner Top-level window associated with the tray icon.
+/// @param icon Native icon handle.
+/// @param title Window or notification caption.
+/// @param restoreLabel Caption of the restore command.
+/// @param exitLabel Caption of the exit command.
 dynamic open(dynamic owner,dynamic icon,string title,string restoreLabel,string exitLabel)
 {
     if (icon == 0) { icon = LoadIconW(0,32512); }
@@ -73,12 +157,20 @@ dynamic open(dynamic owner,dynamic icon,string title,string restoreLabel,string 
     return tray;
 }
 
+/// Remove the icon from the notification area.
+/// @param tray Notification icon state.
 dynamic close(dynamic tray)
 {
     if (tray == null) { return false; }
     return Shell_NotifyIconW(2,iconData(tray,0));
 }
 
+/// Display a notification and remember its expiration time.
+/// @param tray Notification icon state.
+/// @param title Window or notification caption.
+/// @param message Diagnostic or dialog text.
+/// @param severity Notification icon category.
+/// @param duration Requested display interval in milliseconds.
 dynamic balloon(dynamic tray,string title,string message,string severity,int duration)
 {
     dynamic data = iconData(tray,0x10);
@@ -93,6 +185,9 @@ dynamic balloon(dynamic tray,string title,string message,string severity,int dur
     return true;
 }
 
+/// Clear an elapsed notification without blocking the message loop.
+/// @param tray Notification icon state.
+/// @param now Monotonic time in milliseconds.
 dynamic expire(dynamic tray,int now)
 {
     if (tray.balloonUntil == 0 || now < tray.balloonUntil) { return false; }
@@ -100,9 +195,17 @@ dynamic expire(dynamic tray,int now)
     return Shell_NotifyIconW(1,iconData(tray,0x10));
 }
 
+/// Decode a signed mouse coordinate from the tray callback.
+/// @param value Text or packed coordinate to encode or decode.
+/// @returns Signed screen coordinate.
 int coordinate(int value)
 { int unit = value & 65535; if (unit >= 32768) { return unit-65536; } return unit; }
 
+/// Translate a notification icon callback into a controller action.
+/// @param tray Notification icon state.
+/// @param event Normalized input or window event.
+/// @param position Packed screen position.
+/// @returns Tray action selected by the user.
 string action(dynamic tray,int event,int position)
 {
     if (event == 0x400 || event == 0x401 || event == 0x405 || event == 0x203) { return "trayRestore"; }
@@ -119,8 +222,14 @@ string action(dynamic tray,int event,int position)
     return "";
 }
 
+/// Check whether a native top-level window is minimized or invisible.
+/// @param owner Top-level window associated with the tray icon.
+/// @returns True for a background window.
 bool background(dynamic owner) { return IsIconic(owner) || !IsWindowVisible(owner); }
 
+/// Hide the window or bring it back to the foreground.
+/// @param owner Top-level window associated with the tray icon.
+/// @param hidden Hide when true and restore when false.
 dynamic setBackground(dynamic owner,bool hidden)
 {
     if (hidden) { ShowWindow(owner,0); }

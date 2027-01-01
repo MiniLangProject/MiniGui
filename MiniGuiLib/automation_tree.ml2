@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Stable identities and action routing shared by desktop accessibility providers.
 package MiniGuiLib.automation_tree;
 import "accessibility.ml2" as elements;
 
+/// Assign or reuse the native number for an application element ID.
+/// @param automation Accessibility provider for the target surface.
+/// @param id Stable application-level element identifier.
+/// @returns Persistent numeric ID for this provider.
 int stableId(dynamic automation, string id)
 {
     int value = automation.ids.getOr(id, 0);
@@ -12,6 +17,11 @@ int stableId(dynamic automation, string id)
     return value;
 }
 
+/// Resolve the enabled focus stop for publication.
+/// @param automation Accessibility provider for the target surface.
+/// @param root Root of the tree to traverse.
+/// @param focused Identifier of the focused element, or empty for none.
+/// @returns Numeric focus ID or zero if none qualifies.
 int focusId(dynamic automation, dynamic root, string focused)
 {
     dynamic focus = elements.find(root, focused, true);
@@ -20,6 +30,16 @@ int focusId(dynamic automation, dynamic root, string focused)
     return stableId(automation, focus.id);
 }
 
+/// Validate unique IDs and stage up to 8192 nodes with inherited enabled state.
+/// Returns true on success, or error 7186.
+/// @param automation Accessibility provider for the target surface.
+/// @param staged Nodes collected for the next publication.
+/// @param seen Set of IDs already used by this tree.
+/// @param element Node to expose to assistive technology.
+/// @param id Native ID of the staged element.
+/// @param parent Native ID of the parent element.
+/// @param enabled Whether the parent chain permits input.
+/// @param append Native callback for staging one element.
 dynamic stage(dynamic automation, dynamic staged, dynamic seen, dynamic element, int id, int parent,
     bool enabled, dynamic append)
 {
@@ -38,6 +58,11 @@ dynamic stage(dynamic automation, dynamic staged, dynamic seen, dynamic element,
     return true;
 }
 
+/// Deliver a native action only to an active enabled element.
+/// @param automation Accessibility provider for the target surface.
+/// @param id Native ID of the action target.
+/// @param action Requested provider operation.
+/// @param focus Callback to focus the native surface.
 dynamic dispatch(dynamic automation, int id, int action, dynamic focus)
 {
     foreach (entry in automation.active)

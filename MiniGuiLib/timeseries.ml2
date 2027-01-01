@@ -1,23 +1,59 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Single-owner fixed storage. Logical indexes run from oldest to newest.
+//! Bounded chronological samples indexed from the oldest retained observation.
 package MiniGuiLib.timeseries;
 import std.ds.list as lists;
 
-struct Series { dynamic times; dynamic values; int capacity; int head; int size; }
-struct Statistics { int count; dynamic minimum; dynamic maximum; dynamic average; }
+/// Fixed-capacity history backed by a ring.
+struct Series
+{
+    /// Physical timestamp slots.
+    dynamic times;
+    /// Corresponding measurements.
+    dynamic values;
+    /// Allocated sample count.
+    int capacity;
+    /// Physical slot of the oldest sample.
+    int head;
+    /// Number of retained samples.
+    int size;
+}
+/// Aggregates over an inclusive sample range.
+struct Statistics
+{
+    /// Number of matching samples.
+    int count;
+    /// Lowest value or null.
+    dynamic minimum;
+    /// Highest value or null.
+    dynamic maximum;
+    /// Arithmetic mean or null.
+    dynamic average;
+}
 
+/// Allocate fixed storage for a single-owner history.
+/// Returns a series or error 7193 outside the supported capacity.
+/// @param capacity Number of samples to retain, from 1 through 1048576.
 dynamic create(int capacity)
 {
     if (capacity < 1 || capacity > 1048576) { return error(7193,"Invalid history capacity"); }
     return Series(array(capacity,0),array(capacity,0),capacity,0,0);
 }
 
+/// Check that a sample is numeric and within the supported magnitude.
+/// @param value Numeric sample in the range from -2^58 through 2^58.
+/// @returns True for finite values in the accepted range.
 bool validValue(dynamic value)
 {
     return (typeof(value) == "int" || typeof(value) == "float") &&
         value >= -288230376151711744 && value <= 288230376151711744;
 }
 
+/// Replace the latest equal-time sample or append and evict the oldest when full.
+/// Returns true or error 7193 for out-of-order or invalid data.
+/// @param series Single-owner history to inspect or update.
+/// @param ms Millisecond timestamp on the series timeline.
+/// @param value Numeric sample in the range from -2^58 through 2^58.
 dynamic append(dynamic series, int ms, dynamic value)
 {
     // Bounded timestamps keep the pixel mapping safe for 16K surfaces.
@@ -37,15 +73,31 @@ dynamic append(dynamic series, int ms, dynamic value)
     return true;
 }
 
+/// Translate a logical sample index to a physical ring position.
+/// Returns storage index or error 7193 for an invalid index.
+/// @param series Single-owner history to inspect or update.
+/// @param index Zero-based logical index.
 dynamic slot(dynamic series, int index)
 {
     if (index < 0 || index >= series.size) { return error(7193,"Sample index out of bounds"); }
     return (series.head + index) % series.capacity;
 }
 
+/// Look up a retained sample's time.
+/// @param series Single-owner history to inspect or update.
+/// @param index Zero-based logical index.
+/// @returns Timestamp in milliseconds.
 int timestamp(dynamic series, int index) { return series.times[slot(series,index)]; }
+/// Look up a retained sample's measurement.
+/// Returns the numeric sample value.
+/// @param series Single-owner history to inspect or update.
+/// @param index Zero-based logical index.
 dynamic valueAt(dynamic series, int index) { return series.values[slot(series,index)]; }
 
+/// Search the sorted logical timeline for the first sample at or after a time.
+/// @param series Single-owner history to inspect or update.
+/// @param ms Millisecond timestamp on the series timeline.
+/// @returns Logical index, or the series size past the end.
 int lowerBound(dynamic series, int ms)
 {
     int low = 0;
@@ -59,6 +111,10 @@ int lowerBound(dynamic series, int ms)
     return low;
 }
 
+/// Choose the closest timestamp, favoring the earlier sample on ties.
+/// @param series Single-owner history to inspect or update.
+/// @param ms Millisecond timestamp on the series timeline.
+/// @returns Logical index or -1 for an empty history.
 int nearest(dynamic series, int ms)
 {
     if (series.size == 0) { return -1; }
@@ -68,9 +124,18 @@ int nearest(dynamic series, int ms)
     return at;
 }
 
+/// Check chronological order and timestamp limits.
+/// @param startMs Inclusive start time in milliseconds.
+/// @param endMs Inclusive end time in milliseconds.
+/// @returns True for an accepted inclusive interval.
 bool validRange(int startMs, int endMs)
 { return startMs >= 0 && startMs <= endMs && endMs <= 35184372088831; }
 
+/// Compute sample count, extrema and running mean over an inclusive interval.
+/// Returns statistics with null aggregates when empty, or error 7193.
+/// @param series Single-owner history to inspect or update.
+/// @param startMs Inclusive start time in milliseconds.
+/// @param endMs Inclusive end time in milliseconds.
 dynamic statistics(dynamic series, int startMs, int endMs)
 {
     if (!validRange(startMs,endMs)) { return error(7193,"Invalid time window"); }
@@ -90,6 +155,12 @@ dynamic statistics(dynamic series, int startMs, int endMs)
     return Statistics(stopIndex-first,low,high,mean);
 }
 
+/// Map a timestamp to a horizontal pixel position.
+/// @param ms Millisecond timestamp on the series timeline.
+/// @param startMs Inclusive start time in milliseconds.
+/// @param endMs Inclusive end time in milliseconds.
+/// @param width Horizontal extent in pixels.
+/// @returns Pixel column within the plot.
 int column(int ms, int startMs, int endMs, int width)
 {
     if (startMs == endMs) { return 0; }
@@ -98,6 +169,12 @@ int column(int ms, int startMs, int endMs, int width)
 
 // Preserve first, extrema in chronological order, and last in each pixel.
 // Store only logical indexes. No sample arrays proportional to history length.
+/// Select representative sample indices for each visible pixel column.
+/// Returns chronological indices preserving local extrema.
+/// @param series Single-owner history to inspect or update.
+/// @param startMs Inclusive start time in milliseconds.
+/// @param endMs Inclusive end time in milliseconds.
+/// @param width Horizontal extent in pixels.
 dynamic visible(dynamic series, int startMs, int endMs, int width)
 {
     if (!validRange(startMs,endMs) || width < 1 || width > 16384)

@@ -1,5 +1,6 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Pull-only diagnostics. Callers own the sampling policy and all history.
+//! On-demand CPU, memory, I/O and thread counters for the current process.
 package MiniGuiLib.diagnostics;
 #if TARGET_OS == "windows"
 import "diagnostics_windows.ml2" as backend;
@@ -8,7 +9,11 @@ import "diagnostics_linux.ml2" as backend;
 #endif
 
 #if TARGET_OS == "windows" || TARGET_OS == "linux"
+/// Test whether this target implements process diagnostics.
+/// @returns True on Windows and Linux.
 bool available() { return true; }
+/// Read the calling thread's operating system identity.
+/// @returns Native thread ID or -1 on unsupported systems.
 int currentThreadId()
 {
 #if TARGET_OS == "windows"
@@ -17,31 +22,80 @@ int currentThreadId()
     return backend.gettid();
 #endif
 }
+/// Query resident and peak memory of this process in bytes.
+/// Returns a ProcessMemory sample or a counter error.
 dynamic processMemory() { return backend.processMemory(); }
+/// Sample total and available physical memory in bytes.
+/// Returns a SystemMemory sample or a counter error.
 dynamic systemMemory() { return backend.systemMemory(); }
+/// Read cumulative I/O byte counters for this process.
+/// Returns an IoCounters sample or a counter error.
 dynamic processIo() { return backend.processIo(); }
+/// Count the active logical processors for CPU normalization.
+/// Returns a positive processor count or a counter error.
 dynamic processorCount() { return backend.processorCount(); }
+/// Query the calling thread's Windows stack bounds.
+/// Returns a StackLimits record or an unsupported-platform error.
 dynamic threadStackLimits() { return backend.threadStackLimits(); }
+/// Sample cumulative kernel and user time for this process.
+/// Returns a timestamped CpuTimes record or a counter error.
 dynamic processCpuTimes() { return backend.processCpuTimes(); }
+/// Read cumulative CPU time for a thread belonging to this process.
+/// Returns a CpuTimes sample, or an error if the thread is unavailable.
+/// @param id Native thread ID belonging to this process.
 dynamic threadCpuTimes(int id) { return backend.threadCpuTimes(id); }
+/// Count threads in the current process without retaining a snapshot.
+/// Returns a thread count or a counter error.
 dynamic processThreadCount() { return backend.processThreadCount(); }
+/// Enumerate the current process's live threads.
+/// Returns an array of native thread IDs valid at sample time.
 dynamic processThreads() { return backend.processThreads(); }
 #else
+/// Test whether this target implements process diagnostics.
+/// @returns True on Windows and Linux.
 bool available() { return false; }
+/// Report a request for unavailable process counters.
+/// Returns error 7190.
 dynamic unsupported() { return error(7190,"Process diagnostics require Windows or Linux"); }
+/// Read the calling thread's operating system identity.
+/// @returns Native thread ID or -1 on unsupported systems.
 int currentThreadId() { return -1; }
+/// Query resident and peak memory of this process in bytes.
+/// Returns error 7190 on unsupported targets.
 dynamic processMemory() { return unsupported(); }
+/// Sample total and available physical memory in bytes.
+/// Returns error 7190 on unsupported targets.
 dynamic systemMemory() { return unsupported(); }
+/// Read cumulative I/O byte counters for this process.
+/// Returns error 7190 on unsupported targets.
 dynamic processIo() { return unsupported(); }
+/// Count the active logical processors for CPU normalization.
+/// Returns error 7190 on unsupported targets.
 dynamic processorCount() { return unsupported(); }
+/// Report the absence of thread stack bounds on this platform.
+/// Returns error 7190 on unsupported targets.
 dynamic threadStackLimits() { return unsupported(); }
+/// Sample cumulative kernel and user time for this process.
+/// Returns error 7190 on unsupported targets.
 dynamic processCpuTimes() { return unsupported(); }
+/// Read cumulative CPU time for a thread belonging to this process.
+/// Returns error 7190 on unsupported targets.
+/// @param id Native thread ID belonging to this process.
 dynamic threadCpuTimes(int id) { return unsupported(); }
+/// Count threads in the current process without retaining a snapshot.
+/// Returns error 7190 on unsupported targets.
 dynamic processThreadCount() { return unsupported(); }
+/// Enumerate the current process's live threads.
+/// Returns error 7190 on unsupported targets.
 dynamic processThreads() { return unsupported(); }
 #endif
 
 // 100% = one logical processor by default. Pass processorCount() for machine share.
+/// Compare CPU samples from the same lifetime over a positive elapsed interval.
+/// Returns percent of one processor by default, or error 7192 for incompatible samples.
+/// @param before Earlier sample for the same lifetime.
+/// @param after Later sample for the same lifetime.
+/// @param processors Number of logical CPUs used as the denominator.
 dynamic cpuPercent(dynamic before, dynamic after, int processors = 1)
 {
     int elapsed = after.timestampMs - before.timestampMs;

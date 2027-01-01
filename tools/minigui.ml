@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Provides minigui facilities for this project.
+//! Validates MSON, emits MiniLang source and builds desktop applications.
 
 import std.fs as fs
 import std.string as str
@@ -62,21 +62,25 @@ extern function _exit(code as int) from "libc.so.6" symbol "_exit" returns void
 #endif
 
 
-/// Maximum accepted MSON document size in UTF-8 bytes (16 MiB).
 #if TARGET_OS == "windows"
+/// Default target triple selected for this CLI build.
 const HOST_TARGET = "windows-x64"
 /// Default compiler for a Windows host.
 const HOST_COMPILER = "..\\MiniLangCompilerML\\build\\mlc_win64.exe"
 #else
 #if TARGET_OS == "minux"
+/// Default target triple selected for this CLI build.
 const HOST_TARGET = "minux-x64"
+/// Default compiler executable on MinUX.
 const HOST_COMPILER = "mlc"
 #else
+/// Default target triple selected for this CLI build.
 const HOST_TARGET = "linux-x64"
 /// Default compiler for a Linux host.
 const HOST_COMPILER = "../MiniLangCompilerPy/mlc_win64.py"
 #endif
 #endif
+/// Maximum accepted UTF-8 document size in bytes.
 const MAX_MSON_BYTES = 16777216
 /// Maximum JSON container nesting accepted by the MSON parser.
 const MAX_MSON_DEPTH = 128
@@ -1430,10 +1434,11 @@ function copyNodeWithPrefix(node, prefix)
   return copy
 end function
 
-/// Performs the expandComponents operation for the minigui module.
-/// @param result Result object populated or inspected by the operation.
-/// @param path Path of the file or directory used by the operation.
-/// @param node node value consumed by this operation.
+/// Expand a component recursively while tracking references to detect cycles.
+/// @param result Parsed document and accumulated diagnostics.
+/// @param path File path for this operation.
+/// @param node MSON node being expanded.
+/// @param componentStack Active expansion chain used to detect recursive components.
 function expandComponents(result, path, node, componentStack = [])
   if len(componentStack) >= MAX_MSON_DEPTH then
     addError(result, path, "Component expansion exceeds the nesting limit.")
@@ -1712,7 +1717,8 @@ function findFunctionArity(text, name)
   return len(str.split(raw, ","))
 end function
 
-/// Splits Modern code-behind into tokens for signature validation.
+/// Tokenize Modern source for event signature checks.
+/// @param text Source text or initial control label.
 function modernHandlerTokens(text)
   tokens = list.List.new()
   pos = 0
@@ -1756,7 +1762,9 @@ function modernHandlerTokens(text)
   return tokens.toArray()
 end function
 
-/// Counts parameters of a top-level Modern handler with a function body.
+/// Count arguments of a top-level Modern handler with a function body.
+/// @param tokens Lexed Modern source tokens.
+/// @param name Name to resolve.
 function findModernHandlerArity(tokens, name)
   pos = 0
   braces = 0
@@ -1780,7 +1788,9 @@ function findModernHandlerArity(tokens, name)
   return -1
 end function
 
-/// Reads a parameter list, ignoring commas inside default expressions.
+/// Read a Modern parameter list while skipping nested default expressions.
+/// @param tokens Lexed Modern source tokens.
+/// @param pos Starting token index.
 function modernHandlerSignature(tokens, pos)
   depth = 0
   commas = 0
@@ -1805,7 +1815,11 @@ function modernHandlerSignature(tokens, pos)
   return -1
 end function
 
-/// Resolves the handler module and verifies the signature of each bound event.
+/// Resolve a handler module and check each event signature.
+/// @param result Parsed document and accumulated diagnostics.
+/// @param path File path for this operation.
+/// @param cb Resolved code-behind file.
+/// @param required Required event handler signatures.
 function validateCodeBehind(result, path, cb, required)
   if cb == "" then
     if required or len(result.events) > 0 then
@@ -1842,7 +1856,11 @@ function validateCodeBehind(result, path, cb, required)
   end for
 end function
 
-/// Validates a named MSON component as an embeddable control factory.
+/// Validate a named component as an embeddable control factory.
+/// @param path File path for this operation.
+/// @param includeDirs Additional import search directories.
+/// @param name Name to resolve.
+/// @param codeBehindOverride Explicit source file overriding the MSON declaration.
 function validateComponent(path, includeDirs, name, codeBehindOverride)
   result = newResult()
   entry = normalizePath(path)
@@ -2641,7 +2659,9 @@ function addGeneratedNode(lines, fields, result, path, node, parentVar, parentTy
   return [lines, fields, usedTotal + padding]
 end function
 
-/// Appends event bindings and returns the handler wrappers they reference.
+/// Append event bindings and collect the handler wrappers they require.
+/// @param body Output buffer for event binding statements.
+/// @param events Event descriptors gathered from the view.
 function generateEventBindings(body, events)
   wrappers = list.List.new()
   if len(events) > 0 then
@@ -2673,14 +2693,20 @@ function generateEventBindings(body, events)
   return wrappers
 end function
 
-/// Emits the code-behind wrappers used by event bindings.
+/// Write the generated adapter functions for code-behind callbacks.
+/// @param lines Output buffer for generated MiniLang declarations.
+/// @param wrappers Wrappers for code-behind callbacks.
+/// @param behindAlias Generated import alias for the handler module.
 function emitEventWrappers(lines, wrappers, behindAlias = "CodeBehind")
   for each entry in wrappers.toArray()
     lines.addAll(["function " + entry[0] + "(ui, event)", "  return " + behindAlias + "." + entry[1] + "(ui, event)", "end function", ""])
   end for
 end function
 
-/// Writes the importable factory for a named MSON component.
+/// Write an importable control factory for the named component.
+/// @param result Parsed document and accumulated diagnostics.
+/// @param name Name to resolve.
+/// @param outputPath Destination for the generated MiniLang module.
 function generateComponent(result, name, outputPath)
   outFull = normalizePath(outputPath)
   ensureDir(dirname(outFull))

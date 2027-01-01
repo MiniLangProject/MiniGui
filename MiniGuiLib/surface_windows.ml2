@@ -1,10 +1,11 @@
 // MiniGui native presentation surface extension.
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Native MiniGui custom drawing surface. Windows is the primary target.
+//! Windows implementation. Shared native drawing and input interface with explicit SVG recording.
 package MiniGuiLib.surface_windows;
 import std.bytes as bin;
 import "surface_types.ml2" as types;
-import "minigui.ml" as gui;
+import MiniGuiLib.minigui as gui;
 import "clipboard_windows.ml2" as nativeClipboard;
 import "tray_windows.ml2" as nativeTray;
 import std.fs as surfaceFiles;
@@ -12,109 +13,538 @@ import std.process as surfaceProcess;
 import std.path as surfacePaths;
 import std.time as surfaceClock;
 
+/// Bind IsWindow from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool IsWindow(ptr window) from "user32.dll";
+/// Bind SetFocus from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr SetFocus(ptr window) from "user32.dll";
 // GetKeyState returns a SHORT. The pinned compiler has no i16 extern return;
 // read the integer return register and only inspect its defined low 16 bits.
+/// Bind GetKeyState from user32.dll for surface windows.
+/// @group Native ABI
+/// @param key Native key code or resource identifier.
+/// @returns Signed bridge result from GetKeyState.
 extern i32 GetKeyState(i32 key) from "user32.dll";
+/// Read the pointer position in screen pixels.
+/// @group Native ABI
+/// @param point Buffer for the screen or client coordinate pair.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GetCursorPos(bytes point) from "user32.dll";
+/// Bind ScreenToClient from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param point Buffer for the screen or client coordinate pair.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool ScreenToClient(ptr window, bytes point) from "user32.dll";
+/// Bind ClientToScreen from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param point Buffer for the screen or client coordinate pair.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool ClientToScreen(ptr window, bytes point) from "user32.dll";
+/// Copy the window class name to a UTF-16 buffer.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param output Buffer receiving the native result.
+/// @param capacity Maximum available output capacity.
+/// @returns Signed bridge result from GetClassNameW.
 extern i32 GetClassNameW(ptr window, bytes output, i32 capacity) from "user32.dll";
+/// Bind SendMessageW from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param message Native message number or message record.
+/// @param wparam First native message argument.
+/// @param lparam Second native message argument.
+/// @returns Native result from SendMessageW.
 extern i64 SendMessageW(ptr window, u32 message, ptr wparam, ptr lparam) from "user32.dll";
+/// Bind GetFocus from user32.dll for surface windows.
+/// @group Native ABI
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GetFocus() from "user32.dll";
+/// Bind GetDC from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GetDC(ptr window) from "user32.dll";
+/// Bind ReleaseDC from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param dc GDI device context.
+/// @returns Signed bridge result from ReleaseDC.
 extern i32 ReleaseDC(ptr window, ptr dc) from "user32.dll";
+/// Bind GetClientRect from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param rectangle Native RECT structure.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GetClientRect(ptr window, bytes rectangle) from "user32.dll";
+/// Locate the display nearest a proposed rectangle.
+/// @group Native ABI
+/// @param rectangle Native RECT structure.
+/// @param flags Option bits defined by this entry point.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr MonitorFromRect(bytes rectangle, u32 flags) from "user32.dll";
+/// Read display bounds and the usable monitor work area.
+/// @group Native ABI
+/// @param monitor Display monitor handle.
+/// @param info Native information structure.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GetMonitorInfoW(ptr monitor, bytes info) from "user32.dll";
+/// Bind GetWindowPlacement from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param placement Serialized window placement.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GetWindowPlacement(ptr window, bytes placement) from "user32.dll";
+/// Bind SetWindowPlacement from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param placement Serialized window placement.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool SetWindowPlacement(ptr window, bytes placement) from "user32.dll";
+/// Bind GetSystemMetrics from user32.dll for surface windows.
+/// @group Native ABI
+/// @param index Zero-based logical index.
+/// @returns Signed bridge result from GetSystemMetrics.
 extern i32 GetSystemMetrics(i32 index) from "user32.dll";
+/// Convert desired client bounds to decorated window bounds.
+/// @group Native ABI
+/// @param rectangle Native RECT structure.
+/// @param style Native style flags.
+/// @param hasMenu Include the menu bar in the calculation.
+/// @param extendedStyle Extended window style bits.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool AdjustWindowRectEx(bytes rectangle, u32 style, bool hasMenu, u32 extendedStyle) from "user32.dll";
+/// Inspect or remove the next message in the specified range.
+/// @group Native ABI
+/// @param message Native message number or message record.
+/// @param window Native window handle.
+/// @param minimum Lowest message identifier.
+/// @param maximum Highest message identifier.
+/// @param remove Queue removal option.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool PeekMessageW(bytes message, ptr window, u32 minimum, u32 maximum, u32 remove) from "user32.dll";
+/// Bind TranslateMessage from user32.dll for surface windows.
+/// @group Native ABI
+/// @param message Native message number or message record.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool TranslateMessage(bytes message) from "user32.dll";
+/// Bind IsDialogMessageW from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param message Native message number or message record.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool IsDialogMessageW(ptr window, bytes message) from "user32.dll";
+/// Bind DispatchMessageW from user32.dll for surface windows.
+/// @group Native ABI
+/// @param message Native message number or message record.
+/// @returns Native result from DispatchMessageW.
 extern i64 DispatchMessageW(bytes message) from "user32.dll";
+/// Bind ValidateRect from user32.dll for surface windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @param rectangle Native RECT structure.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool ValidateRect(ptr window, ptr rectangle) from "user32.dll";
+/// Bind FillRect from user32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param rectangle Native RECT structure.
+/// @param brush Native fill brush.
+/// @returns Signed bridge result from FillRect.
 extern i32 FillRect(ptr dc, bytes rectangle, ptr brush) from "user32.dll";
+/// Bind CreateCompatibleDC from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreateCompatibleDC(ptr dc) from "gdi32.dll";
+/// Bind CreateCompatibleBitmap from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreateCompatibleBitmap(ptr dc, i32 width, i32 height) from "gdi32.dll";
+/// Bind CreateDIBSection from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param info Native information structure.
+/// @param usage Color table interpretation.
+/// @param pixels Output address for bitmap pixel storage.
+/// @param section Optional shared bitmap section.
+/// @param offset Starting byte offset.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreateDIBSection(ptr dc, bytes info, u32 usage, bytes pixels, ptr section, u32 offset) from "gdi32.dll";
+/// Bind GdiAlphaBlend from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param destination Output address or target drawing context.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param source Source buffer or device context.
+/// @param sourceX Left source coordinate.
+/// @param sourceY Top source coordinate.
+/// @param sourceWidth Width of the source rectangle.
+/// @param sourceHeight Height of the source rectangle.
+/// @param blend Packed alpha blending settings.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GdiAlphaBlend(ptr destination, i32 x, i32 y, i32 width, i32 height, ptr source,
     i32 sourceX, i32 sourceY, i32 sourceWidth, i32 sourceHeight, u32 blend) from "gdi32.dll";
+/// Bind DeleteDC from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool DeleteDC(ptr dc) from "gdi32.dll";
+/// Bind BitBlt from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param destination Output address or target drawing context.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param source Source buffer or device context.
+/// @param sourceX Left source coordinate.
+/// @param sourceY Top source coordinate.
+/// @param operation Shell verb or raster operation.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool BitBlt(ptr destination, i32 x, i32 y, i32 width, i32 height,
     ptr source, i32 sourceX, i32 sourceY, u32 operation) from "gdi32.dll";
+/// Allocate a single-color GDI fill brush.
+/// @group Native ABI
+/// @param color Packed RGB color.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreateSolidBrush(u32 color) from "gdi32.dll";
+/// Allocate a GDI stroke using the requested width and color.
+/// @group Native ABI
+/// @param style Native style flags.
+/// @param width Horizontal extent in pixels.
+/// @param color Packed RGB color.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreatePen(i32 style, i32 width, u32 color) from "gdi32.dll";
+/// Bind DeleteObject from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param object Native drawing object handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool DeleteObject(ptr object) from "gdi32.dll";
+/// Bind SelectObject from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param object Native drawing object handle.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr SelectObject(ptr dc, ptr object) from "gdi32.dll";
+/// Bind GetStockObject from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param index Zero-based logical index.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GetStockObject(i32 index) from "gdi32.dll";
+/// Bind MoveToEx from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param oldPoint Optional previous drawing position.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool MoveToEx(ptr dc, i32 x, i32 y, ptr oldPoint) from "gdi32.dll";
+/// Bind LineTo from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool LineTo(ptr dc, i32 x, i32 y) from "gdi32.dll";
+/// Bind Polyline from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param count Number of elements in the input or output buffer.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool Polyline(ptr dc, bytes points, i32 count) from "gdi32.dll";
+/// Bind PolyPolyline from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param counts Vertex counts for the individual paths.
+/// @param lines Number of separate paths.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool PolyPolyline(ptr dc, bytes points, bytes counts, u32 lines) from "gdi32.dll";
+/// Bind SetTextColor from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param color Packed RGB color.
+/// @returns Unsigned status, identifier or count from SetTextColor.
 extern u32 SetTextColor(ptr dc, u32 color) from "gdi32.dll";
+/// Bind SetBkMode from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param mode Native drawing mode.
+/// @returns Signed bridge result from SetBkMode.
 extern i32 SetBkMode(ptr dc, i32 mode) from "gdi32.dll";
+/// Bind TextOutW from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Display text.
+/// @param length Number of input units or available output units.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool TextOutW(ptr dc, i32 x, i32 y, wstr label, i32 length) from "gdi32.dll";
+/// Bind GdiFlush from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GdiFlush() from "gdi32.dll";
+/// Bind CreateFontIndirectW from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param description Native description or accessible help text.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreateFontIndirectW(bytes description) from "gdi32.dll";
+/// Bind SaveDC from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @returns Signed bridge result from SaveDC.
 extern i32 SaveDC(ptr dc) from "gdi32.dll";
+/// Bind RestoreDC from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param saved Graphics state identifier to restore.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool RestoreDC(ptr dc, i32 saved) from "gdi32.dll";
+/// Bind IntersectClipRect from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param left Left boundary in pixels.
+/// @param top Upper boundary in pixels.
+/// @param right Right boundary in pixels.
+/// @param bottom Lower boundary in pixels.
+/// @returns Signed bridge result from IntersectClipRect.
 extern i32 IntersectClipRect(ptr dc, i32 left, i32 top, i32 right, i32 bottom) from "gdi32.dll";
+/// Bind RoundRect from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param left Left boundary in pixels.
+/// @param top Upper boundary in pixels.
+/// @param right Right boundary in pixels.
+/// @param bottom Lower boundary in pixels.
+/// @param cornerWidth Width of the corner ellipse.
+/// @param cornerHeight Height of the corner ellipse.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool RoundRect(ptr dc, i32 left, i32 top, i32 right, i32 bottom, i32 cornerWidth, i32 cornerHeight) from "gdi32.dll";
+/// Bind Ellipse from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param left Left boundary in pixels.
+/// @param top Upper boundary in pixels.
+/// @param right Right boundary in pixels.
+/// @param bottom Lower boundary in pixels.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool Ellipse(ptr dc, i32 left, i32 top, i32 right, i32 bottom) from "gdi32.dll";
+/// Bind Polygon from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param count Number of elements in the input or output buffer.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool Polygon(ptr dc, bytes points, i32 count) from "gdi32.dll";
+/// Bind LoadImageW from user32.dll for surface windows.
+/// @group Native ABI
+/// @param instance Module supplying the resource.
+/// @param name Native name or output buffer for the requested name.
+/// @param kind Type or operation discriminator.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param flags Option bits defined by this entry point.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr LoadImageW(ptr instance, wstr name, u32 kind, i32 width, i32 height, u32 flags) from "user32.dll";
+/// Bind GetObjectW from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param object Native drawing object handle.
+/// @param size Buffer or structure size as defined by the native call.
+/// @param output Buffer receiving the native result.
+/// @returns Signed bridge result from GetObjectW.
 extern i32 GetObjectW(ptr object, i32 size, bytes output) from "gdi32.dll";
+/// Bind SetStretchBltMode from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param mode Native drawing mode.
+/// @returns Signed bridge result from SetStretchBltMode.
 extern i32 SetStretchBltMode(ptr dc, i32 mode) from "gdi32.dll";
+/// Bind SetBrushOrgEx from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param oldOrigin Optional previous brush origin.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool SetBrushOrgEx(ptr dc, i32 x, i32 y, ptr oldOrigin) from "gdi32.dll";
+/// Bind StretchBlt from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param destination Output address or target drawing context.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param source Source buffer or device context.
+/// @param sourceX Left source coordinate.
+/// @param sourceY Top source coordinate.
+/// @param sourceWidth Width of the source rectangle.
+/// @param sourceHeight Height of the source rectangle.
+/// @param operation Shell verb or raster operation.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool StretchBlt(ptr destination, i32 x, i32 y, i32 width, i32 height, ptr source, i32 sourceX, i32 sourceY, i32 sourceWidth, i32 sourceHeight, u32 operation) from "gdi32.dll";
+/// Bind SetCapture from user32.dll for surface windows.
+/// @group Native ABI
+/// @param handle Native resource handle.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr SetCapture(ptr handle) from "user32.dll";
+/// Bind ReleaseCapture from user32.dll for surface windows.
+/// @group Native ABI
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool ReleaseCapture() from "user32.dll";
+/// Bind GetCapture from user32.dll for surface windows.
+/// @group Native ABI
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GetCapture() from "user32.dll";
+/// Bind LoadCursorW from user32.dll for surface windows.
+/// @group Native ABI
+/// @param instance Module supplying the resource.
+/// @param name Native name or output buffer for the requested name.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr LoadCursorW(ptr instance, ptr name) from "user32.dll";
+/// Bind SetCursor from user32.dll for surface windows.
+/// @group Native ABI
+/// @param cursor System cursor handle.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr SetCursor(ptr cursor) from "user32.dll";
+/// Bind SetProcessDPIAware from user32.dll for surface windows.
+/// @group Native ABI
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool SetProcessDPIAware() from "user32.dll";
+/// Bind GetDeviceCaps from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param index Zero-based logical index.
+/// @returns Signed bridge result from GetDeviceCaps.
 extern i32 GetDeviceCaps(ptr dc, i32 index) from "gdi32.dll";
+/// Bind CreateFontW from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param height Vertical extent in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param escapement Baseline angle in tenths of a degree.
+/// @param orientation Character angle in tenths of a degree.
+/// @param weight Requested font weight.
+/// @param italic Request italic type.
+/// @param underline Request underlined type.
+/// @param strikeOut Request strikeout text.
+/// @param charSet Character set selector.
+/// @param outPrecision Font matching policy.
+/// @param clipPrecision Font clipping policy.
+/// @param quality Font rendering quality selector.
+/// @param pitchAndFamily Font pitch and family flags.
+/// @param face Requested typeface name.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreateFontW(i32 height, i32 width, i32 escapement, i32 orientation, i32 weight,
     u32 italic, u32 underline, u32 strikeOut, u32 charSet, u32 outPrecision, u32 clipPrecision,
     u32 quality, u32 pitchAndFamily, wstr face) from "gdi32.dll";
+/// Bind DrawTextW from user32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param text Text to transfer or display.
+/// @param length Number of input units or available output units.
+/// @param bounds Rectangle in the parent's coordinate system.
+/// @param flags Option bits defined by this entry point.
+/// @returns Signed bridge result from DrawTextW.
 extern i32 DrawTextW(ptr dc, wstr text, i32 length, bytes bounds, u32 flags) from "user32.dll";
+/// Bind GetTextExtentPoint32W from gdi32.dll for surface windows.
+/// @group Native ABI
+/// @param dc GDI device context.
+/// @param text Text to transfer or display.
+/// @param length Number of input units or available output units.
+/// @param size Buffer or structure size as defined by the native call.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GetTextExtentPoint32W(ptr dc, wstr text, i32 length, bytes size) from "gdi32.dll";
+/// Update window placement or stacking order according to the supplied flags.
+/// @group Native ABI
+/// @param hwnd Native window handle.
+/// @param after Window insertion position in the Z order.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param flags Option bits defined by this entry point.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool SetWindowPos(ptr hwnd, ptr after, i32 x, i32 y, i32 width, i32 height, u32 flags) from "user32.dll";
+/// Bind RtlMoveMemory from kernel32.dll for surface windows.
+/// @group Native ABI
+/// @param output Buffer receiving the native result.
+/// @param address Starting native address.
+/// @param size Buffer or structure size as defined by the native call.
 extern void RtlMoveMemory(ptr output, ptr address, u64 size) from "kernel32.dll";
 
 
 // Single GUI thread/window for this first desktop backend. Native callbacks
 // defer close/paint decisions to poll so the host can protect unsaved changes.
+/// Native handle currently receiving surface messages.
 dynamic activeWindow = 0;
+/// Application dispatching the active surface's events.
 dynamic currentApplication = null;
+/// Cached path of the optional startup trace.
 string startupLogPath = "";
+/// Whether the startup log has been initialized.
 bool startupLogStarted = false;
+/// Deferred close notification for the next poll.
 bool closePending = false;
+/// Whether an invalidated area needs another frame.
 bool redrawPending = false;
+/// Previous maximized state used for resize detection.
 bool lastMaximized = false;
+/// Display scale awaiting delivery to the controller.
 int pendingDpi = 0;
+/// Whether pointer capture has been revoked.
 bool captureLost = false;
+/// Number of polling calls observed by the diagnostic trace.
 int pumpCalls = 0;
+/// Count of processed native messages.
 int pumpMessages = 0;
+/// Count of pointer movement messages.
 int pumpMouseMoves = 0;
+/// Count of mouse button messages.
 int pumpClicks = 0;
+/// Count of keyboard messages.
 int pumpKeys = 0;
+/// Count of wheel messages.
 int pumpWheels = 0;
+/// Most recent Windows message identifier.
 int pumpLastMessage = 0;
+/// Time of the last message pump heartbeat.
 int pumpHeartbeatAt = 0;
+/// Whether the message loop has started.
 bool pumpStarted = false;
+/// Whether the trace already recorded the first user action.
 bool firstActionSeen = false;
+/// Whether the trace already recorded pointer input.
 bool firstPointerSeen = false;
+/// Registered taskbar recreation message.
 int trayTaskbarMessage = 0;
+/// Pending tray re-registration after an Explorer restart.
 bool trayTaskbarRestarted = false;
+/// Window that owns the selected pointer.
 dynamic cursorWindow = 0;
+/// Cached system cursor handle.
 dynamic cursorHandle = 0;
+/// Name of the selected cursor.
 string cursorShape = "";
 
+/// Windows backend. Route window messages to the surface or the MiniGui application handler.
+/// Returns the native window procedure result.
+/// @param handle Native resource handle.
+/// @param message Windows message number.
+/// @param wparam First native message argument.
+/// @param lparam Second native message argument.
 dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic lparam)
 {
     global closePending, redrawPending, pendingDpi, captureLost, trayTaskbarMessage, trayTaskbarRestarted, lastMaximized;
@@ -147,29 +577,53 @@ dynamic windowProcedure(dynamic handle, dynamic message, dynamic wparam, dynamic
     return gui.Application.windowProc(handle, message, wparam, lparam);
 }
 
+/// GDI presentation window.
 struct Window
 {
+    /// Top-level HWND.
     dynamic handle;
+    /// Memory drawing context.
     dynamic dc;
+    /// Client drawing context.
     dynamic windowDc;
+    /// Offscreen image.
     dynamic backbuffer;
+    /// Bitmap restored on release.
     dynamic oldBitmap;
+    /// Font restored on release.
     dynamic oldFont;
+    /// Windows client width.
     int width;
+    /// Windows client height.
     int height;
+    /// Whether resources were released.
     bool closed;
+    /// Unconsumed wheel units.
     int wheelRemainder;
+    /// MiniGui application.
     dynamic application;
+    /// Parent for child controls.
     dynamic nativeWindow;
+    /// Font cache.
     dynamic fonts;
+    /// Image cache.
     dynamic images;
+    /// Number of saved clip contexts.
     int clipDepth;
+    /// Unpaired UTF-16 high surrogate.
     int pendingHighSurrogate;
+    /// First presentation state.
     bool firstPresent;
+    /// Windows dots per inch.
     int dpi;
+    /// Optional notification icon state.
     dynamic tray;
 }
 
+/// Windows backend. Decode a signed 32-bit value at a byte offset.
+/// @param buffer Bytes containing the native field.
+/// @param offset Starting byte offset.
+/// @returns Sign-extended integer.
 int signed32(dynamic buffer, int offset)
 {
     int value = bin.readU32LE(buffer, offset);
@@ -177,6 +631,9 @@ int signed32(dynamic buffer, int offset)
     return value;
 }
 
+/// Windows backend. Sign extend the low word of a message parameter.
+/// @param value Saved placement or packed native integer.
+/// @returns Signed 16-bit coordinate.
 int signed16(int value)
 {
     value = value & 65535;
@@ -184,16 +641,24 @@ int signed16(int value)
     return value;
 }
 
+/// Windows backend. Test the high bit of the Windows key state.
+/// @param key Virtual key code to query.
+/// @returns True while the key is held.
 bool keyDown(int key)
 {
     return (GetKeyState(key) & 32768) != 0;
 }
 
+/// Windows backend. Convert the public RGB order to a Windows COLORREF.
+/// @param color Packed RGB color.
+/// @returns Packed native color.
 int rgb(int color)
 {
     return ((color & 255) << 16) | (color & 0x00FF00) | ((color >> 16) & 255);
 }
 
+/// Windows backend. Resize the drawing buffer to match the current client area.
+/// @param window Target surface on the UI thread.
 dynamic updateSize(dynamic window)
 {
     dynamic area = bytes(16, 0);
@@ -217,6 +682,9 @@ dynamic updateSize(dynamic window)
 
 // WINDOWPLACEMENT.rcNormalPosition is in workspace coordinates for the main
 // window. Pass it back to SetWindowPlacement instead of treating it as screen pixels.
+/// Windows backend. Check dimensions and coordinates of a saved window placement.
+/// @param value Saved placement or packed native integer.
+/// @returns True when safe to restore.
 bool validWindowPlacement(dynamic value)
 {
     if (typeof(value) != "array" || len(value) != 5 || typeof(value[4]) != "bool") { return false; }
@@ -229,6 +697,8 @@ bool validWindowPlacement(dynamic value)
     return width > 0 && width <= 16384 && height > 0 && height <= 16384;
 }
 
+/// Windows backend. Allocate a WINDOWPLACEMENT structure and initialize its length.
+/// Returns writable structure buffer.
 dynamic placementBuffer()
 {
     dynamic state = bytes(44,0);
@@ -236,6 +706,9 @@ dynamic placementBuffer()
     return state;
 }
 
+/// Windows backend. Read normal bounds and maximization state for later restoration.
+/// Returns a placement record or null when unavailable.
+/// @param window Target surface on the UI thread.
 dynamic windowPlacement(dynamic window)
 {
     global lastMaximized;
@@ -249,6 +722,10 @@ dynamic windowPlacement(dynamic window)
     return value;
 }
 
+/// Windows backend. Apply saved normal bounds and maximization state.
+/// @param window Target surface on the UI thread.
+/// @param value Saved placement or packed native integer.
+/// @returns True if the native placement succeeded.
 bool restoreWindowPlacement(dynamic window, dynamic value)
 {
     if (!validWindowPlacement(value)) { return false; }
@@ -260,6 +737,8 @@ bool restoreWindowPlacement(dynamic window, dynamic value)
     return SetWindowPlacement(window.handle,state);
 }
 
+/// Windows backend. Locate the usable desktop area of the monitor under the pointer.
+/// Returns work area edges in screen coordinates.
 dynamic pointerWorkArea()
 {
     dynamic point = bytes(16,0);
@@ -277,6 +756,8 @@ dynamic pointerWorkArea()
     return [0,0,GetSystemMetrics(0),GetSystemMetrics(1)];
 }
 
+/// Windows backend. Release the application used by a closing Windows surface.
+/// @param application MiniGui application owning the window.
 void disposeApplication(dynamic application)
 {
     global currentApplication;
@@ -286,6 +767,15 @@ void disposeApplication(dynamic application)
     currentApplication = null;
 }
 
+/// Windows backend. Create a buffered window on the UI thread using client-pixel dimensions.
+/// Returns a surface window or a native startup error.
+/// @param title Window or notification caption.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param transient Request a temporary borderless window.
+/// @param workAreaPercent Initial percentage of the monitor work area.
+/// @param placement Saved desktop bounds and maximization state.
+/// @param centered Request initial window centering.
 dynamic open(string title, int width, int height, bool transient = false, int workAreaPercent = 0, dynamic placement = null, bool centered = false)
 {
     global activeWindow, currentApplication, closePending, redrawPending, pendingDpi, captureLost, lastMaximized;
@@ -387,6 +877,8 @@ dynamic open(string title, int width, int height, bool transient = false, int wo
     return window;
 }
 
+/// Windows backend. Release the window and its drawing resources on the owner thread.
+/// @param window Target surface on the UI thread.
 dynamic close(dynamic window)
 {
     global activeWindow, closePending, redrawPending, trayTaskbarMessage, trayTaskbarRestarted;
@@ -427,6 +919,9 @@ dynamic close(dynamic window)
     return true;
 }
 
+/// Windows backend. Sample the current pointer for a docking drag.
+/// Returns a coordinate pair or null when unavailable.
+/// @param window Target surface on the UI thread.
 dynamic pointerPosition(dynamic window)
 {
     dynamic point = bytes(8, 0);
@@ -434,6 +929,9 @@ dynamic pointerPosition(dynamic window)
     return [signed32(point, 0), signed32(point, 4)];
 }
 
+/// Windows backend. Return input focus to the drawing surface after editing a hosted control.
+/// @param window Target surface on the UI thread.
+/// @returns True when the surface can receive focus.
 bool focus(dynamic window)
 {
     if (window.closed) { return false; }
@@ -441,6 +939,10 @@ bool focus(dynamic window)
     return GetFocus() == window.handle;
 }
 
+/// Windows backend. Select a named cursor over the surface.
+/// @param window Target surface on the UI thread.
+/// @param shape Named system pointer shape.
+/// @returns True if the backend supports the requested cursor.
 bool setPointer(dynamic window, string shape)
 {
     global cursorWindow, cursorHandle, cursorShape;
@@ -465,6 +967,9 @@ bool setPointer(dynamic window, string shape)
     return true;
 }
 
+/// Windows backend. Translate the client origin to desktop coordinates.
+/// Returns screen coordinate pair or null.
+/// @param window Target surface on the UI thread.
 dynamic screenOrigin(dynamic window)
 {
     dynamic point = bytes(8, 0);
@@ -472,6 +977,9 @@ dynamic screenOrigin(dynamic window)
     return [signed32(point, 0), signed32(point, 4)];
 }
 
+/// Windows backend. Process one Windows message and update pending surface state.
+/// Returns a normalized event for the message.
+/// @param window Target surface on the UI thread.
 dynamic pollOnce(dynamic window)
 {
     global closePending, redrawPending, pendingDpi, captureLost, trayTaskbarRestarted;
@@ -612,6 +1120,13 @@ dynamic pollOnce(dynamic window)
     return types.event("dispatched");
 }
 
+/// Windows backend. Fill an axis-aligned rectangle in client coordinates.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param color Packed RGB color.
 dynamic rect(dynamic window, int x, int y, int width, int height, int color)
 {
     if (window.closed || width <= 0 || height <= 0) { return false; }
@@ -627,11 +1142,21 @@ dynamic rect(dynamic window, int x, int y, int width, int height, int color)
     return ok != 0;
 }
 
+/// Windows backend. Paint the entire drawing area with one color.
+/// @param window Target surface on the UI thread.
+/// @param color Packed RGB color.
 dynamic clear(dynamic window, int color)
 {
     return rect(window, 0, 0, window.width, window.height, color);
 }
 
+/// Windows backend. Draw a straight segment between two endpoints.
+/// @param window Target surface on the UI thread.
+/// @param x1 Horizontal start coordinate.
+/// @param y1 Vertical start coordinate.
+/// @param x2 Horizontal end coordinate.
+/// @param y2 Vertical end coordinate.
+/// @param color Packed RGB color.
 dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
 {
     if (window.closed) { return false; }
@@ -645,6 +1170,9 @@ dynamic line(dynamic window, int x1, int y1, int x2, int y2, int color)
     return ok;
 }
 
+/// Windows backend. Count Windows code units for a UTF-8 label.
+/// @param label Text to display.
+/// @returns Number of UTF-16 units excluding the terminator.
 int utf16Length(string label)
 {
     dynamic encoded = bytes(label);
@@ -658,11 +1186,20 @@ int utf16Length(string label)
     return count;
 }
 
+/// Windows backend. Draw a label using the default text style.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
 dynamic text(dynamic window, int x, int y, string label, int color)
 {
     return textFont(window, x, y, label, color, 13, false);
 }
 
+/// Windows backend. Submit the completed backbuffer to the native window.
+/// Returns whether the frame was accepted.
+/// @param window Target surface on the UI thread.
 dynamic present(dynamic window)
 {
     if (window.closed) { return false; }
@@ -679,6 +1216,12 @@ dynamic present(dynamic window)
 }
 
 // Cached LOGFONTs avoid allocating an HFONT for every label on each repaint.
+/// Windows backend. Reuse or create a font for the current text style.
+/// Returns a window-owned font handle or stock fallback.
+/// @param window Target surface on the UI thread.
+/// @param size Font size in pixels.
+/// @param weight Requested font weight.
+/// @param family Font family, or an empty string for the default face.
 dynamic fontFor(dynamic window, int size, int weight, string family)
 {
     if (size < 6) { size = 6; }
@@ -695,6 +1238,15 @@ dynamic fontFor(dynamic window, int size, int weight, string family)
     return font;
 }
 
+/// Windows backend. Draw a single text run with an optional font family and weight.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
+/// @param size Font size in pixels.
+/// @param bold Select a heavier face.
+/// @param family Font family, or an empty string for the default face.
 dynamic textFont(dynamic window, int x, int y, string label, int color, int size, bool bold = false, string family = "")
 {
     if (window.closed || len(label) == 0) { return false; }
@@ -707,6 +1259,13 @@ dynamic textFont(dynamic window, int x, int y, string label, int color, int size
     return ok;
 }
 
+/// Windows backend. Measure the horizontal advance for the specified text style.
+/// @param window Target surface on the UI thread.
+/// @param label Text to display.
+/// @param size Font size in pixels.
+/// @param bold Select a heavier face.
+/// @param family Font family, or an empty string for the default face.
+/// @returns Width in pixels, estimated for SVG recordings.
 int measureText(dynamic window, string label, int size, bool bold, string family)
 {
     int weight = 400;
@@ -719,6 +1278,19 @@ int measureText(dynamic window, string label, int size, bool bold, string family
     return signed32(extent, 0);
 }
 
+/// Windows backend. Place one line vertically centered inside the requested layout box.
+/// Returns false for an empty label or invalid extent.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param label Text to display.
+/// @param color Packed RGB color.
+/// @param size Font size in pixels.
+/// @param weight Requested font weight.
+/// @param center Center the line horizontally.
+/// @param ellipsis Request truncation with an ellipsis where supported.
 dynamic textBox(dynamic window, int x, int y, int width, int height, string label,
     int color, int size, int weight, bool center, bool ellipsis)
 {
@@ -738,6 +1310,12 @@ dynamic textBox(dynamic window, int x, int y, int width, int height, string labe
     return ok;
 }
 
+/// Windows backend. Intersect drawing with a client rectangle until resetClip.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic clip(dynamic window, int x, int y, int width, int height)
 {
     if (window.closed) { return false; }
@@ -749,6 +1327,8 @@ dynamic clip(dynamic window, int x, int y, int width, int height)
     return true;
 }
 
+/// Windows backend. Restore the previous drawing clip when supported by the backend.
+/// @param window Target surface on the UI thread.
 dynamic resetClip(dynamic window)
 {
     if (window.closed || window.clipDepth == 0) { return false; }
@@ -757,6 +1337,14 @@ dynamic resetClip(dynamic window)
     return true;
 }
 
+/// Windows backend. Fill a rectangle with rounded corners.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param radius Corner radius in pixels.
+/// @param color Packed RGB color.
 dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int color)
 {
     if (window.closed || width <= 0 || height <= 0) { return false; }
@@ -774,6 +1362,13 @@ dynamic roundRect(dynamic window, int x, int y, int width, int height, int radiu
     return ok;
 }
 
+/// Windows backend. Fill an ellipse inscribed in the specified rectangle.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param color Packed RGB color.
 dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
 {
     if (window.closed || width <= 0 || height <= 0) { return false; }
@@ -789,6 +1384,12 @@ dynamic ellipse(dynamic window, int x, int y, int width, int height, int color)
 }
 
 // The facade validates all coordinates before entering this backend.
+/// Windows backend. Draw a connected path or independent line segments.
+/// Returns the drawing result or error 7111 for malformed points.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param color Packed RGB color.
+/// @param pairs Treat consecutive endpoint pairs as independent segments.
 dynamic strokePoints(dynamic window, dynamic points, int color, bool pairs)
 {
     if (window.closed) { return false; }
@@ -814,6 +1415,11 @@ dynamic strokePoints(dynamic window, dynamic points, int color, bool pairs)
     return ok;
 }
 
+/// Windows backend. Fill the closed outline described by client points.
+/// Returns false when the backend cannot fill the polygon.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param color Packed RGB color.
 dynamic polygon(dynamic window, dynamic points, int color)
 {
     if (window.closed || typeof(points) != "array" || len(points) < 3 || len(points) > 4096) { return false; }
@@ -835,6 +1441,9 @@ dynamic polygon(dynamic window, dynamic points, int color)
     return ok;
 }
 
+/// Windows backend. Search for a resource relative to the program and its parents.
+/// @param path File path for this operation.
+/// @returns Resolved path or original name.
 string resolveAsset(string path)
 {
     if (surfaceFiles.isFile(path)) { return path; }
@@ -850,6 +1459,13 @@ string resolveAsset(string path)
     return path;
 }
 
+/// Windows backend. Select a bitmap into a drawing context and retain it until close.
+/// Returns a cached image entry or error 7112.
+/// @param window Target surface on the UI thread.
+/// @param key Stable bitmap cache identifier.
+/// @param handle Native resource handle.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic cacheBitmap(dynamic window, string key, dynamic handle, int width, int height)
 {
     dynamic dc = CreateCompatibleDC(window.windowDc);
@@ -866,6 +1482,10 @@ dynamic cacheBitmap(dynamic window, string key, dynamic handle, int width, int h
     return entry;
 }
 
+/// Windows backend. Resolve and cache a BMP file for repeated drawing.
+/// Returns a cached image or error 7112.
+/// @param window Target surface on the UI thread.
+/// @param path File path for this operation.
 dynamic loadBitmap(dynamic window, string path)
 {
     foreach (entry in window.images) { if (entry[0] == path) { return entry; } }
@@ -889,6 +1509,14 @@ dynamic loadBitmap(dynamic window, string path)
     return cacheBitmap(window, path, handle, width, height);
 }
 
+/// Windows backend. Load and scale a bitmap from a file.
+/// Returns the drawing result or a loading error.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param path File path for this operation.
 dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
 {
     if (window.closed || width <= 0 || height <= 0) { return false; }
@@ -900,6 +1528,11 @@ dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
     return ok;
 }
 
+/// Windows backend. Create a cached DIB from premultiplied 32-bit source bytes.
+/// Returns a cached image or error 7112.
+/// @param window Target surface on the UI thread.
+/// @param identity Stable image cache key.
+/// @param data Source bytes to decode or embed.
 dynamic loadAlphaBitmap(dynamic window, string identity, dynamic data)
 {
     string key = "alpha:" + identity;
@@ -922,6 +1555,15 @@ dynamic loadAlphaBitmap(dynamic window, string identity, dynamic data)
     return cacheBitmap(window, key, handle, width, height);
 }
 
+/// Windows backend. Scale a cached premultiplied BGRA bitmap or embed its original image in SVG.
+/// Returns the drawing result or an image error.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param key Stable bitmap cache identifier.
+/// @param bmp Bottom-up 32-bit BMP with premultiplied BGRA pixels.
 dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string key, dynamic bmp)
 {
     if (window.closed || width <= 0 || height <= 0) { return false; }
@@ -930,6 +1572,11 @@ dynamic alphaBitmap(dynamic window, int x, int y, int width, int height, string 
     return GdiAlphaBlend(window.dc, x, y, width, height, entry[2], 0, 0, entry[4], entry[5], 0x01FF0000);
 }
 
+/// Windows backend. Prompt for an existing or new file using the surface as owner.
+/// Returns the selected path, an empty string on cancellation, or a backend error.
+/// @param window Target surface on the UI thread.
+/// @param saveMode Request a save dialog rather than an open dialog.
+/// @param initialPath Suggested directory or file name.
 dynamic pickFile(dynamic window, bool saveMode, string initialPath)
 {
     if (window.closed) { return error(7113, "Cannot open a file dialog for a closed window"); }
@@ -943,6 +1590,12 @@ dynamic pickFile(dynamic window, bool saveMode, string initialPath)
     return gui.Dialog.fileWithPath(window.application, title, filter, saveMode, initialPath, "mct2");
 }
 
+/// Windows backend. Register a notification icon with restore and exit commands.
+/// Returns whether the backend registered the icon.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
+/// @param restoreLabel Caption of the restore command.
+/// @param exitLabel Caption of the exit command.
 dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLabel)
 {
     global trayTaskbarMessage;
@@ -956,32 +1609,56 @@ dynamic enableTray(dynamic window,string title,string restoreLabel,string exitLa
     return true;
 }
 
+/// Windows backend. Test whether the window is minimized or hidden.
+/// @param window Target surface on the UI thread.
+/// @returns True if the desktop window is in the background.
 bool trayBackground(dynamic window) { return nativeTray.background(window.handle); }
 
+/// Windows backend. Hide or restore the desktop window through its tray integration.
+/// Returns true when the operation is supported and succeeds.
+/// @param window Target surface on the UI thread.
+/// @param hidden Hide when true and restore when false.
 dynamic setTrayBackground(dynamic window,bool hidden)
 {
     if (window.closed || (hidden && window.tray == null)) { return false; }
     return nativeTray.setBackground(window.handle,hidden);
 }
 
+/// Windows backend. Request a notification using the desktop's timing and display policy.
+/// Returns whether the notification was accepted.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
+/// @param body Message displayed below the notification title.
+/// @param severity Notification icon category.
+/// @param duration Requested display interval in milliseconds.
 dynamic trayBalloon(dynamic window,string title,string body,string severity,int duration)
 {
     if (window.closed || window.tray == null) { return false; }
     return nativeTray.balloon(window.tray,title,body,severity,duration);
 }
 
+/// Windows backend. Read text from the desktop clipboard or the window-local MinUX or recording clipboard.
+/// Returns UTF-8 text, empty if absent, or a read error.
+/// @param window Target surface on the UI thread.
 dynamic getClipboardText(dynamic window)
 {
     if (window.closed) { return error(7116, "Cannot read clipboard text for a closed window"); }
     return nativeClipboard.getText(window.handle);
 }
 
+/// Windows backend. Publish text to the desktop clipboard or store it locally on MinUX and SVG targets.
+/// Returns true on success or a transfer failure.
+/// @param window Target surface on the UI thread.
+/// @param text Text to transfer or display.
 dynamic setClipboardText(dynamic window, string text)
 {
     if (window.closed) { return error(7116, "Cannot write clipboard text for a closed window"); }
     return nativeClipboard.setText(window.handle, text);
 }
 
+/// Windows backend. Request a desktop error dialog during startup.
+/// @param title Window or notification caption.
+/// @param message Diagnostic text to show.
 dynamic showError(string title, string message)
 {
     global currentApplication;
@@ -989,6 +1666,8 @@ dynamic showError(string title, string message)
     return gui.Dialog.showError(currentApplication, title, message);
 }
 
+/// Windows backend. Resolve the optional Windows startup trace destination.
+/// @returns Trace file name.
 string tracePath()
 {
     global startupLogPath;
@@ -1000,6 +1679,8 @@ string tracePath()
     return startupLogPath;
 }
 
+/// Windows backend. Append a diagnostic to the optional startup trace on supported hosts.
+/// @param message Line to append to the trace.
 dynamic traceStartup(string message)
 {
     global startupLogStarted;
@@ -1013,14 +1694,30 @@ dynamic traceStartup(string message)
     return true;
 }
 
+/// Windows backend. Update the top-level caption without reopening the surface.
+/// @param window Target surface on the UI thread.
+/// @param title Window or notification caption.
 dynamic setTitle(dynamic window, string title)
 {
     if (window.closed) { return false; }
     return gui.Window.setTitle(window.nativeWindow, title);
 }
 
+/// Bind ShellExecuteW from shell32.dll for surface windows.
+/// @group Native ABI
+/// @param owner Native owner handle.
+/// @param operation Shell verb or raster operation.
+/// @param file File or URI passed to the shell.
+/// @param parameters Arguments for the shell operation.
+/// @param directory Working or library directory.
+/// @param show Initial window display command.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr ShellExecuteW(ptr owner, wstr operation, wstr file, ptr parameters, ptr directory, i32 show) from "shell32.dll";
 
+/// Windows backend. Hand a link to the desktop's external application handler.
+/// Returns the launch result or an unsupported-backend error.
+/// @param window Target surface on the UI thread.
+/// @param url Link passed to the desktop handler.
 dynamic openExternal(dynamic window, string url)
 {
     if (window.closed) { return false; }
@@ -1032,6 +1729,8 @@ dynamic openExternal(dynamic window, string url)
 // A STATIC label class without SS_NOTIFY reports HTTRANSPARENT for
 // WM_NCHITTEST. A painted surface must be backed by an actual top-level
 // MiniGuiWindow. Check the real native response, not a local hit-test model.
+/// Windows backend. Check native surface class and input state during startup.
+/// @param window Target surface on the UI thread.
 dynamic validateNativeInput(dynamic window)
 {
     dynamic classBytes = bytes(512, 0);
@@ -1052,6 +1751,8 @@ dynamic validateNativeInput(dynamic window)
     return true;
 }
 
+/// Windows backend. Update message counters for startup diagnostics.
+/// @param kind Type or operation discriminator.
 dynamic recordNativeMessage(int kind)
 {
     global pumpMessages, pumpMouseMoves, pumpClicks, pumpKeys, pumpWheels, pumpLastMessage;
@@ -1074,6 +1775,7 @@ dynamic recordNativeMessage(int kind)
     return true;
 }
 
+/// Windows backend. Write throttled input and message-loop diagnostics.
 dynamic recordPumpHeartbeat()
 {
     global pumpCalls, pumpMessages, pumpMouseMoves, pumpClicks, pumpKeys, pumpWheels, pumpLastMessage;
@@ -1096,6 +1798,9 @@ dynamic recordPumpHeartbeat()
     return true;
 }
 
+/// Windows backend. Process pending input without blocking the UI thread.
+/// Returns one normalized event, with kind none when idle.
+/// @param window Target surface on the UI thread.
 dynamic poll(dynamic window)
 {
     recordPumpHeartbeat();

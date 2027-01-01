@@ -1,22 +1,146 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // WPF-inspired layout and owner-drawn presentation controls for MiniGui.
 // Measure/arrange concepts are retained; this is not a WPF/XAML interpreter.
+//! Dock rectangles, track allocation, ribbon commands and document tabs.
 package MiniGuiLib.presentation;
 import std.ds.list as lists;
 import std.string as strings;
 import "surface.ml2" as surface;
 
-struct Rect { int x; int y; int width; int height; }
-struct DockChild { string id; string dock; int width; int height; bool visible; }
-struct Region { string id; dynamic bounds; }
-struct Track { string unit; int value; int desired; }
-struct RibbonCommand { string id; string label; string image; string tooltip; int width; bool enabled; bool isChecked; bool horizontal; }
-struct RibbonGroup { string id; string label; dynamic commands; bool right; }
-struct RibbonTab { string id; string label; dynamic groups; }
-struct RibbonState { dynamic tabs; int selected; string hover; bool overflowOpen; int overflowOffset; }
-struct HitRegion { string id; string kind; dynamic bounds; dynamic data; bool enabled; }
-struct DocumentTab { string id; string title; string image; bool dirty; bool closable; }
+/// Integer rectangle in layout coordinates.
+struct Rect
+{
+    /// Left coordinate.
+    int x;
+    /// Top coordinate.
+    int y;
+    /// Horizontal extent.
+    int width;
+    /// Vertical extent.
+    int height;
+}
+/// One edge allocation request.
+struct DockChild
+{
+    /// Region identifier.
+    string id;
+    /// Edge or fill.
+    string dock;
+    /// Requested horizontal extent.
+    int width;
+    /// Requested vertical extent.
+    int height;
+    /// Participates in arrangement.
+    bool visible;
+}
+/// Positioned child.
+struct Region
+{
+    /// Child identifier.
+    string id;
+    /// Allocated rectangle.
+    dynamic bounds;
+}
+/// Single row or column specification.
+struct Track
+{
+    /// Pixel, Auto or Star sizing mode.
+    string unit;
+    /// Fixed size or proportional weight.
+    int value;
+    /// Measured content demand.
+    int desired;
+}
+/// Action presented on the ribbon.
+struct RibbonCommand
+{
+    /// Action identifier.
+    string id;
+    /// Displayed name.
+    string label;
+    /// Icon path.
+    string image;
+    /// Hover help text.
+    string tooltip;
+    /// Requested button width.
+    int width;
+    /// Allows activation.
+    bool enabled;
+    /// Toggle state.
+    bool isChecked;
+    /// Place the icon beside the label.
+    bool horizontal;
+}
+/// Related ribbon actions.
+struct RibbonGroup
+{
+    /// Group identifier.
+    string id;
+    /// Group caption.
+    string label;
+    /// Ordered command buttons.
+    dynamic commands;
+    /// Align this group to the right.
+    bool right;
+}
+/// Named page of command groups.
+struct RibbonTab
+{
+    /// Tab identifier.
+    string id;
+    /// Tab caption.
+    string label;
+    /// Ordered ribbon groups.
+    dynamic groups;
+}
+/// Mutable ribbon interaction state.
+struct RibbonState
+{
+    /// Available pages.
+    dynamic tabs;
+    /// Selected page index.
+    int selected;
+    /// Hovered command identifier.
+    string hover;
+    /// Whether the overflow menu is visible.
+    bool overflowOpen;
+    /// First visible overflow position.
+    int overflowOffset;
+}
+/// Rectangular interactive target.
+struct HitRegion
+{
+    /// Action identifier.
+    string id;
+    /// Target category.
+    string kind;
+    /// Client area.
+    dynamic bounds;
+    /// Associated item or index.
+    dynamic data;
+    /// Whether actions are permitted.
+    bool enabled;
+}
+/// Selectable document caption.
+struct DocumentTab
+{
+    /// Document identifier.
+    string id;
+    /// Tab title.
+    string title;
+    /// Optional icon path.
+    string image;
+    /// Show unsaved changes.
+    bool dirty;
+    /// Offer a close action.
+    bool closable;
+}
 
+/// Constrain an integer to inclusive limits.
+/// @param value Integer to clamp or interpolation step.
+/// @param lower Inclusive minimum.
+/// @param upper Inclusive maximum.
+/// @returns Clamped value, using the lower limit for an inverted range.
 int clamp(int value, int lower, int upper)
 {
     if (upper < lower) { upper = lower; }
@@ -24,11 +148,24 @@ int clamp(int value, int lower, int upper)
     if (value > upper) { return upper; }
     return value;
 }
+/// Test a point against a rectangle excluding the right and bottom edges.
+/// @param bounds Rectangle in the parent's coordinate system.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @returns True inside the half-open bounds.
 bool contains(dynamic bounds, int x, int y)
 { return x >= bounds.x && y >= bounds.y && x < bounds.x + bounds.width && y < bounds.y + bounds.height; }
 
 // DockPanel consumes children in declaration order. The last visible child
 // fills the remaining rectangle when LastChildFill is enabled, as in WPF.
+/// Allocate edges in order and optionally fill with the last visible child.
+/// Returns ordered regions for visible children or error 7170.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param children Child nodes in declaration order.
+/// @param lastChildFill Allow the last visible child to occupy the remainder.
 dynamic arrangeDock(int x, int y, int width, int height, dynamic children, bool lastChildFill = true)
 {
     width = clamp(width, 0, 1000000); height = clamp(height, 0, 1000000);
@@ -64,6 +201,10 @@ dynamic arrangeDock(int x, int y, int width, int height, dynamic children, bool 
     return result.toArray();
 }
 
+/// Resolve a child rectangle by ID.
+/// Returns the assigned bounds or a zero rectangle.
+/// @param regions Result of arrangeDock.
+/// @param id Stable identifier used for lookup.
 dynamic region(dynamic regions, string id)
 {
     foreach (item in regions) { if (item.id == id) { return item.bounds; } }
@@ -72,6 +213,10 @@ dynamic region(dynamic regions, string id)
 
 // GridLength supports fixed pixels, Auto desired sizes and weighted Star
 // tracks. Integer remainder is distributed deterministically to Star tracks.
+/// Allocate pixel and Auto sizes before dividing the remainder by Star weights.
+/// Returns integer track sizes in order or error 7171.
+/// @param tracks Ordered track specifications.
+/// @param available Number of pixels to distribute.
 dynamic measureTracks(dynamic tracks, int available)
 {
     if (available < 0) { available = 0; }
@@ -104,6 +249,12 @@ dynamic measureTracks(dynamic tracks, int available)
     return sizes.toArray();
 }
 
+/// Interpolate the three RGB channels at a given step.
+/// @param first Initial RGB color.
+/// @param last Final RGB color.
+/// @param value Integer to clamp or interpolation step.
+/// @param total Number of interpolation steps.
+/// @returns Blended RGB color.
 int mix(int first, int last, int value, int total)
 {
     if (total < 1) { return first; }
@@ -112,12 +263,22 @@ int mix(int first, int last, int value, int total)
     int b = (first & 255) + (((last & 255) - (first & 255)) * value) div total;
     return (r << 16) | (g << 8) | b;
 }
+/// Paint a vertical gradient between two RGB endpoints.
+/// @param window Target surface on the UI thread.
+/// @param bounds Rectangle in the parent's coordinate system.
+/// @param top RGB color at the upper edge.
+/// @param bottom RGB color at the lower edge.
 dynamic gradient(dynamic window, dynamic bounds, int top, int bottom)
 {
     for (int i = 0; i < bounds.height; i++)
     { surface.rect(window, bounds.x, bounds.y + i, bounds.width, 1, mix(top, bottom, i, bounds.height - 1)); }
     return true;
 }
+/// Draw a rectangular outline with a solid interior.
+/// @param window Target surface on the UI thread.
+/// @param bounds Rectangle in the parent's coordinate system.
+/// @param fill RGB fill color.
+/// @param stroke Outline color.
 dynamic border(dynamic window, dynamic bounds, int fill, int stroke)
 {
     surface.rect(window, bounds.x, bounds.y, bounds.width, bounds.height, stroke);
@@ -125,15 +286,32 @@ dynamic border(dynamic window, dynamic bounds, int fill, int stroke)
     return true;
 }
 
+/// Create an enabled ribbon command with the label as its initial tooltip.
+/// Returns a RibbonCommand ready to insert into a group.
+/// @param id Stable identifier used for lookup.
+/// @param label Text to display.
+/// @param image Optional icon path.
+/// @param width Horizontal extent in pixels.
+/// @param horizontal Arrange icon and text side by side.
 dynamic command(string id, string label, string image, int width = 64, bool horizontal = false)
 { return RibbonCommand(id, label, image, label, width, true, false, horizontal); }
+/// Initialize ribbon selection and overflow state.
+/// Returns a RibbonState with the first tab selected.
+/// @param tabs Tab descriptors in display order.
 dynamic createRibbon(dynamic tabs) { return RibbonState(tabs, 0, "", false, 0); }
+/// Compute the width required by a group of ribbon controls.
+/// @param group Ribbon command group.
+/// @returns Group extent in pixels.
 int groupWidth(dynamic group)
 {
     int width = 12;
     foreach (item in group.commands) { width += item.width; }
     return width;
 }
+/// Arrange active commands, tabs and overflow targets for the available width.
+/// Returns ordered ribbon hit regions.
+/// @param state Ribbon state shared by rendering and hit testing.
+/// @param width Horizontal extent in pixels.
 dynamic ribbonRegions(dynamic state, int width)
 {
     dynamic output = lists.List.@new();
@@ -212,6 +390,12 @@ dynamic ribbonRegions(dynamic state, int width)
     }
     return output.toArray();
 }
+/// Resolve pointer input against the current ribbon geometry.
+/// @param state Ribbon state shared by rendering and hit testing.
+/// @param width Horizontal extent in pixels.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @returns Action string or an empty string for no hit.
 string ribbonHit(dynamic state, int width, int x, int y)
 {
     dynamic regions = ribbonRegions(state, width);
@@ -246,6 +430,9 @@ string ribbonHit(dynamic state, int width, int x, int y)
     state.overflowOpen = false;
     return "";
 }
+/// Draw tabs and command groups using current selection and hover state.
+/// @param window Target surface on the UI thread.
+/// @param state Ribbon state shared by rendering and hit testing.
 dynamic drawRibbon(dynamic window, dynamic state)
 {
     surface.rect(window, 0, 0, window.width, 27, 0xC0DBFD);
@@ -300,6 +487,10 @@ dynamic drawRibbon(dynamic window, dynamic state)
 }
 
 // Paint this after page content so the popup appears above docked documents.
+/// Paint the open overflow menu after the workspace content.
+/// Returns false when the menu is closed.
+/// @param window Target surface on the UI thread.
+/// @param state Ribbon state shared by rendering and hit testing.
 dynamic drawRibbonOverlay(dynamic window, dynamic state)
 {
     if (!state.overflowOpen) { return false; }
@@ -332,6 +523,11 @@ dynamic drawRibbonOverlay(dynamic window, dynamic state)
     return true;
 }
 
+/// Arrange document tabs and close buttons from a scroll offset.
+/// Returns tab hit regions for this width.
+/// @param tabs Tab descriptors in display order.
+/// @param width Horizontal extent in pixels.
+/// @param offset Horizontal tab scroll offset.
 dynamic tabRegions(dynamic tabs, int width, int offset = 0)
 {
     dynamic result = lists.List.@new();
@@ -347,6 +543,11 @@ dynamic tabRegions(dynamic tabs, int width, int offset = 0)
     }
     return result.toArray();
 }
+/// Paint document titles, selection and close affordances.
+/// @param window Target surface on the UI thread.
+/// @param tabs Tab descriptors in display order.
+/// @param selected Selection state or active document identifier.
+/// @param offset Horizontal tab scroll offset.
 dynamic drawTabs(dynamic window, dynamic tabs, string selected, int offset = 0)
 {
     surface.rect(window, 0, 116, window.width, 36, 0xBCD7F4);
@@ -370,6 +571,13 @@ dynamic drawTabs(dynamic window, dynamic tabs, string selected, int offset = 0)
     }
     return true;
 }
+/// Resolve a document selection or close request.
+/// @param tabs Tab descriptors in display order.
+/// @param width Horizontal extent in pixels.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param offset Horizontal tab scroll offset.
+/// @returns Action string or an empty string outside the tabs.
 string tabHit(dynamic tabs, int width, int x, int y, int offset = 0)
 {
     foreach (item in tabRegions(tabs, width, offset))
@@ -380,6 +588,11 @@ string tabHit(dynamic tabs, int width, int x, int y, int offset = 0)
     }
     return "";
 }
+/// Paint a pane caption using active or inactive colors.
+/// @param window Target surface on the UI thread.
+/// @param bounds Rectangle in the parent's coordinate system.
+/// @param title Window or notification caption.
+/// @param active Highlight the active pane.
 dynamic dockHeader(dynamic window, dynamic bounds, string title, bool active = false)
 {
     int fill = 0xD8E5F5;
@@ -390,6 +603,12 @@ dynamic dockHeader(dynamic window, dynamic bounds, string title, bool active = f
     surface.line(window, bounds.x + bounds.width - 14, bounds.y + 14, bounds.x + bounds.width - 7, bounds.y + 7, 0x536070);
     return true;
 }
+/// Draw a command button reflecting selection and enabled state.
+/// @param window Target surface on the UI thread.
+/// @param bounds Rectangle in the parent's coordinate system.
+/// @param label Text to display.
+/// @param enabled Whether the parent chain permits input.
+/// @param selected Selection state or active document identifier.
 dynamic button(dynamic window, dynamic bounds, string label, bool enabled = true, bool selected = false)
 {
     int fill = 0xE7EDF5;

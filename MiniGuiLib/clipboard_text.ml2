@@ -1,12 +1,18 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Bounded, platform-independent conversion for CF_UNICODETEXT. Public text
 // uses UTF-8/LF; the native payload is NUL-terminated UTF-16LE with CRLF lines.
+//! Bounded conversion between UTF-8 application text and Unicode clipboard payloads.
 package MiniGuiLib.clipboard_text;
 import "surface_types.ml2" as characters;
 import std.string_builder as builders;
 
+/// Report the hard limit for clipboard transfers.
+/// @returns Maximum payload size in bytes.
 int maximumBytes() { return 16777216; }
 
+/// Validate the caller's budget including the UTF-16 terminator.
+/// Returns true for 2 through 16777216 bytes, otherwise error 7118.
+/// @param limit Maximum number of bytes including the terminator.
 dynamic checkLimit(int limit)
 {
     if (limit < 2 || limit > maximumBytes())
@@ -16,6 +22,10 @@ dynamic checkLimit(int limit)
 
 // Accept bytes here so malformed UTF-8 can be checked without relying on a
 // platform string decoder. Two passes allocate exactly the required buffer.
+/// Validate raw UTF-8 and normalize line breaks before encoding.
+/// Returns NUL-terminated UTF-16LE bytes with CRLF line breaks.
+/// @param source Raw UTF-8 bytes without a terminator.
+/// @param limit Maximum number of bytes including the terminator.
 dynamic encodeUtf8(dynamic source, int limit = 16777216)
 {
     checkLimit(limit);
@@ -83,6 +93,10 @@ dynamic encodeUtf8(dynamic source, int limit = 16777216)
     return output;
 }
 
+/// Convert application text to a bounded Unicode clipboard buffer.
+/// Returns terminated UTF-16LE payload or a conversion error.
+/// @param text Text to transfer or display.
+/// @param limit Maximum number of bytes including the terminator.
 dynamic encode(dynamic text, int limit = 16777216)
 {
     if (typeof(text) != "string") { return error(7117, "Clipboard text must be a string"); }
@@ -92,6 +106,10 @@ dynamic encode(dynamic text, int limit = 16777216)
 // The native allocation size can include padding. Stop at a complete UTF-16
 // NUL within the bounded allocation; never scan beyond the supplied bytes.
 // Isolated surrogates use the same U+FFFD policy as WM_CHAR input.
+/// Decode a bounded Unicode clipboard buffer and normalize line endings.
+/// Returns UTF-8 text with LF line breaks.
+/// @param source UTF-16LE bytes with a terminating NUL.
+/// @param limit Maximum number of bytes including the terminator.
 dynamic decodeUtf16(dynamic source, int limit = 16777216)
 {
     checkLimit(limit);

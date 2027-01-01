@@ -1,26 +1,60 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Docking model, active panes and serializable workspace layouts.
 package MiniGuiLib.docking;
 import "presentation.ml2" as geometry;
 
-struct Pane { string id; string title; string area; string mode; dynamic bounds; bool active; }
-struct Workspace { dynamic panes; }
+/// Placement of one document or tool.
+struct Pane
+{
+    /// Stable pane identifier.
+    string id;
+    /// Caption text.
+    string title;
+    /// Dock edge or document area.
+    string area;
+    /// Visibility and hosting mode.
+    string mode;
+    /// Floating rectangle when applicable.
+    dynamic bounds;
+    /// Selection within its group.
+    bool active;
+}
+/// Dock layout managed as one unit.
+struct Workspace
+{
+    /// Ordered pane models.
+    dynamic panes;
+}
 
+/// Recognize the four dock edges and document area.
+/// @param area Destination edge or document.
+/// @returns True for a supported area name.
 bool validArea(string area)
 {
     return area == "left" || area == "right" || area == "top" || area == "bottom" || area == "document";
 }
 
+/// Recognize docked, autoHide, floating and closed modes.
+/// @param mode Pane visibility and hosting mode.
+/// @returns True for a supported pane mode.
 bool validMode(string mode)
 {
     return mode == "docked" || mode == "autoHide" || mode == "floating" || mode == "closed";
 }
 
+/// Look up a pane by its stable workspace ID.
+/// Returns the matching pane or null.
+/// @param workspace Docking model containing the panes.
+/// @param id Stable identifier used for lookup.
 dynamic find(dynamic workspace, string id)
 {
     foreach (pane in workspace.panes) { if (pane.id == id) { return pane; } }
     return null;
 }
 
+/// Copy a proposed floating rectangle after checking positive dimensions.
+/// Returns an independent rectangle or error 7184.
+/// @param bounds Rectangle in the parent's coordinate system.
 dynamic floatBounds(dynamic bounds)
 {
     if (bounds == null || bounds.width <= 0 || bounds.height <= 0)
@@ -28,6 +62,10 @@ dynamic floatBounds(dynamic bounds)
     return geometry.Rect(bounds.x, bounds.y, bounds.width, bounds.height);
 }
 
+/// Select one open pane among peers with the same area and mode.
+/// @param workspace Docking model containing the panes.
+/// @param id Stable identifier used for lookup.
+/// @returns False for unknown or closed panes.
 bool activate(dynamic workspace, string id)
 {
     dynamic selected = find(workspace, id);
@@ -39,6 +77,13 @@ bool activate(dynamic workspace, string id)
     return true;
 }
 
+/// Change a pane's area and mode while preserving a selection in the old group.
+/// Returns the updated pane or error 7184 for an invalid transition.
+/// @param workspace Docking model containing the panes.
+/// @param id Stable identifier used for lookup.
+/// @param area Destination edge or document.
+/// @param mode Pane visibility and hosting mode.
+/// @param bounds Rectangle in the parent's coordinate system.
 dynamic move(dynamic workspace, string id, string area, string mode, dynamic bounds = null)
 {
     dynamic pane = find(workspace, id);
@@ -65,6 +110,9 @@ dynamic move(dynamic workspace, string id, string area, string mode, dynamic bou
 }
 
 // Plain arrays are suitable for the application's own settings serializer.
+/// Capture placement and selection for persistence.
+/// Returns an array of pane layout records.
+/// @param workspace Docking model containing the panes.
 dynamic snapshot(dynamic workspace)
 {
     dynamic records = [];
@@ -78,6 +126,10 @@ dynamic snapshot(dynamic workspace)
     return records;
 }
 
+/// Apply saved placement records to the current workspace.
+/// Returns true after restoration or error 7184.
+/// @param workspace Docking model containing the panes.
+/// @param records Layout records returned by snapshot.
 dynamic restore(dynamic workspace, dynamic records)
 {
     dynamic staged = Workspace([]);

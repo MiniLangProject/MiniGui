@@ -55,6 +55,8 @@ int main(dynamic args)
     expect(window.clipDepth == 0,"clip balance");
     string svg = window.document.toString();
     expect(strings.contains(svg,">0 %</text>") && strings.contains(svg,">50 %</text>"),"explicit zero lower bound");
+    // Check the wider backing rectangle for the gallery's bold SVG tooltip.
+    expect(strings.contains(svg,"width=\"181\" height=\"24\""),"bold SVG tooltip padding");
     expect(charts.timeLabel(30600) == "-30.6 s","subsecond tooltip");
     theme.maximum = 0;
     expect(typeof(try(charts.timePlot(window,box,curves,0,60000,theme))) == "error","empty axis");

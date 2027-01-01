@@ -1,14 +1,60 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Text and image annotations in zoomable workspace coordinates.
 package MiniGuiLib.annotations;
 import "presentation.ml2" as geometry;
 import "surface.ml2" as surface;
 import "workspace_visuals.ml2" as visuals;
 
-struct TextRun { string text; int color; int size; bool bold; }
-struct TextLine { dynamic runs; int height; }
-struct ImageBlock { string path; int width; int height; }
-struct Annotation { dynamic bounds; dynamic blocks; int background; int padding; }
+/// Styled segment within one line.
+struct TextRun
+{
+    /// Literal text.
+    string text;
+    /// RGB foreground.
+    int color;
+    /// Font size in pixels.
+    int size;
+    /// Use bold weight.
+    bool bold;
+}
+/// Line of styled annotation text.
+struct TextLine
+{
+    /// Text runs in reading order.
+    dynamic runs;
+    /// Vertical line advance.
+    int height;
+}
+/// Image embedded in an annotation.
+struct ImageBlock
+{
+    /// Bitmap file name.
+    string path;
+    /// Displayed width.
+    int width;
+    /// Displayed height.
+    int height;
+}
+/// Padded block of text and image content.
+struct Annotation
+{
+    /// Document rectangle.
+    dynamic bounds;
+    /// Blocks in drawing order.
+    dynamic blocks;
+    /// RGB fill.
+    int background;
+    /// Inset around content.
+    int padding;
+}
 
+/// Position styled runs using measured text advances.
+/// @param window Target surface on the UI thread.
+/// @param view Workspace origin and zoom.
+/// @param line Ordered text runs and line height.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param measureText Callback for measuring styled text.
 dynamic drawTextLine(dynamic window, dynamic view, dynamic line, int x, int y, dynamic measureText)
 {
     foreach (run in line.runs)
@@ -26,6 +72,11 @@ dynamic drawTextLine(dynamic window, dynamic view, dynamic line, int x, int y, d
     return true;
 }
 
+/// Paint an annotation background and its text or image blocks.
+/// @param window Target surface on the UI thread.
+/// @param view Workspace origin and zoom.
+/// @param annotation Annotation model to paint.
+/// @param measureText Callback for measuring styled text.
 dynamic draw(dynamic window, dynamic view, dynamic annotation, dynamic measureText = null)
 {
     dynamic screen = visuals.toScreen(view, annotation.bounds);

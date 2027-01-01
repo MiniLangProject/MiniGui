@@ -1,37 +1,74 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Recursive measurement and arrangement of stack, grid, dock and leaf elements.
 package MiniGuiLib.layout;
 import "presentation.ml2" as geometry;
 
-struct Size { int width; int height; }
+/// Measured extent.
+struct Size
+{
+    /// Horizontal extent.
+    int width;
+    /// Vertical extent.
+    int height;
+}
+/// One node in the measure and arrange tree.
 struct Element
 {
+    /// Layout algorithm or leaf kind.
     string kind;
+    /// Child elements in layout order.
     dynamic children;
+    /// Callback returning the desired Size.
     dynamic measureContent;
+    /// Callback receiving arranged bounds.
     dynamic applyBounds;
+    /// State passed to both callbacks.
     dynamic context;
+    /// Minimum width.
     int minWidth;
+    /// Minimum height.
     int minHeight;
+    /// Maximum width.
     int maxWidth;
+    /// Maximum height.
     int maxHeight;
+    /// Space between siblings.
     int gap;
+    /// Inset around content.
     int padding;
+    /// Whether this node participates in layout.
     bool visible;
+    /// Requested edge within a dock.
     string dock;
+    /// Zero-based grid row.
     int row;
+    /// Zero-based grid column.
     int column;
+    /// Row track specifications.
     dynamic rows;
+    /// Column track specifications.
     dynamic columns;
+    /// Size from the most recent measure pass.
     dynamic desired;
+    /// Rectangle from the most recent arrangement.
     dynamic bounds;
 }
 
+/// Create a layout node with unconstrained defaults.
+/// Returns a new node with empty desired size and bounds.
+/// @param kind Container policy such as grid or dock.
+/// @param children Child nodes in declaration order.
 dynamic element(string kind, dynamic children = [])
 {
     return Element(kind, children, null, null, null, 0, 0, 1000000, 1000000,
         0, 0, true, "fill", 0, 0, [], [], Size(0, 0), geometry.Rect(0, 0, 0, 0));
 }
 
+/// Connect application measurement and positioning callbacks to the layout tree.
+/// Returns a leaf node holding the supplied context.
+/// @param measureContent Callback computing a Size under the available constraints.
+/// @param applyBounds Callback applying a leaf's final rectangle.
+/// @param context Application state passed to callbacks.
 dynamic leaf(dynamic measureContent, dynamic applyBounds, dynamic context)
 {
     dynamic node = element("leaf");
@@ -41,9 +78,20 @@ dynamic leaf(dynamic measureContent, dynamic applyBounds, dynamic context)
     return node;
 }
 
+/// Limit a layout dimension to the supported nonnegative range.
+/// @param value Input to convert or assign.
+/// @returns Clamped dimension.
 int nonnegative(int value) { return geometry.clamp(value, 0, 1000000); }
+/// Compare two layout dimensions.
+/// @param a First dimension.
+/// @param b Second dimension.
+/// @returns Larger dimension.
 int greater(int a, int b) { if (a > b) { return a; } return b; }
 
+/// Accumulate child demands along one grid axis.
+/// Returns measured tracks or error 7181 for an invalid child index.
+/// @param node Layout subtree to process.
+/// @param horizontal Select column tracks when true, row tracks otherwise.
 dynamic gridTracks(dynamic node, bool horizontal)
 {
     dynamic spec = node.rows;
@@ -65,6 +113,9 @@ dynamic gridTracks(dynamic node, bool horizontal)
     return tracks;
 }
 
+/// Sum requested sizes across a row or column specification.
+/// @param tracks Ordered track specifications.
+/// @returns Desired extent along the chosen axis.
 int desiredTracks(dynamic tracks)
 {
     int total = 0;
@@ -76,6 +127,11 @@ int desiredTracks(dynamic tracks)
     return total;
 }
 
+/// Compute and store the desired size of a subtree under constraints.
+/// Returns a measured Size or a layout error.
+/// @param node Layout subtree to process.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic measure(dynamic node, int width, int height)
 {
     if (!node.visible) { node.desired = Size(0, 0); return node.desired; }
@@ -129,6 +185,10 @@ dynamic measure(dynamic node, int width, int height)
     return node.desired;
 }
 
+/// Add the extents preceding a zero-based track.
+/// @param sizes Allocated track extents.
+/// @param index Zero-based logical index.
+/// @returns Offset from the grid origin.
 int trackStart(dynamic sizes, int index)
 {
     int offset = 0;
@@ -136,6 +196,11 @@ int trackStart(dynamic sizes, int index)
     return offset;
 }
 
+/// Assign zero-sized bounds to a hidden subtree.
+/// Returns collapsed bounds.
+/// @param node Layout subtree to process.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
 dynamic collapse(dynamic node, int x, int y)
 {
     node.bounds = geometry.Rect(x, y, 0, 0);
@@ -144,6 +209,10 @@ dynamic collapse(dynamic node, int x, int y)
     return node.bounds;
 }
 
+/// Assign final rectangles and notify each visible leaf.
+/// Returns the assigned bounds or a layout error.
+/// @param node Layout subtree to process.
+/// @param bounds Rectangle in the parent's coordinate system.
 dynamic arrange(dynamic node, dynamic bounds)
 {
     if (!node.visible) { return collapse(node, bounds.x, bounds.y); }
@@ -204,18 +273,37 @@ dynamic arrange(dynamic node, dynamic bounds)
     return bounds;
 }
 
+/// Measure and arrange the complete tree in a viewport.
+/// Returns the result of the arrange pass.
+/// @param root Root of the tree to traverse.
+/// @param viewport Available root rectangle.
 dynamic reflow(dynamic root, dynamic viewport)
 {
     measure(root, viewport.width, viewport.height);
     return arrange(root, viewport);
 }
 
+/// Scale a 96-DPI layout coordinate for a display.
+/// @param dip Coordinate in 96-DPI units.
+/// @param dpi Target display dots per inch.
+/// @returns Integer physical pixels.
 int toPixels(int dip, int dpi) { return dip * dpi div 96; }
+/// Convert a physical coordinate to 96-DPI units.
+/// @param pixels Physical pixel coordinate.
+/// @param dpi Target display dots per inch.
+/// @returns Integer device-independent units.
 int fromPixels(int pixels, int dpi) { return pixels * 96 div geometry.clamp(dpi, 1, 9600); }
 
 
 // Dragging a splitter sets the leading track to a fixed size. The caller
 // passes the current allocated pair size so the remainder stays available.
+/// Resize the leading track while respecting both pane minimums.
+/// @param leadingTrack Track to convert to an explicit pixel size.
+/// @param pairSize Total extent shared by both tracks.
+/// @param proposed Requested leading extent.
+/// @param minLeading Smallest permitted leading extent.
+/// @param minTrailing Smallest permitted trailing extent.
+/// @returns New leading pixel extent.
 int setSplit(dynamic leadingTrack, int pairSize, int proposed, int minLeading, int minTrailing)
 {
     int upper = nonnegative(pairSize - nonnegative(minTrailing));

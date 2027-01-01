@@ -1,24 +1,88 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Win32 clipboard ownership is kept separate from drawing and text editing.
+//! Windows Unicode clipboard transfers and ownership of movable global memory.
 package MiniGuiLib.clipboard_windows;
 import "clipboard_text.ml2" as textCodec;
 
+/// Bind IsWindow from user32.dll for clipboard windows.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool IsWindow(ptr window) from "user32.dll";
+/// Bind OpenClipboard from user32.dll for clipboard windows.
+/// @group Native ABI
+/// @param owner Native owner handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool OpenClipboard(ptr owner) from "user32.dll";
+/// Bind CloseClipboard from user32.dll for clipboard windows.
+/// @group Native ABI
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool CloseClipboard() from "user32.dll";
+/// Bind EmptyClipboard from user32.dll for clipboard windows.
+/// @group Native ABI
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool EmptyClipboard() from "user32.dll";
+/// Bind IsClipboardFormatAvailable from user32.dll for clipboard windows.
+/// @group Native ABI
+/// @param format Native clipboard format identifier.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool IsClipboardFormatAvailable(u32 format) from "user32.dll";
+/// Bind GetClipboardData from user32.dll for clipboard windows.
+/// @group Native ABI
+/// @param format Native clipboard format identifier.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GetClipboardData(u32 format) from "user32.dll";
+/// Bind SetClipboardData from user32.dll for clipboard windows.
+/// @group Native ABI
+/// @param format Native clipboard format identifier.
+/// @param memory Global allocation for Unicode text.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr SetClipboardData(u32 format, ptr memory) from "user32.dll";
+/// Bind GlobalAlloc from kernel32.dll for clipboard windows.
+/// @group Native ABI
+/// @param flags Option bits defined by this entry point.
+/// @param size Buffer or structure size as defined by the native call.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GlobalAlloc(u32 flags, u64 size) from "kernel32.dll";
+/// Bind GlobalFree from kernel32.dll for clipboard windows.
+/// @group Native ABI
+/// @param memory Global allocation for Unicode text.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GlobalFree(ptr memory) from "kernel32.dll";
+/// Bind GlobalLock from kernel32.dll for clipboard windows.
+/// @group Native ABI
+/// @param memory Global allocation for Unicode text.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GlobalLock(ptr memory) from "kernel32.dll";
+/// Bind GlobalUnlock from kernel32.dll for clipboard windows.
+/// @group Native ABI
+/// @param memory Global allocation for Unicode text.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GlobalUnlock(ptr memory) from "kernel32.dll";
+/// Bind GlobalSize from kernel32.dll for clipboard windows.
+/// @group Native ABI
+/// @param memory Global allocation for Unicode text.
+/// @returns Native 64-bit identifier or value.
 extern u64 GlobalSize(ptr memory) from "kernel32.dll";
+/// Bind GetLastError from kernel32.dll for clipboard windows.
+/// @group Native ABI
+/// @returns Unsigned status, identifier or count from GetLastError.
 extern u32 GetLastError() from "kernel32.dll";
+/// Bind SetLastError from kernel32.dll for clipboard windows.
+/// @group Native ABI
+/// @param code Native error or hook status code.
 extern void SetLastError(u32 code) from "kernel32.dll";
+/// Bind RtlMoveMemory from kernel32.dll for clipboard windows.
+/// @group Native ABI
+/// @param destination Output address or target drawing context.
+/// @param source Source buffer or device context.
+/// @param count Number of elements in the input or output buffer.
 extern void RtlMoveMemory(ptr destination, ptr source, u64 count) from "kernel32.dll";
 
+/// Attach the Windows error code to a clipboard failure.
+/// Returns a MiniGui clipboard error.
+/// @param operation Native operation that failed.
+/// @param code Native error or hook status code.
 dynamic nativeError(string operation, int code)
 {
     return error(7116, "Clipboard " + operation + " failed (Win32 " + str(code) + ")");
@@ -26,6 +90,8 @@ dynamic nativeError(string operation, int code)
 
 // Caller always closes the clipboard, including when allocation or decoding
 // raises a MiniLang error. The OS owns the returned HGLOBAL; never free it.
+/// Copy and decode Unicode data while the clipboard is open.
+/// Returns copied text or a clipboard error.
 dynamic readOpenedText()
 {
     if (!IsClipboardFormatAvailable(13)) { return ""; }
@@ -45,6 +111,9 @@ dynamic readOpenedText()
     return textCodec.decodeUtf16(copy);
 }
 
+/// Open the clipboard for a bounded Unicode read and close it afterward.
+/// Returns text, an empty string when absent, or a native error.
+/// @param owner Native window handle for the clipboard operation.
 dynamic getText(dynamic owner)
 {
     if (owner == 0 || !IsWindow(owner)) { return error(7116, "Clipboard access requires a live owner window"); }
@@ -59,6 +128,8 @@ dynamic getText(dynamic owner)
 
 // A successful return is the sole ownership-transfer point. The caller frees
 // the allocation on failure, but never after SetClipboardData succeeds.
+/// Transfer the allocated Unicode buffer to the open clipboard.
+/// @param memory Global allocation for Unicode text.
 dynamic publishOpenedText(dynamic memory)
 {
     if (!EmptyClipboard()) { return nativeError("empty before writing", GetLastError()); }
@@ -66,6 +137,9 @@ dynamic publishOpenedText(dynamic memory)
     return true;
 }
 
+/// Convert text before replacing the native clipboard contents.
+/// @param owner Native window handle for the clipboard operation.
+/// @param text Text to transfer or display.
 dynamic setText(dynamic owner, string text)
 {
     if (owner == 0 || !IsWindow(owner)) { return error(7116, "Clipboard access requires a live owner window"); }

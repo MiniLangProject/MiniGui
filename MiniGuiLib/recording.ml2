@@ -1,6 +1,7 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Deterministic offscreen drawing target for the same MiniGui surface commands.
 // It records a rendered application frame; it does not emulate OS events.
+//! Deterministic SVG drawing and an isolated text clipboard for each recording.
 package MiniGuiLib.recording;
 import std.string as strings;
 import std.string_builder as builders;
@@ -8,16 +9,26 @@ import std.encoding.base64 as base64;
 import std.fs as fs;
 import "clipboard_text.ml2" as clipboardText;
 
+/// Offscreen SVG command stream.
 struct RecordingWindow
 {
+    /// Canvas width in pixels.
     int width;
+    /// Canvas height in pixels.
     int height;
+    /// SVG text builder.
     dynamic document;
+    /// Number of open clip groups.
     int clipDepth;
+    /// Next clip identifier state.
     int clipId;
+    /// Private clipboard text.
     string clipboard;
 }
 
+/// SVG recording. Escape literal text for XML.
+/// @param value Text to escape for an SVG element.
+/// @returns Encoded text safe for SVG markup.
 string escaped(string value)
 {
     value = strings.replaceAll(value, "&", "&amp;");
@@ -27,6 +38,9 @@ string escaped(string value)
     return value;
 }
 
+/// SVG recording. Convert a packed RGB value to SVG notation.
+/// @param value RGB value in 0xRRGGBB order.
+/// @returns Hash-prefixed hexadecimal color.
 string color(int value)
 {
     dynamic data = bytes(3, 0);
@@ -36,6 +50,10 @@ string color(int value)
     return "#" + hex(data);
 }
 
+/// SVG recording. Allocate an SVG drawing buffer with independent clipboard state.
+/// Returns a RecordingWindow or error 7160 for invalid dimensions.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic open(int width, int height)
 {
     if (width < 1 || height < 1 || width > 16384 || height > 16384)
@@ -46,8 +64,15 @@ dynamic open(int width, int height)
 
 // Recording clipboard state is isolated per window and never reads the OS.
 // Apply the same Unicode validation and newline policy as the native backend.
+/// SVG recording. Read text from the desktop clipboard or the window-local MinUX or recording clipboard.
+/// Returns UTF-8 text, empty if absent, or a read error.
+/// @param window Target surface on the UI thread.
 dynamic getClipboardText(dynamic window) { return window.clipboard; }
 
+/// SVG recording. Publish text to the desktop clipboard or store it locally on MinUX and SVG targets.
+/// Returns true on success or a transfer failure.
+/// @param window Target surface on the UI thread.
+/// @param text Text to transfer or display.
 dynamic setClipboardText(dynamic window, string text)
 {
     dynamic encoded = clipboardText.encode(text);
@@ -56,12 +81,18 @@ dynamic setClipboardText(dynamic window, string text)
     return true;
 }
 
+/// SVG recording. Append one SVG element to the drawing stream.
+/// @param window Target surface on the UI thread.
+/// @param element Complete SVG element markup.
 dynamic add(dynamic window, string element)
 {
     window.document.append(element + "\n");
     return true;
 }
 
+/// SVG recording. Paint the entire drawing area with one color.
+/// @param window Target surface on the UI thread.
+/// @param fill RGB fill color.
 dynamic clear(dynamic window, int fill)
 {
     window.document.clear();
@@ -72,29 +103,62 @@ dynamic clear(dynamic window, int fill)
     return rect(window, 0, 0, window.width, window.height, fill);
 }
 
+/// SVG recording. Fill an axis-aligned rectangle in client coordinates.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param fill RGB fill color.
 dynamic rect(dynamic window, int x, int y, int width, int height, int fill)
 {
     if (width <= 0 || height <= 0) { return false; }
     return add(window, "<rect x=\"" + str(x) + "\" y=\"" + str(y) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\" fill=\"" + color(fill) + "\"/>");
 }
 
+/// SVG recording. Fill a rectangle with rounded corners.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param radius Corner radius in pixels.
+/// @param fill RGB fill color.
 dynamic roundRect(dynamic window, int x, int y, int width, int height, int radius, int fill)
 {
     if (width <= 0 || height <= 0) { return false; }
     return add(window, "<rect x=\"" + str(x) + "\" y=\"" + str(y) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\" rx=\"" + str(radius) + "\" fill=\"" + color(fill) + "\"/>");
 }
 
+/// SVG recording. Draw a straight segment between two endpoints.
+/// @param window Target surface on the UI thread.
+/// @param x1 Horizontal start coordinate.
+/// @param y1 Vertical start coordinate.
+/// @param x2 Horizontal end coordinate.
+/// @param y2 Vertical end coordinate.
+/// @param fill RGB fill color.
 dynamic line(dynamic window, int x1, int y1, int x2, int y2, int fill)
 {
     return add(window, "<line x1=\"" + str(x1) + "\" y1=\"" + str(y1) + "\" x2=\"" + str(x2) + "\" y2=\"" + str(y2) + "\" stroke=\"" + color(fill) + "\"/>");
 }
 
+/// SVG recording. Fill an ellipse inscribed in the specified rectangle.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param fill RGB fill color.
 dynamic ellipse(dynamic window, int x, int y, int width, int height, int fill)
 {
     if (width <= 0 || height <= 0) { return false; }
     return add(window, "<ellipse cx=\"" + str(x + width / 2) + "\" cy=\"" + str(y + height / 2) + "\" rx=\"" + str(width / 2) + "\" ry=\"" + str(height / 2) + "\" fill=\"" + color(fill) + "\"/>");
 }
 
+/// SVG recording. Format endpoint pairs or a connected path for SVG output.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param pairs Treat consecutive endpoint pairs as independent segments.
+/// @returns SVG coordinates or path commands.
 string coordinates(dynamic points, bool pairs = false)
 {
     dynamic coords = builders.StringBuilder.@new();
@@ -110,6 +174,12 @@ string coordinates(dynamic points, bool pairs = false)
     return coords.toString();
 }
 
+/// SVG recording. Draw a connected path or independent line segments.
+/// Returns the drawing result or error 7111 for malformed points.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param fill RGB fill color.
+/// @param pairs Treat consecutive endpoint pairs as independent segments.
 dynamic strokePoints(dynamic window, dynamic points, int fill, bool pairs)
 {
     string tag = "<polyline points=\"";
@@ -117,11 +187,25 @@ dynamic strokePoints(dynamic window, dynamic points, int fill, bool pairs)
     return add(window, tag + coordinates(points,pairs) + "\" fill=\"none\" stroke=\"" + color(fill) + "\"/>");
 }
 
+/// SVG recording. Fill the closed outline described by client points.
+/// Returns false when the backend cannot fill the polygon.
+/// @param window Target surface on the UI thread.
+/// @param points Array of integer [x, y] coordinate pairs.
+/// @param fill RGB fill color.
 dynamic polygon(dynamic window, dynamic points, int fill)
 {
     return add(window, "<polygon points=\"" + coordinates(points) + "\" fill=\"" + color(fill) + "\"/>");
 }
 
+/// SVG recording. Draw a single text run with an optional font family and weight.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param label Text to display.
+/// @param fill RGB fill color.
+/// @param size Font size in pixels.
+/// @param bold Select a heavier face.
+/// @param family Font family, or an empty string for the default face.
 dynamic textFont(dynamic window, int x, int y, string label, int fill, int size, bool bold = false, string family = "")
 {
     string weight = "normal";
@@ -130,12 +214,20 @@ dynamic textFont(dynamic window, int x, int y, string label, int fill, int size,
     return add(window, "<text x=\"" + str(x) + "\" y=\"" + str(y + (size * 4 div 5)) + "\" font-family=\"" + escaped(family) + "\" font-size=\"" + str(size) + "\" font-weight=\"" + weight + "\" fill=\"" + color(fill) + "\" xml:space=\"preserve\">" + escaped(label) + "</text>");
 }
 
+/// SVG recording. Restore the previous drawing clip when supported by the backend.
+/// @param window Target surface on the UI thread.
 dynamic resetClip(dynamic window)
 {
     if (window.clipDepth > 0) { add(window, "</g>"); window.clipDepth = window.clipDepth - 1; }
     return true;
 }
 
+/// SVG recording. Intersect drawing with a client rectangle until resetClip.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
 dynamic clip(dynamic window, int x, int y, int width, int height)
 {
     if (width < 0) { width = 0; }
@@ -147,17 +239,41 @@ dynamic clip(dynamic window, int x, int y, int width, int height)
     return true;
 }
 
+/// SVG recording. Embed an image as a data URI at the requested size.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param mime Media type of the embedded image.
+/// @param data Source bytes to decode or embed.
 dynamic imageData(dynamic window, int x, int y, int width, int height, string mime, dynamic data)
 {
     string encoded = base64.toBase64(data);
     return add(window, "<image x=\"" + str(x) + "\" y=\"" + str(y) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\" preserveAspectRatio=\"none\" xlink:href=\"data:" + mime + ";base64," + encoded + "\"/>");
 }
 
+/// SVG recording. Load and scale a bitmap from a file.
+/// Returns the drawing result or a loading error.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param path File path for this operation.
 dynamic bitmap(dynamic window, int x, int y, int width, int height, string path)
 {
     return imageData(window, x, y, width, height, "image/bmp", fs.readAllBytes(path));
 }
 
+/// SVG recording. Embed the original PNG or JPEG bytes in an SVG frame.
+/// Returns false for an unrecognized image format.
+/// @param window Target surface on the UI thread.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param data Source bytes to decode or embed.
 dynamic originalBitmap(dynamic window, int x, int y, int width, int height, dynamic data)
 {
     if (typeof(data) != "bytes" || len(data) < 8) { return false; }
@@ -168,6 +284,10 @@ dynamic originalBitmap(dynamic window, int x, int y, int width, int height, dyna
     return false;
 }
 
+/// SVG recording. Close remaining clip groups and write the SVG document.
+/// Returns the file write result.
+/// @param window Target surface on the UI thread.
+/// @param path File path for this operation.
 dynamic save(dynamic window, string path)
 {
     while (window.clipDepth > 0) { resetClip(window); }

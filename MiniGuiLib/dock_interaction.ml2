@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Pointer-driven docking, drag feedback and timed auto-hide transitions.
 package MiniGuiLib.dock_interaction;
 import "docking.ml2" as dock;
 import "presentation.ml2" as geometry;
@@ -8,35 +9,98 @@ import "surface_types.ml2" as dockEvents;
 import "surface_windows.ml2" as dockDesktop;
 #if !defined(MINIGUI_SYSTEM_ONLY)
 import std.bytes as dockBytes;
+/// Subscribe a native floating window to docking messages.
+/// @group Native ABI
+/// @param window Native window handle.
+/// @returns Signed bridge result from mg_dock_watch.
 extern i32 mg_dock_watch(ptr window) from "minigui_desktop.dll";
+/// Read the Windows floating pane drag result.
+/// @group Native ABI
+/// @param floating Native floating pane window.
+/// @param surface Native presentation window.
+/// @param result Output buffer for the native response.
+/// @returns Signed bridge result from mg_dock_poll.
 extern i32 mg_dock_poll(ptr floating, ptr surface, bytes result) from "minigui_desktop.dll";
 #endif
 #elif TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY)
 import "surface_linux.ml2" as dockDesktop;
-import "minigui.ml" as gui;
+import MiniGuiLib.minigui as gui;
 import std.bytes as dockBytes;
+/// Consume a pending X11 docking action.
+/// @group Native ABI
+/// @param floating Native floating pane window.
+/// @param result Output buffer for the native response.
+/// @returns Signed bridge result from mg_dock_poll_x11.
 extern i32 mg_dock_poll_x11(ptr floating, bytes result) from "$ORIGIN/libminigui_gtk.so";
+/// Translate floating pane input to workspace coordinates.
+/// @group Native ABI
+/// @param floating Native floating pane window.
+/// @param surfaceWindow Native presentation surface handle.
+/// @param result Output buffer for the native response.
+/// @returns Signed bridge result from mgs_dock_poll.
 extern i32 mgs_dock_poll(ptr floating, ptr surfaceWindow, bytes result) from "$ORIGIN/libminigui_gtk.so";
 #endif
 
-struct DockTarget { string area; dynamic bounds; }
-struct DockHeader { string id; dynamic bounds; }
-struct DockTab { string id; dynamic bounds; dynamic overlay; }
+/// Valid drop area.
+struct DockTarget
+{
+    /// Destination dock edge or document area.
+    string area;
+    /// Pointer hit rectangle.
+    dynamic bounds;
+}
+/// Drag handle on a docked pane.
+struct DockHeader
+{
+    /// Pane identifier.
+    string id;
+    /// Header hit rectangle.
+    dynamic bounds;
+}
+/// Auto-hide tab and its expanded position.
+struct DockTab
+{
+    /// Identifier of the auto-hide tab.
+    string id;
+    /// Tab hit rectangle.
+    dynamic bounds;
+    /// Revealed content rectangle.
+    dynamic overlay;
+}
+/// State of a dock drag and auto-hide timers.
 struct Interaction
 {
+    /// Dock model.
     dynamic workspace;
+    /// Pressed header ID.
     string pressed;
+    /// Horizontal press position.
     int startX;
+    /// Vertical press position.
     int startY;
+    /// Whether dragging has started.
     bool dragging;
+    /// Current drop area.
     dynamic target;
+    /// Expanded pane identifier.
     string revealed;
+    /// Dismissal deadline in milliseconds.
     int hideAt;
+    /// Tab under the pointer.
     string hovered;
+    /// Hover deadline in milliseconds.
     int revealAt;
 }
+/// Start a docking interaction with no capture or revealed pane.
+/// Returns an interaction state tied to the workspace.
+/// @param workspace Docking model containing the panes.
 dynamic create(dynamic workspace) { return Interaction(workspace, "", 0, 0, false, null, "", -1, "", -1); }
 
+/// Hit-test candidate docking areas in declaration order.
+/// Returns the first matching target or null.
+/// @param targets Candidate drop areas in hit-test order.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
 dynamic findTarget(dynamic targets, int x, int y)
 {
     foreach (target in targets)
@@ -46,6 +110,9 @@ dynamic findTarget(dynamic targets, int x, int y)
     return null;
 }
 
+/// Forget the pressed header and current drop target.
+/// @param state State returned by create for this docking workspace.
+/// @returns True when the operation succeeds.
 bool resetDrag(dynamic state)
 {
     state.pressed = "";
@@ -54,6 +121,9 @@ bool resetDrag(dynamic state)
     return true;
 }
 
+/// Retract the open auto-hide overlay.
+/// @param state State returned by create for this docking workspace.
+/// @returns True if the visible state changed.
 bool dismiss(dynamic state)
 {
     if (state.revealed == "") { return false; }
@@ -64,6 +134,10 @@ bool dismiss(dynamic state)
     return true;
 }
 
+/// Show an auto-hidden pane and reset its dismissal timer.
+/// @param state State returned by create for this docking workspace.
+/// @param id Stable identifier used for lookup.
+/// @returns True if the overlay state changed.
 bool reveal(dynamic state, string id)
 {
     dynamic pane = dock.find(state.workspace, id);
@@ -75,6 +149,10 @@ bool reveal(dynamic state, string id)
     return true;
 }
 
+/// Return an auto-hidden pane to its dock.
+/// @param state State returned by create for this docking workspace.
+/// @param id Stable identifier used for lookup.
+/// @returns True if the pane changed mode.
 bool pin(dynamic state, string id)
 {
     dynamic pane = dock.find(state.workspace, id);
@@ -91,6 +169,17 @@ bool pin(dynamic state, string id)
 
 // The surface delivers mouse capture and normalized pointer events. Client
 // coordinates locate targets; the client origin in screen coordinates locates floats.
+/// Interpret a normalized pointer or keyboard event for docking.
+/// Returns whether the workspace needs refreshing.
+/// @param state State returned by create for this docking workspace.
+/// @param event Normalized input or window event.
+/// @param headers Rectangles of draggable pane captions.
+/// @param targets Candidate drop areas in hit-test order.
+/// @param tabs Tab descriptors in display order.
+/// @param now Monotonic time in milliseconds.
+/// @param screenX Horizontal desktop coordinate.
+/// @param screenY Vertical desktop coordinate.
+/// @param floatSize Initial dimensions for a floating pane.
 dynamic handle(dynamic state, dynamic event, dynamic headers, dynamic targets, dynamic tabs,
     int now, int screenX, int screenY, dynamic floatSize)
 {
@@ -171,6 +260,11 @@ dynamic handle(dynamic state, dynamic event, dynamic headers, dynamic targets, d
     return false;
 }
 
+/// Advance hover and dismissal timers while respecting overlay focus.
+/// @param state State returned by create for this docking workspace.
+/// @param now Monotonic time in milliseconds.
+/// @param focusInsideOverlay Keep the overlay visible while it contains focus.
+/// @returns True if visibility changed.
 bool tick(dynamic state, int now, bool focusInsideOverlay)
 {
     if (state.hovered != "" && now >= state.revealAt && !focusInsideOverlay)
@@ -183,6 +277,11 @@ bool tick(dynamic state, int now, bool focusInsideOverlay)
     return dismiss(state);
 }
 
+/// Paint the current drop target while a pane is dragged.
+/// Returns true if there was a preview to draw.
+/// @param state State returned by create for this docking workspace.
+/// @param window Target surface on the UI thread.
+/// @param color Packed RGB color.
 dynamic drawPreview(dynamic state, dynamic window, int color = 0x3278BE)
 {
     if (state.target == null) { return false; }
@@ -191,6 +290,12 @@ dynamic drawPreview(dynamic state, dynamic window, int color = 0x3278BE)
 }
 
 // Synchronize mounted content after a gesture or timer changed the model.
+/// Choose normal or overlay bounds for a native pane.
+/// Returns the result of presenting the selected host.
+/// @param state State returned by create for this docking workspace.
+/// @param dockHost Host for the pane being presented.
+/// @param normalBounds Bounds when the pane is docked.
+/// @param tabs Tab descriptors in display order.
 dynamic present(dynamic state, dynamic dockHost, dynamic normalBounds, dynamic tabs)
 {
     if (state.revealed == dockHost.id)
@@ -205,6 +310,17 @@ dynamic present(dynamic state, dynamic dockHost, dynamic normalBounds, dynamic t
 
 #if TARGET_OS == "windows" || (TARGET_OS == "linux" && !defined(MINIGUI_SYSTEM_ONLY))
 // Pointer sampling also sees moves over native children and outside the surface.
+/// Combine client input with screen coordinates and auto-hide timers.
+/// Returns true when another layout or paint is needed.
+/// @param state State returned by create for this docking workspace.
+/// @param window Target surface on the UI thread.
+/// @param event Normalized input or window event.
+/// @param headers Rectangles of draggable pane captions.
+/// @param targets Candidate drop areas in hit-test order.
+/// @param tabs Tab descriptors in display order.
+/// @param now Monotonic time in milliseconds.
+/// @param floatSize Initial dimensions for a floating pane.
+/// @param focusInsideOverlay Keep the overlay visible while it contains focus.
 dynamic handleWindow(dynamic state, dynamic window, dynamic event, dynamic headers,
     dynamic targets, dynamic tabs, int now, dynamic floatSize, bool focusInsideOverlay)
 {
@@ -247,6 +363,12 @@ dynamic handleWindow(dynamic state, dynamic window, dynamic event, dynamic heade
 #endif
 #if TARGET_OS == "windows" || TARGET_OS == "linux"
 // Complete a title-bar drag or a Wayland dock-grip drop.
+/// Consume a native floating grip action and update docking state.
+/// Returns true if a floating interaction changed the workspace.
+/// @param state State returned by create for this docking workspace.
+/// @param surfaceWindow Open native presentation window.
+/// @param pane Floating pane host.
+/// @param targets Candidate drop areas in hit-test order.
 dynamic pollFloating(dynamic state, dynamic surfaceWindow, dynamic pane, dynamic targets)
 {
 #if defined(MINIGUI_SYSTEM_ONLY)

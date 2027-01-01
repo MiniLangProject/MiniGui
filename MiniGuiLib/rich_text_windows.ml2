@@ -1,34 +1,96 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Windows implementation. RichTextBox selection, formatting and bounded RTF exchange on Windows and GTK.
 package MiniGuiLib.rich_text_windows;
 
 #if TARGET_OS == "windows"
 import "rich_text.ml2" as richTextBackend;
 
+/// Windows backend. Import at most 16 MiB of RTF into a control or its selection.
+/// Returns true on success, or error 7185 for invalid or rejected input.
+/// @param control Live control owned by the GUI thread.
+/// @param document RTF bytes, up to 16 MiB.
+/// @param selectionOnly Operate on the current range instead of the full document.
 dynamic loadRtf(dynamic control, dynamic document, bool selectionOnly = false)
 { return richTextBackend.loadRtf(control, document, selectionOnly); }
 
+/// Windows backend. Export the document or selection with formatting intact.
+/// Returns RTF bytes or error 7185 if export fails.
+/// @param control Live control owned by the GUI thread.
+/// @param selectionOnly Operate on the current range instead of the full document.
 dynamic saveRtf(dynamic control, bool selectionOnly = false) { return richTextBackend.saveRtf(control, selectionOnly); }
+/// Windows backend. Load an RTF file into the entire document after checking its size.
+/// Returns the import result or file error.
+/// @param control Live control owned by the GUI thread.
+/// @param path File path for this operation.
 dynamic openFile(dynamic control, string path) { return richTextBackend.openFile(control, path); }
+/// Windows backend. Write a complete RTF document including formatting.
+/// Returns the file write result.
+/// @param control Live control owned by the GUI thread.
+/// @param path File path for this operation.
 dynamic saveFile(dynamic control, string path) { return richTextBackend.saveFile(control, path); }
+/// Windows backend. Read the editor's current range.
+/// Returns start and end positions.
+/// @param control Live control owned by the GUI thread.
 dynamic selection(dynamic control) { return richTextBackend.selection(control); }
+/// Windows backend. Set the editor range or collapse it to a caret.
+/// @param control Live control owned by the GUI thread.
+/// @param start First character position.
+/// @param finish End character position.
+/// @returns Whether the selection was applied.
 bool select(dynamic control, int start, int finish) { return richTextBackend.select(control, start, finish); }
 
+/// Windows backend. Apply selected character attributes to the current range.
+/// @param control Live control owned by the GUI thread.
+/// @param font Font face name.
+/// @param twips Font size in twentieths of a point.
+/// @param foreground Foreground RGB color.
+/// @param background Background RGB color.
+/// @param mask Character attributes to modify.
+/// @param effects Effects enabled within the mask.
+/// @returns Whether the editor accepted the format.
 bool formatSelection(dynamic control, string font = "", int twips = 0, int foreground = -1,
     int background = -1, int mask = 0, int effects = 0)
 {
     return richTextBackend.formatSelection(control, font, twips, foreground, background, mask, effects);
 }
 
+/// Windows backend. Update paragraph alignment, indents, spacing and list style.
+/// @param control Live control owned by the GUI thread.
+/// @param alignment Paragraph alignment code.
+/// @param indent Paragraph indentation in twips.
+/// @param hanging Offset of the first line in twips.
+/// @param spacingAfter Space below a paragraph in twips.
+/// @param numbering List numbering mode.
+/// @returns Whether the editor accepted the paragraph settings.
 bool formatParagraph(dynamic control, int alignment = 0, int indent = -1, int hanging = -1,
     int spacingAfter = -1, int numbering = -1)
 {
     return richTextBackend.formatParagraph(control, alignment, indent, hanging, spacingAfter, numbering);
 }
 
+/// Windows backend. Replace the current range with plain text.
+/// @param control Live control owned by the GUI thread.
+/// @param text Text to transfer or display.
+/// @returns True when the operation succeeds.
 bool replace(dynamic control, string text) { return richTextBackend.replace(control, text); }
+/// Windows backend. Reverse the last available edit.
+/// @param control Live control owned by the GUI thread.
+/// @returns True when the operation succeeds.
 bool undo(dynamic control) { return richTextBackend.undo(control); }
+/// Windows backend. Reapply an undone edit.
+/// @param control Live control owned by the GUI thread.
+/// @returns True when the operation succeeds.
 bool redo(dynamic control) { return richTextBackend.redo(control); }
+/// Windows backend. Copy the selected content to the clipboard and remove it.
+/// @param control Live control owned by the GUI thread.
+/// @returns True when the operation succeeds.
 bool cut(dynamic control) { return richTextBackend.cut(control); }
+/// Windows backend. Copy the current selection to the clipboard.
+/// @param control Live control owned by the GUI thread.
+/// @returns True when the operation succeeds.
 bool copy(dynamic control) { return richTextBackend.copy(control); }
+/// Windows backend. Insert clipboard contents at the current selection.
+/// @param control Live control owned by the GUI thread.
+/// @returns True when the operation succeeds.
 bool paste(dynamic control) { return richTextBackend.paste(control); }
 #endif

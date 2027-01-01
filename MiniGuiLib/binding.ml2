@@ -1,17 +1,71 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Observable properties, change subscriptions and one-way or two-way view bindings.
 package MiniGuiLib.binding;
 import std.ds.list as lists;
 
-struct Property { dynamic value; dynamic validate; dynamic subscriptions; bool notifying; }
-struct Subscription { dynamic source; dynamic callback; dynamic context; bool active; }
-struct Binding { dynamic source; bool twoWay; dynamic render; dynamic context; dynamic subscription; bool writing; }
-struct Template { string kind; dynamic factory; }
+/// Observable source of a bound value.
+struct Property
+{
+    /// Current value.
+    dynamic value;
+    /// Optional validation predicate.
+    dynamic validate;
+    /// Registered listeners.
+    dynamic subscriptions;
+    /// Guard against recursive notification.
+    bool notifying;
+}
+/// Removable observer registration.
+struct Subscription
+{
+    /// Observed property.
+    dynamic source;
+    /// Change handler.
+    dynamic callback;
+    /// Handler state.
+    dynamic context;
+    /// Whether this listener still participates.
+    bool active;
+}
+/// Connection between a property and a rendered view.
+struct Binding
+{
+    /// Observed property.
+    dynamic source;
+    /// Whether the target can edit the source.
+    bool twoWay;
+    /// Target update callback.
+    dynamic render;
+    /// Renderer state.
+    dynamic context;
+    /// Source notification token.
+    dynamic subscription;
+    /// Guard against feedback during rendering.
+    bool writing;
+}
+/// View factory selected by model type.
+struct Template
+{
+    /// Model discriminator.
+    string kind;
+    /// Function constructing a view from a model.
+    dynamic factory;
+}
 
+/// Create a property with optional validation and no listeners.
+/// Returns an observable property.
+/// @param initial Initial property value.
+/// @param validate Optional predicate run before committing a change.
 dynamic property(dynamic initial, dynamic validate = null)
 {
     return Property(initial, validate, lists.List.@new(), false);
 }
 
+/// Register a callback and its context for source changes.
+/// Returns a subscription token for unsubscribe.
+/// @param source Observable property to subscribe to or update.
+/// @param callback Function to invoke with the associated state.
+/// @param context Application state passed to callbacks.
 dynamic subscribe(dynamic source, dynamic callback, dynamic context)
 {
     dynamic subscription = Subscription(source, callback, context, true);
@@ -19,6 +73,9 @@ dynamic subscribe(dynamic source, dynamic callback, dynamic context)
     return subscription;
 }
 
+/// Remove an active listener and deactivate its token.
+/// @param subscription Token returned by subscribe.
+/// @returns True if a subscription was removed.
 bool unsubscribe(dynamic subscription)
 {
     if (!subscription.active) { return false; }
@@ -37,12 +94,19 @@ bool unsubscribe(dynamic subscription)
     return false;
 }
 
+/// Clear the guard after notifying subscribers.
+/// @param source Observable property to subscribe to or update.
+/// @returns True when the operation succeeds.
 bool finishNotification(dynamic source)
 {
     source.notifying = false;
     return true;
 }
 
+/// Validate a new value before updating the source and notifying its subscribers.
+/// Returns true on success, or error 7183 for an invalid update.
+/// @param source Observable property to subscribe to or update.
+/// @param value Proposed property or target value.
 dynamic set(dynamic source, dynamic value)
 {
     if (source.value == value) { return true; }
@@ -58,12 +122,19 @@ dynamic set(dynamic source, dynamic value)
     return true;
 }
 
+/// Release the binding's feedback guard.
+/// @param binding Active source-to-view connection.
+/// @returns True when the operation succeeds.
 bool finishWrite(dynamic binding)
 {
     binding.writing = false;
     return true;
 }
 
+/// Render the source value while suppressing recursive writes.
+/// Returns the result of the rendering callback.
+/// @param binding Active source-to-view connection.
+/// @param value Proposed property or target value.
 dynamic syncTarget(dynamic binding, dynamic value)
 {
     binding.writing = true;
@@ -71,6 +142,12 @@ dynamic syncTarget(dynamic binding, dynamic value)
     return binding.render(binding.context, value);
 }
 
+/// Subscribe a target renderer and apply the initial source value.
+/// Returns a binding token for updates and teardown.
+/// @param source Observable property to subscribe to or update.
+/// @param render Callback receiving the target context and new value.
+/// @param context Application state passed to callbacks.
+/// @param twoWay Allow edits to flow back into the source.
 dynamic bind(dynamic source, dynamic render, dynamic context, bool twoWay = false)
 {
     dynamic binding = Binding(source, twoWay, render, context, null, false);
@@ -81,6 +158,10 @@ dynamic bind(dynamic source, dynamic render, dynamic context, bool twoWay = fals
 
 // Call from the control's edit event. Renders occurring because of a source
 // update may synchronously fire that event, which is intentionally ignored.
+/// Propagate an edit through a two-way binding.
+/// Returns the result of the source update or rejection.
+/// @param binding Active source-to-view connection.
+/// @param value Proposed property or target value.
 dynamic updateSource(dynamic binding, dynamic value)
 {
     if (binding.subscription == null || !binding.twoWay) { return false; }
@@ -88,6 +169,9 @@ dynamic updateSource(dynamic binding, dynamic value)
     return set(binding.source, value);
 }
 
+/// Release the subscription associated with a binding.
+/// @param binding Active source-to-view connection.
+/// @returns True if a subscription was removed.
 bool unbind(dynamic binding)
 {
     if (binding.subscription == null) { return false; }
@@ -96,6 +180,11 @@ bool unbind(dynamic binding)
     return removed;
 }
 
+/// Select a view factory by model kind.
+/// Returns constructed view or error 7183 if no template matches.
+/// @param templates View templates in lookup order.
+/// @param kind Model type selecting the view factory.
+/// @param model Data supplied to the selected factory.
 dynamic instantiate(dynamic templates, string kind, dynamic model)
 {
     foreach (entry in templates)

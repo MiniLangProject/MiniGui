@@ -1,5 +1,6 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Minimal native bootstrap backend. It has no surface or application DLL imports.
+//! Native launcher for an adjacent executable with a private library search directory.
 package MiniGuiLib.process_native;
 import std.process as nativeProcess;
 import std.path as nativePaths;
@@ -8,15 +9,27 @@ import std.string_builder as nativeBuilders;
 import std.ds.list as nativeLists;
 import std.bytes as nativeBytes;
 
+/// Error code for native host startup and environment failures.
 const PROCESS_ERROR = 7130;
+/// Upper bound on the copied child environment in bytes.
 const MAX_ENVIRONMENT_BYTES = 1048576;
 
+/// Write a little-endian integer into a native structure.
+/// @param buffer Native structure bytes.
+/// @param offset Starting byte offset.
+/// @param value Integer field or text to encode.
+/// @param width Size of the integer in bytes.
 dynamic putInteger(dynamic buffer, int offset, int value, int width)
 {
     for (int i = 0; i < width; i++) { buffer[offset + i] = (value >> (i * 8)) & 255; }
     return true;
 }
 
+/// Read an unsigned little-endian field.
+/// @param buffer Native structure bytes.
+/// @param offset Starting byte offset.
+/// @param width Size of the integer in bytes.
+/// @returns Decoded integer.
 int getInteger(dynamic buffer, int offset, int width)
 {
     int value = 0;
@@ -24,6 +37,9 @@ int getInteger(dynamic buffer, int offset, int width)
     return value;
 }
 
+/// Escape backslashes and quotes for one Windows command-line argument.
+/// @param value Integer field or text to encode.
+/// @returns Quoted argument or error 7130 for an embedded NUL.
 string quoteWindowsArgument(string value)
 {
     if (nativeStrings.contains(value, "\0")) { return error(PROCESS_ERROR, "Process argument contains NUL"); }
@@ -46,24 +62,133 @@ string quoteWindowsArgument(string value)
 }
 
 #if TARGET_OS == "windows"
+/// Bind MultiByteToWideChar from kernel32.dll for process native.
+/// @group Native ABI
+/// @param page Code page used for conversion.
+/// @param flags Option bits defined by this entry point.
+/// @param text Text to transfer or display.
+/// @param length Number of input units or available output units.
+/// @param output Buffer receiving the native result.
+/// @param count Number of elements in the input or output buffer.
+/// @returns Native status or value from MultiByteToWideChar.
 extern int MultiByteToWideChar(u32 page, u32 flags, cstr text, i32 length, ptr output, i32 count) from "kernel32.dll";
+/// Bind GetEnvironmentStringsW from kernel32.dll for process native.
+/// @group Native ABI
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GetEnvironmentStringsW() from "kernel32.dll";
+/// Bind FreeEnvironmentStringsW from kernel32.dll for process native.
+/// @group Native ABI
+/// @param environment Native environment block or vector.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool FreeEnvironmentStringsW(ptr environment) from "kernel32.dll";
+/// Bind RtlMoveMemory from kernel32.dll for process native.
+/// @group Native ABI
+/// @param destination Output address or target drawing context.
+/// @param source Source buffer or device context.
+/// @param size Buffer or structure size as defined by the native call.
 extern void RtlMoveMemory(ptr destination, ptr source, u64 size) from "kernel32.dll";
+/// Bind SetDllDirectoryW from kernel32.dll for process native.
+/// @group Native ABI
+/// @param directory Working or library directory.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool SetDllDirectoryW(wstr directory) from "kernel32.dll";
+/// Bind CreateProcessW from kernel32.dll for process native.
+/// @group Native ABI
+/// @param application Executable path for the child process.
+/// @param command Native operation or child command line.
+/// @param processSecurity Optional process security attributes.
+/// @param threadSecurity Optional thread security attributes.
+/// @param inherit Allow inheritance of eligible handles.
+/// @param flags Option bits defined by this entry point.
+/// @param environment Native environment block or vector.
+/// @param directory Working or library directory.
+/// @param startup Startup information for the new process.
+/// @param information Output process handles and identifiers.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool CreateProcessW(wstr application, bytes command, ptr processSecurity, ptr threadSecurity, bool inherit, u32 flags, bytes environment, ptr directory, bytes startup, bytes information) from "kernel32.dll";
+/// Bind WaitForSingleObject from kernel32.dll for process native.
+/// @group Native ABI
+/// @param handle Native resource handle.
+/// @param milliseconds Wait timeout in milliseconds.
+/// @returns Unsigned status, identifier or count from WaitForSingleObject.
 extern u32 WaitForSingleObject(ptr handle, u32 milliseconds) from "kernel32.dll";
+/// Bind GetExitCodeProcess from kernel32.dll for process native.
+/// @group Native ABI
+/// @param handle Native resource handle.
+/// @param code Native error or hook status code.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GetExitCodeProcess(ptr handle, bytes code) from "kernel32.dll";
+/// Bind CloseHandle from kernel32.dll for process native.
+/// @group Native ABI
+/// @param handle Native resource handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool CloseHandle(ptr handle) from "kernel32.dll";
+/// Bind GetStdHandle from kernel32.dll for process native.
+/// @group Native ABI
+/// @param kind Type or operation discriminator.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GetStdHandle(u32 kind) from "kernel32.dll";
+/// Bind GetCurrentProcess from kernel32.dll for process native.
+/// @group Native ABI
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GetCurrentProcess() from "kernel32.dll";
+/// Bind DuplicateHandle from kernel32.dll for process native.
+/// @group Native ABI
+/// @param sourceProcess Owner of the source handle.
+/// @param source Source buffer or device context.
+/// @param targetProcess Recipient of the duplicated handle.
+/// @param output Buffer receiving the native result.
+/// @param access Requested native access rights.
+/// @param inherit Allow inheritance of eligible handles.
+/// @param options Native option mask.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool DuplicateHandle(ptr sourceProcess, ptr source, ptr targetProcess, bytes output, u32 access, bool inherit, u32 options) from "kernel32.dll";
+/// Bind CreateFileW from kernel32.dll for process native.
+/// @group Native ABI
+/// @param name Native name or output buffer for the requested name.
+/// @param access Requested native access rights.
+/// @param share File sharing flags.
+/// @param security Optional native security attributes.
+/// @param creation File creation disposition.
+/// @param attributes Native file attributes.
+/// @param templateFile Optional template file handle.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreateFileW(wstr name, u32 access, u32 share, ptr security, u32 creation, u32 attributes, ptr templateFile) from "kernel32.dll";
+/// Bind GetLastError from kernel32.dll for process native.
+/// @group Native ABI
+/// @returns Unsigned status, identifier or count from GetLastError.
 extern u32 GetLastError() from "kernel32.dll";
+/// Bind GetSystemDirectoryW from kernel32.dll for process native.
+/// @group Native ABI
+/// @param output Buffer receiving the native result.
+/// @param units Capacity measured in UTF-16 code units.
+/// @returns Unsigned status, identifier or count from GetSystemDirectoryW.
 extern u32 GetSystemDirectoryW(bytes output,u32 units) from "kernel32.dll";
+/// Bind RegGetValueW from advapi32.dll for process native.
+/// @group Native ABI
+/// @param root Native root handle.
+/// @param subkey Registry path beneath the selected hive.
+/// @param name Native name or output buffer for the requested name.
+/// @param flags Option bits defined by this entry point.
+/// @param kind Type or operation discriminator.
+/// @param output Buffer receiving the native result.
+/// @param size Buffer or structure size as defined by the native call.
+/// @returns Signed bridge result from RegGetValueW.
 extern i32 RegGetValueW(ptr root,wstr subkey,wstr name,u32 flags,ptr kind,bytes output,bytes size) from "advapi32.dll";
+/// Bind ShellExecuteW from shell32.dll for process native.
+/// @group Native ABI
+/// @param owner Native owner handle.
+/// @param operation Shell verb or raster operation.
+/// @param file File or URI passed to the shell.
+/// @param arguments Program argument vector or command line.
+/// @param directory Working or library directory.
+/// @param show Initial window display command.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr ShellExecuteW(ptr owner,wstr operation,wstr file,wstr arguments,ptr directory,i32 show) from "shell32.dll";
 
+/// Resolve a program in the Windows system directory.
+/// @param name Name to resolve.
+/// @returns Absolute file path or a lookup error.
 string systemExecutable(string name)
 {
     if (name == "" || nativeStrings.contains(name,"/") || nativeStrings.contains(name,"\\") || nativeStrings.contains(name,":"))
@@ -74,6 +199,11 @@ string systemExecutable(string name)
     return nativePaths.join(decode16Z(directory),name);
 }
 
+/// Read a string value from the selected Windows registry hive.
+/// Returns the decoded value or a registry error.
+/// @param machine Select the machine-wide registry hive.
+/// @param key Registry subkey path.
+/// @param name Name to resolve.
 dynamic registryString(bool machine,string key,string name)
 {
     int root = -2147483647;
@@ -87,6 +217,10 @@ dynamic registryString(bool machine,string key,string name)
     return decode16Z(output);
 }
 
+/// Launch a Windows tool with separate arguments and wait for completion.
+/// @param executable Application file to run.
+/// @param arguments Argument list without the program name.
+/// @returns Tool exit code or a process error.
 int runWindowsTool(string executable,dynamic arguments)
 {
     if (!nativePaths.isAbsolute(executable)) { return error(PROCESS_ERROR,"Expected an absolute path for the tool"); }
@@ -109,6 +243,9 @@ int runWindowsTool(string executable,dynamic arguments)
     return getInteger(code,0,4);
 }
 
+/// Ask the Windows shell to start a program without waiting.
+/// @param executable Application file to run.
+/// @param arguments Argument list without the program name.
 dynamic openWindowsExecutable(string executable,dynamic arguments)
 {
     if (!nativePaths.isAbsolute(executable)) { return error(PROCESS_ERROR,"Expected an absolute path for the executable"); }
@@ -129,6 +266,9 @@ dynamic openWindowsExecutable(string executable,dynamic arguments)
     return true;
 }
 
+/// Convert launch text to Windows wide characters.
+/// Returns terminated UTF-16 buffer.
+/// @param value Integer field or text to encode.
 dynamic wide(string value)
 {
     if (nativeStrings.contains(value, "\0")) { return error(PROCESS_ERROR, "Process text contains NUL"); }
@@ -140,6 +280,9 @@ dynamic wide(string value)
     return buffer;
 }
 
+/// Copy the wide environment block with a one MiB bound.
+/// Returns an array of environment entries.
+/// @param address Starting native address.
 dynamic readWindowsEnvironment(dynamic address)
 {
     dynamic result = nativeLists.List.@new();
@@ -162,6 +305,10 @@ dynamic readWindowsEnvironment(dynamic address)
     return error(PROCESS_ERROR, "Process environment exceeds one MiB");
 }
 
+/// Compare folded UTF-8 environment entries for sorting.
+/// @param left First operand.
+/// @param right Second operand.
+/// @returns Negative, zero or positive ordering indicator.
 int compareFoldedUtf8(string left, string right)
 {
     dynamic first = bytes(nativeStrings.toUpperAscii(left));
@@ -178,6 +325,9 @@ int compareFoldedUtf8(string left, string right)
     return 0;
 }
 
+/// Prepare a child environment with the library path prepended.
+/// Returns terminated wide environment block.
+/// @param prefix Directory placed first in the library search path.
 dynamic windowsEnvironment(string prefix)
 {
     dynamic address = GetEnvironmentStringsW();
@@ -228,6 +378,10 @@ dynamic windowsEnvironment(string prefix)
     return output;
 }
 
+/// Duplicate a standard stream for inheritance by the child.
+/// Returns an inheritable handle.
+/// @param kind Standard stream selector.
+/// @param input Select the standard input stream.
 dynamic duplicateStandard(int kind, bool input)
 {
     dynamic original = GetStdHandle(kind);
@@ -248,6 +402,12 @@ dynamic duplicateStandard(int kind, bool input)
     return getInteger(copied, 0, 8);
 }
 
+/// Dispatch the adjacent host using native process services.
+/// Returns the child exit status on Windows, or an error on failure.
+/// @param host Absolute path of the adjacent program.
+/// @param args Arguments forwarded to the child.
+/// @param directory Host working directory.
+/// @param plugins Resolved plugin directory.
 dynamic launchPlatform(string host, dynamic args, string directory, string plugins)
 {
     string command = quoteWindowsArgument(host);
@@ -291,12 +451,39 @@ dynamic launchPlatform(string host, dynamic args, string directory, string plugi
     return getInteger(result, 0, 4);
 }
 #else
+/// Resolve a named symbol from a loaded object.
+/// @group Native ABI
+/// @param handle Native resource handle.
+/// @param name Native name or output buffer for the requested name.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr dlsym(ptr handle, cstr name) from "libc.so.6";
+/// Count bytes preceding the first NUL in a native string.
+/// @group Native ABI
+/// @param text Text to transfer or display.
+/// @returns Native 64-bit identifier or value.
 extern u64 strlen(ptr text) from "libc.so.6";
+/// Copy a non-overlapping native byte range.
+/// @group Native ABI
+/// @param output Buffer receiving the native result.
+/// @param source Source buffer or device context.
+/// @param count Number of elements in the input or output buffer.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr memcpy(ptr output, ptr source, u64 count) from "libc.so.6";
+/// Replace this process with a host and an explicit environment.
+/// @group Native ABI
+/// @param path File path for this operation.
+/// @param arguments Program argument vector or command line.
+/// @param environment Native environment block or vector.
+/// @returns Signed bridge result from execve.
 extern i32 execve(cstr path, bytes arguments, bytes environment) from "libc.so.6";
+/// Locate the calling thread's libc error slot.
+/// @group Native ABI
+/// @returns Native address, handle or pointer-sized result.
 extern ptr __errno_location() from "libc.so.6";
 
+/// Read one 64-bit pointer from native memory.
+/// @param address Starting native address.
+/// @returns Address stored at the given location.
 int readPointer(dynamic address)
 {
     dynamic copied = bytes(8, 0);
@@ -304,6 +491,9 @@ int readPointer(dynamic address)
     return getInteger(copied, 0, 8);
 }
 
+/// Build an environment with the plugin directory first in LD_LIBRARY_PATH.
+/// Returns an array of terminated environment entries.
+/// @param prefix Directory placed first in the library search path.
 dynamic linuxEnvironment(string prefix)
 {
     dynamic symbolAddress = dlsym(0, "environ");
@@ -335,6 +525,9 @@ dynamic linuxEnvironment(string prefix)
     return error(PROCESS_ERROR, "Too many process environment entries");
 }
 
+/// Materialize pointers for an exec argument or environment vector.
+/// Returns a native pointer vector ending in a null pointer.
+/// @param buffers Terminated byte buffers kept alive during the native call.
 dynamic pointerArray(dynamic buffers)
 {
     dynamic output = bytes((len(buffers) + 1) * 8, 0);
@@ -342,6 +535,12 @@ dynamic pointerArray(dynamic buffers)
     return output;
 }
 
+/// Dispatch the adjacent host using native process services.
+/// Returns the child exit status on Windows, or an error on failure.
+/// @param host Absolute path of the adjacent program.
+/// @param args Arguments forwarded to the child.
+/// @param directory Host working directory.
+/// @param plugins Resolved plugin directory.
 dynamic launchPlatform(string host, dynamic args, string directory, string plugins)
 {
     dynamic strings = nativeLists.List.@new();
@@ -365,6 +564,11 @@ dynamic launchPlatform(string host, dynamic args, string directory, string plugi
 }
 #endif
 
+/// Start a sibling host with its plugin directory first in the library path.
+/// Returns the child exit code on Windows. Linux replaces the current process on success.
+/// @param hostName File name beside the running executable.
+/// @param arguments Argument list without the program name.
+/// @param pluginsDirectory Directory containing the host's shared libraries.
 dynamic launchAdjacent(string hostName, dynamic arguments, string pluginsDirectory)
 {
     if (nativeStrings.contains(hostName, "/") || nativeStrings.contains(hostName, "\\") || hostName == "")

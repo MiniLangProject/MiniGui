@@ -1,37 +1,172 @@
 // Copyright 2026 Nils Kopal. SPDX-License-Identifier: Apache-2.0
 // Win64, read-only diagnostics of the calling process. No retained handles.
+//! Windows implementation. On-demand CPU, memory, I/O and thread counters for the current process.
 package MiniGuiLib.diagnostics_windows;
 import std.bytes as raw;
 import std.ds.list as lists;
 import std.process as process;
 import std.time as clock;
 
+/// Bind GetCurrentProcess from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @returns Native address, handle or pointer-sized result.
 extern ptr GetCurrentProcess() from "kernel32.dll";
+/// Identify the calling Windows thread for CPU sampling.
+/// @group Native ABI
+/// @returns Unsigned status, identifier or count from GetCurrentThreadId.
 extern u32 GetCurrentThreadId() from "kernel32.dll";
+/// Bind K32GetProcessMemoryInfo from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param owner Native owner handle.
+/// @param data Native structure for the requested operation.
+/// @param size Buffer or structure size as defined by the native call.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool K32GetProcessMemoryInfo(ptr owner, bytes data, u32 size) from "kernel32.dll";
+/// Bind GlobalMemoryStatusEx from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param data Native structure for the requested operation.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GlobalMemoryStatusEx(bytes data) from "kernel32.dll";
+/// Bind GetProcessIoCounters from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param owner Native owner handle.
+/// @param data Native structure for the requested operation.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GetProcessIoCounters(ptr owner, bytes data) from "kernel32.dll";
 // Win64 passes WORD in the low bits of the first integer argument.
+/// Bind GetActiveProcessorCount from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param group Processor group to count.
+/// @returns Unsigned status, identifier or count from GetActiveProcessorCount.
 extern u32 GetActiveProcessorCount(u32 group) from "kernel32.dll";
+/// Bind GetCurrentThreadStackLimits from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param low Output lower address of the stack.
+/// @param high Output upper address of the stack.
 extern void GetCurrentThreadStackLimits(bytes low, bytes high) from "kernel32.dll";
+/// Bind GetProcessTimes from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param owner Native owner handle.
+/// @param created Output creation time.
+/// @param exited Output exit time.
+/// @param kernel Output kernel time in 100 ns units.
+/// @param user Output user-mode time in 100 ns units.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GetProcessTimes(ptr owner, bytes created, bytes exited, bytes kernel, bytes user) from "kernel32.dll";
+/// Bind GetThreadTimes from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param handle Native resource handle.
+/// @param created Output creation time.
+/// @param exited Output exit time.
+/// @param kernel Output kernel time in 100 ns units.
+/// @param user Output user-mode time in 100 ns units.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool GetThreadTimes(ptr handle, bytes created, bytes exited, bytes kernel, bytes user) from "kernel32.dll";
+/// Bind OpenThread from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param access Requested native access rights.
+/// @param inherit Allow inheritance of eligible handles.
+/// @param id Stable identifier used for lookup.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr OpenThread(u32 access, bool inherit, u32 id) from "kernel32.dll";
+/// Bind GetProcessIdOfThread from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param handle Native resource handle.
+/// @returns Unsigned status, identifier or count from GetProcessIdOfThread.
 extern u32 GetProcessIdOfThread(ptr handle) from "kernel32.dll";
+/// Bind CloseHandle from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param handle Native resource handle.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool CloseHandle(ptr handle) from "kernel32.dll";
+/// Bind CreateToolhelp32Snapshot from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param flags Option bits defined by this entry point.
+/// @param pid Native process identifier.
+/// @returns Native address, handle or pointer-sized result.
 extern ptr CreateToolhelp32Snapshot(u32 flags, u32 pid) from "kernel32.dll";
+/// Bind Process32FirstW from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param snapshot Open process snapshot.
+/// @param data Native structure for the requested operation.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool Process32FirstW(ptr snapshot, bytes data) from "kernel32.dll";
+/// Bind Process32NextW from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param snapshot Open process snapshot.
+/// @param data Native structure for the requested operation.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool Process32NextW(ptr snapshot, bytes data) from "kernel32.dll";
+/// Bind Thread32First from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param snapshot Open process snapshot.
+/// @param data Native structure for the requested operation.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool Thread32First(ptr snapshot, bytes data) from "kernel32.dll";
+/// Bind Thread32Next from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @param snapshot Open process snapshot.
+/// @param data Native structure for the requested operation.
+/// @returns True when the native call succeeds or the queried condition holds.
 extern bool Thread32Next(ptr snapshot, bytes data) from "kernel32.dll";
+/// Bind GetLastError from kernel32.dll for diagnostics windows.
+/// @group Native ABI
+/// @returns Unsigned status, identifier or count from GetLastError.
 extern u32 GetLastError() from "kernel32.dll";
 
-struct ProcessMemory { int workingSet; int peakWorkingSet; int privateBytes; }
-struct SystemMemory { int totalBytes; int availableBytes; }
-struct IoCounters { int readBytes; int writtenBytes; int otherBytes; }
-struct StackLimits { int low; int high; }
-struct CpuTimes { int id; int created100ns; int kernel100ns; int user100ns; int timestampMs; }
+/// Resident and private memory sample.
+struct ProcessMemory
+{
+    /// Resident bytes.
+    int workingSet;
+    /// Peak resident bytes.
+    int peakWorkingSet;
+    /// Private committed bytes or -1 if unavailable.
+    int privateBytes;
+}
+/// Physical memory sample.
+struct SystemMemory
+{
+    /// Installed physical memory in bytes.
+    int totalBytes;
+    /// Physical memory available in bytes.
+    int availableBytes;
+}
+/// Cumulative process transfers.
+struct IoCounters
+{
+    /// Bytes read.
+    int readBytes;
+    /// Bytes written.
+    int writtenBytes;
+    /// Other transferred bytes, zero on Linux.
+    int otherBytes;
+}
+/// Native bounds of the current thread stack.
+struct StackLimits
+{
+    /// Lower stack address.
+    int low;
+    /// Upper stack address.
+    int high;
+}
+/// Cumulative CPU usage with an identity and lifetime.
+struct CpuTimes
+{
+    /// Process or thread ID.
+    int id;
+    /// Creation stamp in 100 ns units.
+    int created100ns;
+    /// Kernel time in 100 ns units.
+    int kernel100ns;
+    /// User time in 100 ns units.
+    int user100ns;
+    /// Sample clock in milliseconds.
+    int timestampMs;
+}
 
+/// Windows backend. Query resident and peak memory of this process in bytes.
+/// Returns a ProcessMemory sample or a counter error.
 dynamic processMemory()
 {
     // PROCESS_MEMORY_COUNTERS_EX (x64)
@@ -42,6 +177,8 @@ dynamic processMemory()
     return ProcessMemory(raw.readU64LE(data,16),raw.readU64LE(data,8),raw.readU64LE(data,72));
 }
 
+/// Windows backend. Sample total and available physical memory in bytes.
+/// Returns a SystemMemory sample or a counter error.
 dynamic systemMemory()
 {
     dynamic data = bytes(64);
@@ -50,6 +187,8 @@ dynamic systemMemory()
     return SystemMemory(raw.readU64LE(data,8),raw.readU64LE(data,16));
 }
 
+/// Windows backend. Read cumulative I/O byte counters for this process.
+/// Returns an IoCounters sample or a counter error.
 dynamic processIo()
 {
     dynamic data = bytes(48);
@@ -57,6 +196,8 @@ dynamic processIo()
     return IoCounters(raw.readU64LE(data,24),raw.readU64LE(data,32),raw.readU64LE(data,40));
 }
 
+/// Windows backend. Count the active logical processors for CPU normalization.
+/// Returns a positive processor count or a counter error.
 dynamic processorCount()
 {
     int count = GetActiveProcessorCount(65535);
@@ -64,6 +205,8 @@ dynamic processorCount()
     return count;
 }
 
+/// Windows backend. Query the calling thread's Windows stack bounds.
+/// Returns a StackLimits record or an unsupported-platform error.
 dynamic threadStackLimits()
 {
     dynamic low = bytes(8);
@@ -72,6 +215,11 @@ dynamic threadStackLimits()
     return StackLimits(raw.readU64LE(low,0),raw.readU64LE(high,0));
 }
 
+/// Windows backend. Unpack process or thread FILETIME counters for one native handle.
+/// Returns a CpuTimes with a creation stamp for lifetime checks.
+/// @param handle Native resource handle.
+/// @param id Native thread ID belonging to this process.
+/// @param thread Select thread counters instead of process counters.
 dynamic readTimes(dynamic handle, int id, bool thread)
 {
     dynamic created = bytes(8);
@@ -85,8 +233,13 @@ dynamic readTimes(dynamic handle, int id, bool thread)
     return CpuTimes(id,raw.readU64LE(created,0),raw.readU64LE(kernel,0),raw.readU64LE(user,0),clock.ticks());
 }
 
+/// Windows backend. Sample cumulative kernel and user time for this process.
+/// Returns a timestamped CpuTimes record or a counter error.
 dynamic processCpuTimes() { return readTimes(GetCurrentProcess(),process.id(),false); }
 
+/// Windows backend. Read cumulative CPU time for a thread belonging to this process.
+/// Returns a CpuTimes sample, or an error if the thread is unavailable.
+/// @param id Native thread ID belonging to this process.
 dynamic threadCpuTimes(int id)
 {
     if (id < 1 || id > 0xFFFFFFFF) { return error(7192,"Invalid thread ID"); }
@@ -99,6 +252,8 @@ dynamic threadCpuTimes(int id)
 }
 
 // TH32CS_SNAPPROCESS supplies cntThreads without enumerating system threads.
+/// Windows backend. Count threads in the current process without retaining a snapshot.
+/// Returns a thread count or a counter error.
 dynamic processThreadCount()
 {
     int pid = process.id();
@@ -117,6 +272,8 @@ dynamic processThreadCount()
 }
 
 // TH32CS_SNAPTHREAD is system-wide. Filter before returning any identifiers.
+/// Windows backend. Enumerate the current process's live threads.
+/// Returns an array of native thread IDs valid at sample time.
 dynamic processThreads()
 {
     int pid = process.id();

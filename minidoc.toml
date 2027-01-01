@@ -1,9 +1,9 @@
 [project]
 name = "MiniGui"
-description = "API and implementation reference for the declarative MiniLang GUI toolkit, its native Windows/Linux runtime library, and the MiniGui command-line generator."
+description = "MiniGui runtime, MSON generator and presentation modules for Windows, Linux and MinUX x64. Includes native implementation details."
 entry = "tools/minigui.ml"
 source_roots = ["MiniGuiLib", "tools"]
-include = ["MiniGuiLib", "tools", "../MiniLangCompilerML"]
+include = ["."]
 exclude = ["build", "dist", "docs/api", "examples", "tests"]
 target = "windows-x64"
 

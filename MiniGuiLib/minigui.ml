@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Provides minigui facilities for this project.
+//! Native controls, windows, event routing and shared dialogs for MSON applications.
 
 /*
 Copyright 2026 Nils Kopal
@@ -169,6 +169,9 @@ extern function UpdateWindow(hwnd as ptr) from "user32.dll" returns bool
 /// @param hwnd hwnd value consumed by this operation.
 /// @returns Native bool result produced by the call.
 extern function DestroyWindow(hwnd as ptr) from "user32.dll" returns bool
+/// Release a menu and its attached submenus.
+/// @param menu Native menu handle.
+/// @returns True on native success or a positive test.
 extern function DestroyMenu(menu as ptr) from "user32.dll" returns bool
 /// Invokes the native IsWindow entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
@@ -206,25 +209,78 @@ extern function GetClientRect(hwnd as ptr, rect as bytes) from "user32.dll" retu
 /// @param rect Output buffer for the four screen coordinates.
 /// @returns True when the frame coordinates were read.
 extern function GetWindowRect(hwnd as ptr, rect as bytes) from "user32.dll" returns bool
+/// Locate the display associated with a window.
+/// @param hwnd Native window handle.
+/// @param flags Option bits defined by this entry point.
+/// @returns Native address, handle or pointer-sized result.
 extern function MonitorFromWindow(hwnd as ptr, flags as u32) from "user32.dll" returns ptr
+/// Locate the display nearest a proposed rectangle.
+/// @param rect Rectangle buffer in native coordinates.
+/// @param flags Option bits defined by this entry point.
+/// @returns Native address, handle or pointer-sized result.
 extern function MonitorFromRect(rect as bytes, flags as u32) from "user32.dll" returns ptr
+/// Read a related window by relationship code.
+/// @param hwnd Native window handle.
+/// @param command Native operation or child command line.
+/// @returns Native address, handle or pointer-sized result.
 extern function GetWindow(hwnd as ptr, command as u32) from "user32.dll" returns ptr
+/// Copy the window class name to a UTF-16 buffer.
+/// @param hwnd Native window handle.
+/// @param name Native name or output buffer for the requested name.
+/// @param length Number of input units or available output units.
+/// @returns Native status or value from GetClassNameW.
 extern function GetClassNameW(hwnd as ptr, name as bytes, length as int) from "user32.dll" returns int
+/// Read the Windows identifier of the calling thread.
+/// @returns Unsigned status, identifier or count from GetCurrentThreadId.
 extern function GetCurrentThreadId() from "kernel32.dll" returns u32
+/// Install a thread hook for dialog positioning.
+/// @param kind Type or operation discriminator.
+/// @param callback Native procedure address.
+/// @param module Module containing the callback.
+/// @param threadId Thread on which to install the hook.
+/// @returns Native address, handle or pointer-sized result.
 extern function SetWindowsHookExW(kind as int, callback as ptr, module as ptr, threadId as u32) from "user32.dll" returns ptr
+/// Release a previously installed dialog hook.
+/// @param hook Handle returned by the hook installer.
+/// @returns True on native success or a positive test.
 extern function UnhookWindowsHookEx(hook as ptr) from "user32.dll" returns bool
+/// Forward a notification to the next registered hook.
+/// @param hook Handle returned by the hook installer.
+/// @param code Native error or hook status code.
+/// @param wParam First native message argument.
+/// @param lParam Second native message argument.
+/// @returns Native address, handle or pointer-sized result.
 extern function CallNextHookEx(hook as ptr, code as int, wParam as ptr, lParam as ptr) from "user32.dll" returns ptr
+/// Read display bounds and the usable monitor work area.
+/// @param monitor Display monitor handle.
+/// @param info Native information structure.
+/// @returns True on native success or a positive test.
 extern function GetMonitorInfoW(monitor as ptr, info as bytes) from "user32.dll" returns bool
+/// Convert desired client bounds to decorated window bounds.
+/// @param rect Rectangle buffer in native coordinates.
+/// @param style Native style flags.
+/// @param hasMenu Include the menu bar in the calculation.
+/// @param extendedStyle Extended window style bits.
+/// @returns True on native success or a positive test.
 extern function AdjustWindowRectEx(rect as bytes, style as u32, hasMenu as bool, extendedStyle as u32) from "user32.dll" returns bool
-/// Invokes the native MoveWindow entry point used by the minigui module.
-/// @param hwnd hwnd value consumed by this operation.
-/// @param x Horizontal coordinate used by the operation.
-/// @param y Vertical coordinate used by the operation.
-/// @param width Width in the coordinate or storage units used by the caller.
-/// @param height Height in the coordinate or storage units used by the caller.
-/// @param repaint repaint value consumed by this operation.
-/// @returns Native bool result produced by the call.
+/// Update window placement or stacking order according to the supplied flags.
+/// @param hwnd Native window handle.
+/// @param after Window insertion position in the Z order.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param flags Option bits defined by this entry point.
+/// @returns True on native success or a positive test.
 extern function SetWindowPos(hwnd as ptr, after as ptr, x as int, y as int, width as int, height as int, flags as u32) from "user32.dll" returns bool
+/// Resize or reposition a window and optionally repaint it.
+/// @param hwnd Native window handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @param repaint Repaint after moving the window.
+/// @returns True on native success or a positive test.
 extern function MoveWindow(hwnd as ptr, x as int, y as int, width as int, height as int, repaint as bool) from "user32.dll" returns bool
 /// Invokes the native RedrawWindow entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
@@ -278,6 +334,10 @@ extern function SetScrollRange(hwnd as ptr, bar as int, minimum as int, maximum 
 /// @param redraw redraw value consumed by this operation.
 /// @returns Native int result produced by the call.
 extern function SetScrollPos(hwnd as ptr, bar as int, position as int, redraw as bool) from "user32.dll" returns int
+/// Cancel a pending window timer.
+/// @param hwnd Native window handle.
+/// @param timerId Identifier of the timer to stop.
+/// @returns True on native success or a positive test.
 extern function KillTimer(hwnd as ptr, timerId as ptr) from "user32.dll" returns bool
 /// Invokes the native SetTimer entry point used by the minigui module.
 /// @param hwnd hwnd value consumed by this operation.
@@ -337,16 +397,25 @@ extern function CreatePopupMenu() from "user32.dll" returns ptr
 /// @param text Text consumed by the operation.
 /// @returns Native bool result produced by the call.
 extern function AppendMenuW(menu as ptr, flags as u32, itemId as ptr, text as wstr) from "user32.dll" returns bool
-/// Invokes the native TrackPopupMenuEx entry point used by the minigui module.
-/// @param menu menu value consumed by this operation.
-/// @param flags Bit flags controlling the operation.
-/// @param x Horizontal coordinate used by the operation.
-/// @param y Vertical coordinate used by the operation.
-/// @param owner owner value consumed by this operation.
-/// @param params params value consumed by this operation.
-/// @returns Native int result produced by the call.
+/// Request activation of a top-level window.
+/// @param hwnd Native window handle.
+/// @returns True on native success or a positive test.
 extern function SetForegroundWindow(hwnd as ptr) from "user32.dll" returns bool
+/// Queue a window message without waiting for processing.
+/// @param hwnd Native window handle.
+/// @param msg Native message identifier.
+/// @param wParam First native message argument.
+/// @param lParam Second native message argument.
+/// @returns True on native success or a positive test.
 extern function PostMessageW(hwnd as ptr, msg as u32, wParam as ptr, lParam as ptr) from "user32.dll" returns bool
+/// Track a popup menu and return the selected command when requested.
+/// @param menu Native menu handle.
+/// @param flags Option bits defined by this entry point.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param owner Native owner handle.
+/// @param params Optional popup placement data.
+/// @returns Native status or value from TrackPopupMenuEx.
 extern function TrackPopupMenuEx(menu as ptr, flags as u32, x as int, y as int, owner as ptr, params as ptr) from "user32.dll" returns int
 /// Invokes the native SetTextColor entry point used by the minigui module.
 /// @param hdc hdc value consumed by this operation.
@@ -358,16 +427,52 @@ extern function SetTextColor(hdc as ptr, color as u32) from "gdi32.dll" returns 
 /// @param color color value consumed by this operation.
 /// @returns Native u32 result produced by the call.
 extern function SetBkColor(hdc as ptr, color as u32) from "gdi32.dll" returns u32
-/// Invokes the native CreateSolidBrush entry point used by the minigui module.
-/// @param color color value consumed by this operation.
-/// @returns Native ptr result produced by the call.
+/// Outline and fill a rounded rectangle using the selected GDI objects.
+/// @param hdc Drawing context handle.
+/// @param left Left boundary in pixels.
+/// @param top Upper boundary in pixels.
+/// @param right Right boundary in pixels.
+/// @param bottom Lower boundary in pixels.
+/// @param ellipseWidth Width of the corner ellipse.
+/// @param ellipseHeight Height of the corner ellipse.
+/// @returns True on native success or a positive test.
 extern function MiniGuiRoundRect(hdc as ptr, left as int, top as int, right as int, bottom as int, ellipseWidth as int, ellipseHeight as int) from "gdi32.dll" symbol "RoundRect" returns bool
+/// Set the current drawing position and optionally save its previous value.
+/// @param hdc Drawing context handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param previous Optional output for the old pen position.
+/// @returns True on native success or a positive test.
 extern function MiniGuiMoveTo(hdc as ptr, x as int, y as int, previous as ptr) from "gdi32.dll" symbol "MoveToEx" returns bool
+/// Draw from the current GDI position to the specified endpoint.
+/// @param hdc Drawing context handle.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @returns True on native success or a positive test.
 extern function MiniGuiLineTo(hdc as ptr, x as int, y as int) from "gdi32.dll" symbol "LineTo" returns bool
+/// Select theme data for a native control.
+/// @param hwnd Native window handle.
+/// @param appName Theme application name.
+/// @param idList Theme class list.
+/// @returns Native status or value from SetWindowTheme.
 extern function SetWindowTheme(hwnd as ptr, appName as wstr, idList as wstr) from "uxtheme.dll" returns int
+/// Allocate a GDI stroke using the requested width and color.
+/// @param style Native style flags.
+/// @param width Horizontal extent in pixels.
+/// @param color Packed RGB color.
+/// @returns Native address, handle or pointer-sized result.
 extern function CreatePen(style as int, width as int, color as u32) from "gdi32.dll" returns ptr
+/// Read the pointer position in screen pixels.
+/// @param point Buffer for the screen or client coordinate pair.
+/// @returns True on native success or a positive test.
 extern function GetCursorPos(point as bytes) from "user32.dll" returns bool
+/// Request hover or leave messages for a window.
+/// @param event Native mouse tracking structure.
+/// @returns True on native success or a positive test.
 extern function TrackMouseEvent(event as bytes) from "user32.dll" returns bool
+/// Allocate a single-color GDI fill brush.
+/// @param color Packed RGB color.
+/// @returns Native address, handle or pointer-sized result.
 extern function CreateSolidBrush(color as u32) from "gdi32.dll" returns ptr
 /// Releases a GDI object created by this module.
 /// @param object Native GDI object handle.
@@ -459,8 +564,16 @@ extern function PostQuitMessage(exitCode as int) from "user32.dll" returns void
 /// @param msgMax msgMax value consumed by this operation.
 /// @returns Native int result produced by the call.
 extern function GetMessageW(msg as bytes, hwnd as ptr, msgMin as u32, msgMax as u32) from "user32.dll" returns int
-/// Non-blocking message pump used by native custom surfaces.
+/// Inspect or remove the next message in the specified range.
+/// @param msg Native message identifier.
+/// @param hwnd Native window handle.
+/// @param msgMin Lowest message ID to inspect.
+/// @param msgMax Highest message ID to inspect.
+/// @param remove Queue removal option.
+/// @returns True on native success or a positive test.
 extern function PeekMessageW(msg as bytes, hwnd as ptr, msgMin as u32, msgMax as u32, remove as u32) from "user32.dll" returns bool
+/// Distinguish cancellation from a common dialog failure.
+/// @returns Unsigned status, identifier or count from CommDlgExtendedError.
 extern function CommDlgExtendedError() from "comdlg32.dll" returns u32
 /// Invokes the native TranslateMessage entry point used by the minigui module.
 /// @param msg msg value consumed by this operation.
@@ -489,11 +602,13 @@ const WM_SIZE = 5
 const WM_TIMER = 275
 /// Defines the wm destroy constant used by the minigui module.
 const WS_EX_CONTROLPARENT = 0x00010000
+/// Notification that a window is being destroyed.
 const WM_DESTROY = 2
 /// Defines the wm close constant used by the minigui module.
 const WM_CLOSE = 16
 /// Defines the wm command constant used by the minigui module.
 const WM_COMMAND = 273
+/// Notification to draw an owner-drawn item.
 const WM_DRAWITEM = 43
 /// Defines the wm notify constant used by the minigui module.
 const WM_NOTIFY = 78
@@ -537,6 +652,7 @@ const VK_SHIFT = 16
 const GWL_STYLE = -16
 /// Defines the vk return constant used by the minigui module.
 const VK_RETURN = 13
+/// Request for a button to perform its click action.
 const BM_CLICK = 245
 /// Defines the vk escape constant used by the minigui module.
 const VK_ESCAPE = 27
@@ -776,8 +892,11 @@ const ES_NUMBER = 8192
 const ES_READONLY = 2048
 /// Defines the ss left constant used by the minigui module.
 const SS_LEFT = 0
+/// Preserve literal ampersands in static labels.
 const SS_NOPREFIX = 128
+/// Query the font assigned to a control.
 const WM_GETFONT = 49
+/// Stock system font identifier.
 const SYSTEM_FONT = 13
 /// Defines the ss centerimage constant used by the minigui module.
 const SS_CENTERIMAGE = 512
@@ -795,11 +914,17 @@ const IMAGE_BITMAP = 0
 const LR_LOADFROMFILE = 16
 /// Defines the bs pushbutton constant used by the minigui module.
 const BS_PUSHBUTTON = 0
+/// Delegate button painting to the parent.
 const BS_OWNERDRAW = 11
+/// Wrap lines between words when drawing text.
 const DT_WORDBREAK = 16
+/// Draw ampersands without interpreting access keys.
 const DT_NOPREFIX = 2048
+/// Owner-drawn item is disabled.
 const ODS_DISABLED = 4
+/// Owner-drawn item has focus.
 const ODS_FOCUS = 16
+/// Suppress the keyboard focus indicator.
 const ODS_NOFOCUSRECT = 512
 /// Defines the bs autocheckbox constant used by the minigui module.
 const BS_AUTOCHECKBOX = 3
@@ -871,8 +996,11 @@ const TTM_SETMAXTIPWIDTH = 1048
 const SW_SHOW = 5
 /// Defines the color btnface constant used by the minigui module.
 const COLOR_BTNFACE = 15
+/// Windows system color for disabled text.
 const COLOR_GRAYTEXT = 17
+/// Windows system color for highlighted links.
 const COLOR_HOTLIGHT = 26
+/// Leave the existing background behind drawn text.
 const TRANSPARENT = 1
 /// Defines the rdw invalidate constant used by the minigui module.
 const RDW_INVALIDATE = 1
@@ -953,7 +1081,9 @@ _activeApp = void
 _windowProcPtr = 0
 /// Stores module-wide timer proc ptr state for the minigui module.
 _timerProcPtr = 0
+/// Retained native callback that observes dialog activation.
 _dialogHookProc = 0
+/// Retained timer callback for deferred chooser positioning.
 _dialogTimerProc = 0
 /// Stores module-wide old window proc ptr state for the minigui module.
 _oldWindowProcPtr = 0
@@ -1515,7 +1645,9 @@ function _drawLinkLabel(app, item)
   return true
 end function
 
-/// Paints a native button using its application-supplied palette.
+/// Draw the button face, focus indicator and caption using its palette.
+/// @param app Owning MiniGui application.
+/// @param item Native drawing record.
 function _paintButton(app, item)
   data = bytes(56, 0)
   RtlMoveMemory(data, item, 56)
@@ -1571,8 +1703,9 @@ function _paintButton(app, item)
   return true
 end function
 
-/// Paints a list-only combo row or the selected entry while leaving native
-/// keyboard navigation and selection in charge.
+/// Paint one drop-down item while retaining native navigation.
+/// @param app Owning MiniGui application.
+/// @param item Native drawing record.
 function _paintComboItem(app, item)
   data = bytes(56, 0)
   RtlMoveMemory(data, item, 56)
@@ -1613,6 +1746,8 @@ function _paintComboItem(app, item)
   return true
 end function
 
+/// Paint the drop-down arrow using the control palette.
+/// @param control Live control owned by the GUI thread.
 function _paintComboArrow(control)
   hwnd = control.handle
   hdc = GetDC(hwnd)
@@ -2135,8 +2270,11 @@ struct NativeControl
   baseParentHeight,
   /// Stores the configured axes and current offsets of a scroll viewer.
   scrollViewer = void,
+  /// Optional owner-drawn color scheme.
   buttonPalette = void,
+  /// Whether the pointer is over the button.
   buttonHover = false,
+  /// Optional colors for a custom-drawn drop-down list.
   comboPalette = void,
 end struct
 
@@ -2274,7 +2412,9 @@ struct Application
     return window
   end function
 
-  /// Choose monitor-centred placement for this application's dialogs.
+  /// Choose monitor work-area centering for this application's dialogs.
+  /// @param app Owning MiniGui application.
+  /// @param enabled Enable work-area centering for subsequent dialogs.
   static function setCenterDialogsOnScreen(app, enabled)
     app.centerDialogsOnScreen = enabled
     return true
@@ -2458,7 +2598,8 @@ end struct
 
 /// Represents the window data used by the minigui module.
 struct Window
-  /// Returns the application that owns a top-level window.
+  /// Find the application owning a top-level window.
+  /// @param window Top-level MiniGui window.
   static function application(window)
     return _appForWindow(window.handle)
   end function
@@ -2510,7 +2651,9 @@ struct Window
     return win
   end function
 
-  /// Centre a window on its owner's monitor, or the pointer monitor at startup.
+  /// Center the window on the owner's monitor or the pointer monitor at startup.
+  /// @param window Top-level MiniGui window.
+  /// @param owner Reference window for ownership or positioning.
   static function centerOnScreen(window, owner = void)
     handle = 0
     if owner is not void then handle = owner.handle end if
@@ -2563,7 +2706,8 @@ struct Window
     return DestroyWindow(window.handle)
   end function
 
-  /// Reports whether a native window still exists.
+  /// Test whether the native top-level window still exists.
+  /// @param window Top-level MiniGui window.
   static function isOpen(window)
     return window is void == false and IsWindow(window.handle)
   end function
@@ -2599,6 +2743,12 @@ end struct
 
 // Keep an owned popup in the work area even if the owner straddles the
 // screen edge. If the popup is taller than the work area, show its top.
+/// Clamp the centered origin to the usable monitor interval.
+/// @param first Left or top coordinate of the reference rectangle.
+/// @param last Right or bottom coordinate of the reference rectangle.
+/// @param size Extent of the window being positioned.
+/// @param workStart First usable coordinate on the monitor.
+/// @param workEnd End of the monitor work area.
 function _centerCoordinate(first, last, size, workStart, workEnd)
   position = first + (last - first - size) div 2
   if position < workStart or size >= workEnd - workStart then return workStart end if
@@ -2609,6 +2759,10 @@ end function
 // RECT coordinates are signed. A maximized window can start at (-8,-8)
 // even on the primary monitor. Centre relative to the origin to avoid
 // rounding in the wrong direction for monitors left of or above it.
+/// Position an owned window within the monitor work area.
+/// @param handle Native resource handle.
+/// @param owner Reference window for ownership or positioning.
+/// @param onScreen Use the monitor work area for centering.
 function _centerWindow(handle, owner, onScreen)
   bounds = bytes(16, 0)
   if not GetWindowRect(handle, bounds) then return false end if
@@ -2642,6 +2796,11 @@ end function
 
 // Explorer may pump timer messages before it restores the chooser's size.
 // Wait for the first visible frame, then stop tracking user moves.
+/// Reposition the chooser after its first visible frame.
+/// @param handle Native resource handle.
+/// @param msg Native message identifier.
+/// @param timer Timer identifier.
+/// @param tick Timer timestamp.
 function _placeNativeDialog(handle, msg, timer, tick)
   if not IsWindowVisible(handle) then return 0 end if
   KillTimer(handle, timer)
@@ -2651,6 +2810,10 @@ end function
 
 // Native message boxes and file choosers calculate their own size. Wait for
 // activation and limit the callback to system dialogs on this UI thread.
+/// Handle dialog activation on the UI thread.
+/// @param code Native error or hook status code.
+/// @param handle Native resource handle.
+/// @param detail Hook-specific event data.
 function _centerNativeDialog(code, handle, detail)
   global _dialogTimerProc
   if code == 5 then // HCBT_ACTIVATE
@@ -2663,6 +2826,8 @@ function _centerNativeDialog(code, handle, detail)
   return CallNextHookEx(0, code, handle, detail)
 end function
 
+/// Install the temporary positioning hook for an owned system dialog.
+/// @param app Owning MiniGui application.
 function _beginNativeDialog(app)
   global _dialogHookProc
   global _dialogTimerProc
@@ -2674,11 +2839,18 @@ function _beginNativeDialog(app)
   return SetWindowsHookExW(5, _dialogHookProc, 0, GetCurrentThreadId()) // WH_CBT
 end function
 
+/// Remove the positioning hook after the native call returns.
+/// @param hook Installed hook to release.
 function _endNativeDialog(hook)
   if hook != 0 then UnhookWindowsHookEx(hook) end if
   return 0
 end function
 
+/// Dispatch input until the custom dialog closes.
+/// @param dialog Custom dialog to operate on.
+/// @param onIdle Optional callback run while no input is pending.
+/// @param context Application state passed to callbacks.
+/// @param initialFocus Control to focus on entry.
 function _runCustomModal(dialog, onIdle, context, initialFocus)
   Window.show(dialog.window)
   if initialFocus is not void then Control.focus(initialFocus) end if
@@ -2721,10 +2893,11 @@ function _runCustomModal(dialog, onIdle, context, initialFocus)
   return 0
 end function
 
+/// Message boxes, file prompts, context menus and custom modal windows.
 struct Dialog
-  /// Performs the _owner operation for the minigui dialog module.
-  /// Displays a native popup at the pointer. Items are [id, label, checked]
-  /// and id zero inserts a separator. Dismissal returns zero.
+  /// Open a menu at the pointer using records of ID, label and checked state. ID zero marks a separator. Dismissal returns zero.
+  /// @param owner Reference window for ownership or positioning.
+  /// @param items Array of [id, label, checked] entries.
   static function chooseMenu(owner, items)
     if not Window.isOpen(owner) or len(items) == 0 then return 0 end if
     menu = CreatePopupMenu()
@@ -2744,7 +2917,8 @@ struct Dialog
     return choice
   end function
 
-  /// @param app Application instance operated on by this call.
+  /// Find the native parent for a dialog, allowing an unowned prompt.
+  /// @param app Owning MiniGui application.
   static function _owner(app)
     if app is void then return void end if
     if app.startupWindow is void then return void end if
@@ -2785,6 +2959,11 @@ struct Dialog
     return "unknown"
   end function
 
+  /// Display a modal message with the requested buttons and icon.
+  /// @param app Owning MiniGui application.
+  /// @param title Window or notification caption.
+  /// @param message Diagnostic or dialog text.
+  /// @param flags Native option bits.
   static function _message(app, title, message, flags)
     hook = _beginNativeDialog(app)
     defer _endNativeDialog(hook)
@@ -2827,8 +3006,13 @@ struct Dialog
     return Dialog.fileWithPath(app, title, filter, saveDialog, "", "")
   end function
 
-  /// Native file dialog with a suggested path, extension and unchanged CWD.
-  /// Cancellation returns an empty string; native failures return an error.
+  /// Offer an initial path and default save extension. Cancellation returns an empty string.
+  /// @param app Owning MiniGui application.
+  /// @param title Window or notification caption.
+  /// @param filter Pipe-separated labels and patterns such as Text|*.txt.
+  /// @param saveDialog Select save mode.
+  /// @param initialPath Suggested directory or file name.
+  /// @param extension Default suffix for a save name without an extension.
   static function fileWithPath(app, title, filter, saveDialog, initialPath, extension)
     fileBytes = bytes(65536, 0)
     initial = _utf16Z(initialPath)
@@ -3009,12 +3193,14 @@ struct Dialog
     return Dialog.showMessage(app, title, message, "abortRetryIgnore", "warning")
   end function
 
-  /// Creates custom for the minigui dialog module.
-  /// @param app Application instance operated on by this call.
-  /// @param id Stable identifier of the affected item.
-  /// @param title Human-readable title presented to the user.
-  /// @param width Width in the coordinate or storage units used by the caller.
-  /// @param height Height in the coordinate or storage units used by the caller.
+  /// Allocate a custom dialog window for application-defined content.
+  /// @param app Owning MiniGui application.
+  /// @param id Stable identifier used for lookup.
+  /// @param title Window or notification caption.
+  /// @param width Horizontal extent in pixels.
+  /// @param height Vertical extent in pixels.
+  /// @param clientArea Interpret dimensions as the desired client size.
+  /// @param borderless Suppress the standard caption and border.
   static function createCustom(app, id, title, width, height, clientArea = false, borderless = false)
     if clientArea and not borderless then
       bounds = bytes(16, 0)
@@ -3067,14 +3253,16 @@ struct Dialog
     return true
   end function
 
-  /// Performs the showModal operation for the minigui dialog module.
-  /// @param dialog dialog value consumed by this operation.
+  /// Assign the action invoked when Enter activates the dialog default.
+  /// @param dialog Custom dialog to operate on.
+  /// @param button Action invoked by the default command.
   static function setDefault(dialog, button)
     dialog.okButton = button
     return true
   end function
 
-  /// Destroys a custom dialog and releases its child controls and bindings.
+  /// Release the custom window, child controls and bindings.
+  /// @param dialog Custom dialog to operate on.
   static function disposeCustom(dialog)
     for each control in dialog.app.controls
       if control.parent == dialog.window then Control.destroyTree(dialog.app, control) end if
@@ -3091,6 +3279,12 @@ struct Dialog
     return true
   end function
 
+  /// Dispatch input until the dialog closes. Returns the result string, cancel for no selection, or the handler error.
+  /// @param dialog Custom dialog to operate on.
+  /// @param owner Optional owner window, defaulting to the startup window.
+  /// @param onIdle Optional callback run while no input is pending.
+  /// @param context Application state passed to callbacks.
+  /// @param initialFocus Control to focus on entry.
   static function showModal(dialog, owner = void, onIdle = void, context = void, initialFocus = void)
     if dialog is void or not Window.isOpen(dialog.window) then return "cancel" end if
     dialog.result = ""
@@ -4351,17 +4545,18 @@ end struct
 
 /// Represents the combo box data used by the minigui module.
 struct ComboBox
-  /// Creates combo box for the minigui combo box module.
-  /// @param app Application instance operated on by this call.
-  /// @param parent parent value consumed by this operation.
-  /// @param id Stable identifier of the affected item.
-  /// @param text Text consumed by the operation.
-  /// @param x Horizontal coordinate used by the operation.
-  /// @param y Vertical coordinate used by the operation.
-  /// @param width Width in the coordinate or storage units used by the caller.
-  /// @param height Height in the coordinate or storage units used by the caller.
-  /// @param items Items consumed or updated by the operation.
-  /// @param selectedIndex Zero-based index of selected.
+  /// Create a drop-down list with an optional owner-drawn palette.
+  /// @param app Owning MiniGui application.
+  /// @param parent Parent node or host window.
+  /// @param id Stable identifier used for lookup.
+  /// @param text Source text or initial control label.
+  /// @param x Horizontal client coordinate in pixels.
+  /// @param y Vertical client coordinate in pixels.
+  /// @param width Horizontal extent in pixels.
+  /// @param height Vertical extent in pixels.
+  /// @param items Menu records or display strings in declaration order.
+  /// @param selectedIndex Zero-based initial selection or -1 for no selection.
+  /// @param palette Optional custom colors for the drop-down list.
   static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, palette = void)
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
@@ -4416,17 +4611,18 @@ end struct
 
 /// Represents the list box data used by the minigui module.
 struct ListBox
-  /// Creates list box for the minigui list box module.
-  /// @param app Application instance operated on by this call.
-  /// @param parent parent value consumed by this operation.
-  /// @param id Stable identifier of the affected item.
-  /// @param text Text consumed by the operation.
-  /// @param x Horizontal coordinate used by the operation.
-  /// @param y Vertical coordinate used by the operation.
-  /// @param width Width in the coordinate or storage units used by the caller.
-  /// @param height Height in the coordinate or storage units used by the caller.
-  /// @param items Items consumed or updated by the operation.
-  /// @param selectedIndex Zero-based index of selected.
+  /// Create an editable combo box with optional exact height.
+  /// @param app Owning MiniGui application.
+  /// @param parent Parent node or host window.
+  /// @param id Stable identifier used for lookup.
+  /// @param text Source text or initial control label.
+  /// @param x Horizontal client coordinate in pixels.
+  /// @param y Vertical client coordinate in pixels.
+  /// @param width Horizontal extent in pixels.
+  /// @param height Vertical extent in pixels.
+  /// @param items Menu records or display strings in declaration order.
+  /// @param selectedIndex Zero-based initial selection or -1 for no selection.
+  /// @param exactHeight Retain the requested control height.
   static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, exactHeight = false)
     nid = app.nextNativeId
     app.nextNativeId = app.nextNativeId + 1
@@ -4445,7 +4641,9 @@ end struct
 
 /// Represents the control data used by the minigui module.
 struct Control
-  /// Destroys a child control subtree and removes its event bindings.
+  /// Remove a native child subtree and its event subscriptions.
+  /// @param app Owning MiniGui application.
+  /// @param root Root of the subtree to remove.
   static function destroyTree(app, root)
     if root is void or _ownsControl(app, root) == false then return false end if
     removed = []
@@ -4482,7 +4680,9 @@ struct Control
     return true
   end function
 
-  /// Reflows native descendants inside a resized content host.
+  /// Reapply stored layout rules to descendants of a resized container.
+  /// @param app Owning MiniGui application.
+  /// @param parent Parent node or host window.
   static function reflowChildren(app, parent)
     for each child in app.controls
       if child.parent is void or child.parent.nativeId != parent.nativeId then continue end if
@@ -4679,9 +4879,9 @@ struct Control
     return len(_styleHandles) - 1
   end function
 
-  /// Applies a flat palette while retaining native button input and events.
-  /// Colors are page, normal, hover, pressed, border, foreground, and the
-  /// disabled background, border and foreground.
+  /// Assign the button's nine normal, hover, pressed and disabled colors.
+  /// @param control Live control owned by the GUI thread.
+  /// @param colors Page, normal, hover, pressed, border, foreground, disabled background, disabled border and disabled foreground.
   static function setButtonPalette(control, colors)
     if control is void or control.kind != "Button" or len(colors) != 9 then return false end if
     palette = []
@@ -4694,7 +4894,9 @@ struct Control
     return RedrawWindow(control.handle, void, void, RDW_INVALIDATE)
   end function
 
-  /// Enables word wrapping for a native label.
+  /// Toggle word wrapping for a label.
+  /// @param control Live control owned by the GUI thread.
+  /// @param wrapped Enable multiline label wrapping.
   static function setTextWrap(control, wrapped)
     if control is void or control.kind != "Label" then return false end if
     style = GetWindowLongPtrW(control.handle, GWL_STYLE)
@@ -4705,8 +4907,9 @@ struct Control
     return true
   end function
 
-  /// @param control control value consumed by this operation.
-  /// @param color color value consumed by this operation.
+  /// Apply a foreground color to the native control.
+  /// @param control Live control owned by the GUI thread.
+  /// @param color RGB color expressed as a hex string.
   static function setForeground(control, color)
     index = Control._ensureStyle(control)
     if index < 0 then return false end if
@@ -7334,11 +7537,25 @@ extern function mg_message(owner as ptr, title as cstr, message as cstr, buttons
 /// @internal
 #if TARGET_OS == "minux"
 extern function mg_modal(window as ptr, owner as ptr, enabled as int) from "libminigui_minux.so" returns void
+/// Open a popup of encoded command entries and return the selected identifier.
+/// @param owner Native owner handle.
+/// @param items Encoded menu commands.
+/// @returns Native status or value from mg_choose_menu.
 extern function mg_choose_menu(owner as ptr, items as cstr) from "libminigui_minux.so" returns int
 #else
 extern function mg_modal(window as ptr, owner as ptr, enabled as int) from "$ORIGIN/libminigui_gtk.so" returns void
+/// Center a GTK window in the owner's work area.
+/// @param window Native window handle.
+/// @param owner Native owner handle.
 extern function mg_center_on_screen(window as ptr, owner as ptr) from "$ORIGIN/libminigui_gtk.so" returns void
+/// Open a popup of encoded command entries and return the selected identifier.
+/// @param owner Native owner handle.
+/// @param items Encoded menu commands.
+/// @returns Native status or value from mg_choose_menu.
 extern function mg_choose_menu(owner as ptr, items as cstr) from "$ORIGIN/libminigui_gtk.so" returns int
+/// Assign the default action for a dialog.
+/// @param window Native window handle.
+/// @param button Action invoked by the default command.
 extern function mg_dialog_default(window as ptr, button as ptr) from "$ORIGIN/libminigui_gtk.so" returns void
 #endif
 // Native GTK callbacks enqueue events; MiniLang drains them on its UI thread.
@@ -7480,7 +7697,22 @@ extern function mg_shutdown() from "$ORIGIN/libminigui_gtk.so" returns void
 #endif
 
 #if TARGET_OS == "linux"
+/// Create a child control scoped to one presentation host.
+/// @param root Native root handle.
+/// @param kind Type or operation discriminator.
+/// @param parent Native parent or parent identifier.
+/// @param id Stable identifier used for lookup.
+/// @param text Text to transfer or display.
+/// @param x Horizontal client coordinate in pixels.
+/// @param y Vertical client coordinate in pixels.
+/// @param width Horizontal extent in pixels.
+/// @param height Vertical extent in pixels.
+/// @returns Native address, handle or pointer-sized result.
 extern function mg_create_scoped(root as ptr, kind as cstr, parent as ptr, id as int, text as cstr, x as int, y as int, width as int, height as int) from "$ORIGIN/libminigui_gtk.so" returns ptr
+/// Dispatch an event only for the specified surface.
+/// @param root Native root handle.
+/// @param wait Whether the native dispatcher may block.
+/// @returns Native status or value from mg_poll_surface.
 extern function mg_poll_surface(root as ptr, wait as int) from "$ORIGIN/libminigui_gtk.so" returns int
 #endif
 /// @internal
@@ -7694,7 +7926,9 @@ end function
 
 #if TARGET_OS == "linux"
 // Dimensions of the Windows reference frame at 96 DPI.
+/// Horizontal decoration allowance at 96 DPI.
 const _referenceWindowFrameWidth = 16
+/// Vertical decoration allowance at 96 DPI.
 const _referenceWindowFrameHeight = 39
 #endif
 
@@ -7812,7 +8046,9 @@ struct Application
     return window
   end function
 
-  /// Choose monitor-centred placement for this application's dialogs.
+  /// Choose monitor work-area centering for this application's dialogs.
+  /// @param app Owning MiniGui application.
+  /// @param enabled Enable work-area centering for subsequent dialogs.
   static function setCenterDialogsOnScreen(app, enabled)
     app.centerDialogsOnScreen = enabled
 #if TARGET_OS == "linux"
@@ -7991,7 +8227,8 @@ end struct
 
 /// Native Window operations.
 struct Window
-  /// Returns the application that owns a top-level window.
+  /// Find the application owning a top-level window.
+  /// @param window Top-level MiniGui window.
   static function application(window)
     return window.ownerApp
   end function
@@ -8030,7 +8267,9 @@ struct Window
 #endif
   end function
 
-  /// Centre the window on the owner's monitor on the next map.
+  /// Center the window on the owner's monitor or the pointer monitor at startup.
+  /// @param window Top-level MiniGui window.
+  /// @param owner Reference window for ownership or positioning.
   static function centerOnScreen(window, owner = void)
 #if TARGET_OS == "linux"
     handle = 0
@@ -8061,7 +8300,8 @@ struct Window
     return true
   end function
 
-  /// Reports whether a native window still exists.
+  /// Test whether the native top-level window still exists.
+  /// @param window Top-level MiniGui window.
   static function isOpen(window)
     return window is void == false and mg_alive(window.handle) != 0
   end function
@@ -8950,17 +9190,18 @@ end struct
 
 /// Native ComboBox operations.
 struct ComboBox
-  /// create for the ComboBox backend implementation.
-  /// @param app app supplied by the caller.
-  /// @param parent parent supplied by the caller.
-  /// @param id id supplied by the caller.
-  /// @param text text supplied by the caller.
-  /// @param x x supplied by the caller.
-  /// @param y y supplied by the caller.
-  /// @param width width supplied by the caller.
-  /// @param height height supplied by the caller.
-  /// @param items items supplied by the caller.
-  /// @param selectedIndex selectedIndex supplied by the caller.
+  /// Create a drop-down list with an optional owner-drawn palette.
+  /// @param app Owning MiniGui application.
+  /// @param parent Parent node or host window.
+  /// @param id Stable identifier used for lookup.
+  /// @param text Source text or initial control label.
+  /// @param x Horizontal client coordinate in pixels.
+  /// @param y Vertical client coordinate in pixels.
+  /// @param width Horizontal extent in pixels.
+  /// @param height Vertical extent in pixels.
+  /// @param items Menu records or display strings in declaration order.
+  /// @param selectedIndex Zero-based initial selection or -1 for no selection.
+  /// @param palette Optional custom colors for the drop-down list.
   static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, palette = void)
     c = _new(app, parent, id, "ComboBox", text, x, y, width, height)
 #if TARGET_OS == "linux"
@@ -9001,17 +9242,18 @@ end struct
 
 /// Native ListBox operations.
 struct ListBox
-  /// create for the ListBox backend implementation.
-  /// @param app app supplied by the caller.
-  /// @param parent parent supplied by the caller.
-  /// @param id id supplied by the caller.
-  /// @param text text supplied by the caller.
-  /// @param x x supplied by the caller.
-  /// @param y y supplied by the caller.
-  /// @param width width supplied by the caller.
-  /// @param height height supplied by the caller.
-  /// @param items items supplied by the caller.
-  /// @param selectedIndex selectedIndex supplied by the caller.
+  /// Create an editable combo box with optional exact height.
+  /// @param app Owning MiniGui application.
+  /// @param parent Parent node or host window.
+  /// @param id Stable identifier used for lookup.
+  /// @param text Source text or initial control label.
+  /// @param x Horizontal client coordinate in pixels.
+  /// @param y Vertical client coordinate in pixels.
+  /// @param width Horizontal extent in pixels.
+  /// @param height Vertical extent in pixels.
+  /// @param items Menu records or display strings in declaration order.
+  /// @param selectedIndex Zero-based initial selection or -1 for no selection.
+  /// @param exactHeight Retain the requested control height.
   static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, exactHeight = false)
     c = _new(app, parent, id, "ListBox", text, x, y, width, height)
     Control.setItems(c, items)
@@ -9023,7 +9265,9 @@ end struct
 
 /// Native Control operations.
 struct Control
-  /// Destroys a child control subtree and removes its event bindings.
+  /// Remove a native child subtree and its event subscriptions.
+  /// @param app Owning MiniGui application.
+  /// @param root Root of the subtree to remove.
   static function destroyTree(app, root)
     if root is void or _ownsControl(app, root) == false then return false end if
     removed = []
@@ -9517,7 +9761,9 @@ struct Control
     return true
   end function
 
-  /// Reflows native descendants inside a resized content host.
+  /// Reapply stored layout rules to descendants of a resized container.
+  /// @param app Owning MiniGui application.
+  /// @param parent Parent node or host window.
   static function reflowChildren(app, parent)
     return Control._resizeChildren(app, parent)
   end function
@@ -9569,9 +9815,9 @@ struct Control
     return true
   end function
 
-  /// Applies a flat palette while retaining native button input and events.
-  /// Colors are page, normal, hover, pressed, border, foreground, and the
-  /// disabled background, border and foreground.
+  /// Assign the button's nine normal, hover, pressed and disabled colors.
+  /// @param control Live control owned by the GUI thread.
+  /// @param colors Page, normal, hover, pressed, border, foreground, disabled background, disabled border and disabled foreground.
   static function setButtonPalette(control, colors)
     if control is void or control.kind != "Button" or len(colors) != 9 then return false end if
 #if TARGET_OS == "linux"
@@ -9589,7 +9835,9 @@ struct Control
 #endif
   end function
 
-  /// Enables word wrapping for a native label.
+  /// Toggle word wrapping for a label.
+  /// @param control Live control owned by the GUI thread.
+  /// @param wrapped Enable multiline label wrapping.
   static function setTextWrap(control, wrapped)
     if control is void or control.kind != "Label" then return false end if
 #if TARGET_OS == "linux" or TARGET_OS == "minux"
@@ -9601,8 +9849,9 @@ struct Control
 #endif
   end function
 
-  /// @param control control supplied by the caller.
-  /// @param color color supplied by the caller.
+  /// Apply a foreground color to the native control.
+  /// @param control Live control owned by the GUI thread.
+  /// @param color RGB color expressed as a hex string.
   static function setForeground(control, color)
     if control is void then return false end if
     return mg_property(control.handle, "foreground", color, 0) != 0
@@ -9907,7 +10156,11 @@ struct Events
 
 end struct
 
-/// Native Dialog operations.
+/// Dispatch input until the custom dialog closes.
+/// @param dialog Custom dialog to operate on.
+/// @param onIdle Optional callback run while no input is pending.
+/// @param context Application state passed to callbacks.
+/// @param initialFocus Control to focus on entry.
 function _runCustomModal(dialog, onIdle, context, initialFocus)
 #if TARGET_OS == "linux"
   if dialog.okButton is not void then mg_dialog_default(dialog.window.handle, dialog.okButton.handle) end if
@@ -9926,12 +10179,11 @@ function _runCustomModal(dialog, onIdle, context, initialFocus)
   return 0
 end function
 
+/// Message boxes, file prompts, context menus and custom modal windows.
 struct Dialog
-  /// Finds the native owner of a dialog.
-  /// An owner-drawn surface window may not have a MiniGui application, so a
-  /// missing application or startup window yields an unowned but usable dialog.
-  /// Displays a native popup at the pointer. Items are [id, label, checked]
-  /// and id zero inserts a separator. Dismissal returns zero.
+  /// Open a menu at the pointer using records of ID, label and checked state. ID zero marks a separator. Dismissal returns zero.
+  /// @param owner Reference window for ownership or positioning.
+  /// @param items Array of [id, label, checked] entries.
   static function chooseMenu(owner, items)
 #if TARGET_OS == "linux" or TARGET_OS == "minux"
     if not Window.isOpen(owner) or len(items) == 0 then return 0 end if
@@ -9947,7 +10199,8 @@ struct Dialog
 #endif
   end function
 
-  /// @param app app supplied by the caller.
+  /// Find the native parent for a dialog, allowing an unowned prompt.
+  /// @param app Owning MiniGui application.
   static function _owner(app)
     if app is void then return 0 end if
     if app.startupWindow is void then return 0 end if
@@ -10058,12 +10311,14 @@ struct Dialog
   static function abortRetryIgnore(app, title, message)
     return Dialog.showMessage(app, title, message, "abortRetryIgnore", "warning")
   end function
-  /// Implements createCustom for Linux dialogs.
-  /// @param app app supplied by the caller.
-  /// @param id id supplied by the caller.
-  /// @param title title supplied by the caller.
-  /// @param width width supplied by the caller.
-  /// @param height height supplied by the caller.
+  /// Allocate a custom dialog window for application-defined content.
+  /// @param app Owning MiniGui application.
+  /// @param id Stable identifier used for lookup.
+  /// @param title Window or notification caption.
+  /// @param width Horizontal extent in pixels.
+  /// @param height Vertical extent in pixels.
+  /// @param clientArea Interpret dimensions as the desired client size.
+  /// @param borderless Suppress the standard caption and border.
   static function createCustom(app, id, title, width, height, clientArea = false, borderless = false)
 #if TARGET_OS == "linux"
     if clientArea and not borderless then
@@ -10134,14 +10389,16 @@ struct Dialog
     mg_show(dialog.window.handle, 0)
     return true
   end function
-  /// Runs a custom dialog with native modal ownership.
-  /// @param dialog dialog supplied by the caller.
+  /// Assign the action invoked when Enter activates the dialog default.
+  /// @param dialog Custom dialog to operate on.
+  /// @param button Action invoked by the default command.
   static function setDefault(dialog, button)
     dialog.okButton = button
     return true
   end function
 
-  /// Destroys a custom dialog and releases its child controls and bindings.
+  /// Release the custom window, child controls and bindings.
+  /// @param dialog Custom dialog to operate on.
   static function disposeCustom(dialog)
     for each control in dialog.app.controls
       if control.parent == dialog.window then Control.destroyTree(dialog.app, control) end if
@@ -10158,6 +10415,12 @@ struct Dialog
     return true
   end function
 
+  /// Dispatch input until the dialog closes. Returns the result string, cancel for no selection, or the handler error.
+  /// @param dialog Custom dialog to operate on.
+  /// @param owner Optional owner window, defaulting to the startup window.
+  /// @param onIdle Optional callback run while no input is pending.
+  /// @param context Application state passed to callbacks.
+  /// @param initialFocus Control to focus on entry.
   static function showModal(dialog, owner = void, onIdle = void, context = void, initialFocus = void)
     if dialog is void or not Window.isOpen(dialog.window) then return "cancel" end if
     dialog.result = ""

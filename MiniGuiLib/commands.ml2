@@ -1,11 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Scoped command lookup, keyboard gestures and routed input.
 package MiniGuiLib.commands;
 
-struct Command { string id; dynamic canExecute; dynamic execute; }
-struct CommandScope { dynamic parent; dynamic context; dynamic commands; }
-struct Gesture { int key; bool ctrl; bool shift; bool alt; string command; }
+/// Named action with optional availability check.
+struct Command
+{
+    /// Lookup key.
+    string id;
+    /// Predicate on context and parameter.
+    dynamic canExecute;
+    /// Action on context and parameter.
+    dynamic execute;
+}
+/// One level of command resolution.
+struct CommandScope
+{
+    /// Outer scope or null.
+    dynamic parent;
+    /// State for actions at this level.
+    dynamic context;
+    /// Commands defined in this scope.
+    dynamic commands;
+}
+/// Key combination associated with a command.
+struct Gesture
+{
+    /// Virtual key code.
+    int key;
+    /// Require Control.
+    bool ctrl;
+    /// Require Shift.
+    bool shift;
+    /// Require Alt.
+    bool alt;
+    /// Command identifier.
+    string command;
+}
 
 // Resolve from the focused control towards the active document and application.
+/// Find the nearest command by walking up through parent scopes.
+/// Returns the command and owning context, or null.
+/// @param scope First scope in the parent chain.
+/// @param id Command identifier.
 dynamic resolve(dynamic scope, string id)
 {
     while (scope != null)
@@ -19,6 +55,11 @@ dynamic resolve(dynamic scope, string id)
     return null;
 }
 
+/// Evaluate the nearest matching command's optional predicate.
+/// @param scope First scope in the parent chain.
+/// @param id Command identifier.
+/// @param parameter Argument passed to the command predicate and action.
+/// @returns True if the action is available.
 bool canExecute(dynamic scope, string id, dynamic parameter = null)
 {
     dynamic target = resolve(scope, id);
@@ -27,6 +68,11 @@ bool canExecute(dynamic scope, string id, dynamic parameter = null)
     return predicate == null || predicate(target[1], parameter);
 }
 
+/// Run a resolved command only if its predicate permits it.
+/// Returns true if the action ran.
+/// @param scope First scope in the parent chain.
+/// @param id Command identifier.
+/// @param parameter Argument passed to the command predicate and action.
 dynamic invoke(dynamic scope, string id, dynamic parameter = null)
 {
     dynamic target = resolve(scope, id);
@@ -37,6 +83,11 @@ dynamic invoke(dynamic scope, string id, dynamic parameter = null)
     return true;
 }
 
+/// Match command keystrokes while preserving ordinary text input.
+/// Returns true if a gesture invoked a command.
+/// @param scope First scope in the parent chain.
+/// @param gestures Key combinations to match in order.
+/// @param event Normalized input or window event.
 dynamic handleKey(dynamic scope, dynamic gestures, dynamic event)
 {
     if (event.kind != "key" || event.text != "") { return false; }
@@ -50,9 +101,24 @@ dynamic handleKey(dynamic scope, dynamic gestures, dynamic event)
     return false;
 }
 
-struct InputScope { dynamic parent; dynamic context; dynamic preview; dynamic bubble; }
+/// One level of routed event handling.
+struct InputScope
+{
+    /// Ancestor or null.
+    dynamic parent;
+    /// State passed to handlers.
+    dynamic context;
+    /// Root-to-target handler.
+    dynamic preview;
+    /// Target-to-root handler.
+    dynamic bubble;
+}
 
 // Preview follows root-to-target order, followed by bubbling to the root.
+/// Run preview handlers from the root down to the target.
+/// Returns true if a handler consumed the event.
+/// @param target Focused input scope.
+/// @param event Normalized input or window event.
 dynamic previewInput(dynamic target, dynamic event)
 {
     if (target == null) { return false; }
@@ -61,6 +127,10 @@ dynamic previewInput(dynamic target, dynamic event)
     return target.preview(target.context, event);
 }
 
+/// Preview input and then bubble unhandled events up the scope tree.
+/// Returns true if a handler consumed the event.
+/// @param target Focused input scope.
+/// @param event Normalized input or window event.
 dynamic routeInput(dynamic target, dynamic event)
 {
     if (previewInput(target, event)) { return true; }
