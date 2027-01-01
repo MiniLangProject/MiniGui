@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.1 - Unreleased
+
+- Document the classic runtime, MSON generator and Modern modules for Windows,
+  Linux and MinUX x64. Include all three MiniDoc 0.5.0 references in the SDK.
+- Verify coverage, warnings, file inventory and generated output in CI and
+  before packaging. Publish the checked HTML on GitHub Pages.
+- Update the platform guides and separate the MSON reference from the quick start.
+- Reserve more room for bold chart tooltip titles when recording SVG.
+
 ## 0.7.0 - 2026-12-31
 
 - Include the MinUX x64 CLI, native bridge, font notices and rebuild tools.

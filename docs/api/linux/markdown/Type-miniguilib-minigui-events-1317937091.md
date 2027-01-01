@@ -12,28 +12,61 @@ struct Events
 Native Events operations.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7687)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9956)
 
 ## Members
 
-<a id="static_method-static-method-miniguilib-minigui-events-emit-static-function-emit-control-kind-oldvalue-newvalue-miniguilib-minigui-ml-1255606147"></a>
-### _emit
+<a id="static_method-static-method-miniguilib-minigui-events-bind-static-function-bind-app-control-callback-context-kind-miniguilib-minigui-ml-1876396929"></a>
+### _bind
 
 ```ml
-static function _emit(control, kind, oldValue, newValue)
+static function _bind(app, control, callback, context, kind)
 ```
-
-_emit for the Events backend implementation.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `control` | `dynamic` | — | control supplied by the caller. |
-| `kind` | `dynamic` | — | kind supplied by the caller. |
-| `oldValue` | `dynamic` | — | oldValue supplied by the caller. |
-| `newValue` | `dynamic` | — | newValue supplied by the caller. |
+| `app` | `dynamic` | — |  |
+| `control` | `dynamic` | — |  |
+| `callback` | `dynamic` | — |  |
+| `context` | `dynamic` | — |  |
+| `kind` | `dynamic` | — |  |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7880)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10111)
+
+<a id="static_method-static-method-miniguilib-minigui-events-emit-static-function-emit-app-control-kind-oldvalue-newvalue-miniguilib-minigui-ml-298103166"></a>
+### _emit
+
+```ml
+static function _emit(app, control, kind, oldValue, newValue)
+```
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app` | `dynamic` | — |  |
+| `control` | `dynamic` | — |  |
+| `kind` | `dynamic` | — |  |
+| `oldValue` | `dynamic` | — |  |
+| `newValue` | `dynamic` | — |  |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10125)
+
+<a id="static_method-static-method-miniguilib-minigui-events-validate-static-function-validate-app-control-value-miniguilib-minigui-ml-1704951734"></a>
+### _validate
+
+```ml
+static function _validate(app, control, value)
+```
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app` | `dynamic` | — |  |
+| `control` | `dynamic` | — |  |
+| `value` | `dynamic` | — |  |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10151)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindblur-static-function-bindblur-app-control-callback-context-miniguilib-minigui-ml-1137879427"></a>
 ### bindBlur
@@ -52,7 +85,7 @@ bindBlur for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7836)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10079)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindchange-static-function-bindchange-app-control-callback-context-miniguilib-minigui-ml-1220486673"></a>
 ### bindChange
@@ -71,7 +104,7 @@ bindChange for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7770)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10025)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindchanged-static-function-bindchanged-app-control-callback-context-miniguilib-minigui-ml-785666435"></a>
 ### bindChanged
@@ -90,7 +123,7 @@ bindChanged for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7759)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10016)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindclick-static-function-bindclick-app-control-callback-context-miniguilib-minigui-ml-1176465155"></a>
 ### bindClick
@@ -109,7 +142,7 @@ bindClick for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7726)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9989)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindclicked-static-function-bindclicked-app-control-callback-context-miniguilib-minigui-ml-1715132163"></a>
 ### bindClicked
@@ -128,7 +161,7 @@ bindClicked for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7737)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9998)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindclose-static-function-bindclose-app-control-callback-context-miniguilib-minigui-ml-1048849467"></a>
 ### bindClose
@@ -147,7 +180,7 @@ bindClose for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7704)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9971)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindfocus-static-function-bindfocus-app-control-callback-context-miniguilib-minigui-ml-1848656115"></a>
 ### bindFocus
@@ -166,7 +199,7 @@ bindFocus for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7825)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10070)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindload-static-function-bindload-app-control-callback-context-miniguilib-minigui-ml-555969393"></a>
 ### bindLoad
@@ -185,7 +218,7 @@ bindLoad for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7693)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9962)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindresized-static-function-bindresized-app-control-callback-context-miniguilib-minigui-ml-751678663"></a>
 ### bindResized
@@ -204,7 +237,7 @@ bindResized for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7715)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9980)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindscrollchanged-static-function-bindscrollchanged-app-control-callback-context-miniguilib-minigui-ml-744122627"></a>
 ### bindScrollChanged
@@ -223,7 +256,7 @@ bindScrollChanged for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7814)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10061)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindselected-static-function-bindselected-app-control-callback-context-miniguilib-minigui-ml-552328163"></a>
 ### bindSelected
@@ -242,7 +275,7 @@ bindSelected for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7792)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10043)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindselectionchanged-static-function-bindselectionchanged-app-control-callback-context-miniguilib-minigui-ml-971855473"></a>
 ### bindSelectionChanged
@@ -261,7 +294,7 @@ bindSelectionChanged for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7781)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10034)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindsubmit-static-function-bindsubmit-app-control-callback-context-miniguilib-minigui-ml-199991237"></a>
 ### bindSubmit
@@ -280,7 +313,7 @@ bindSubmit for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7847)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10088)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindtextchanged-static-function-bindtextchanged-app-control-callback-context-miniguilib-minigui-ml-799711667"></a>
 ### bindTextChanged
@@ -299,7 +332,7 @@ bindTextChanged for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7748)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10007)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindvalidated-static-function-bindvalidated-app-control-callback-context-miniguilib-minigui-ml-2058014891"></a>
 ### bindValidated
@@ -318,7 +351,7 @@ bindValidated for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7869)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10106)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindvalidating-static-function-bindvalidating-app-control-callback-context-miniguilib-minigui-ml-596228435"></a>
 ### bindValidating
@@ -337,7 +370,7 @@ bindValidating for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7858)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10097)
 
 <a id="static_method-static-method-miniguilib-minigui-events-bindvaluechanged-static-function-bindvaluechanged-app-control-callback-context-miniguilib-minigui-ml-1918292755"></a>
 ### bindValueChanged
@@ -356,4 +389,4 @@ bindValueChanged for the Events backend implementation.
 | `context` | `dynamic` | — | context supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7803)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10052)

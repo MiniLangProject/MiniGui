@@ -1,5 +1,9 @@
 # Advanced controls
 
+This guide covers Windows and GTK. On MinUX, see the
+[platform guide](platforms.md). WebView, tray and advanced editor controls
+are unavailable there.
+
 The `examples/advanced-controls` application demonstrates the new controls.
 All use the usual `app, parent, id, text, x, y, width, height` constructor
 parameters unless stated otherwise. They also accept common MSON sizing,

@@ -12,31 +12,32 @@ struct ComboBox
 Native ComboBox operations.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7226)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9192)
 
 ## Members
 
-<a id="static_method-static-method-miniguilib-minigui-combobox-create-static-function-create-app-parent-id-text-x-y-width-height-items-selectedindex-miniguilib-minigui-ml-632201435"></a>
+<a id="static_method-static-method-miniguilib-minigui-combobox-create-static-function-create-app-parent-id-text-x-y-width-height-items-selectedindex-palette-void-miniguilib-minigui-ml-391044677"></a>
 ### create
 
 ```ml
-static function create(app, parent, id, text, x, y, width, height, items, selectedIndex)
+static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, palette = void)
 ```
 
-create for the ComboBox backend implementation.
+Create a drop-down list with an optional owner-drawn palette.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `app` | `dynamic` | — | app supplied by the caller. |
-| `parent` | `dynamic` | — | parent supplied by the caller. |
-| `id` | `dynamic` | — | id supplied by the caller. |
-| `text` | `dynamic` | — | text supplied by the caller. |
-| `x` | `dynamic` | — | x supplied by the caller. |
-| `y` | `dynamic` | — | y supplied by the caller. |
-| `width` | `dynamic` | — | width supplied by the caller. |
-| `height` | `dynamic` | — | height supplied by the caller. |
-| `items` | `dynamic` | — | items supplied by the caller. |
-| `selectedIndex` | `dynamic` | — | selectedIndex supplied by the caller. |
+| `app` | `dynamic` | — | Owning MiniGui application. |
+| `parent` | `dynamic` | — | Parent node or host window. |
+| `id` | `dynamic` | — | Stable identifier used for lookup. |
+| `text` | `dynamic` | — | Source text or initial control label. |
+| `x` | `dynamic` | — | Horizontal client coordinate in pixels. |
+| `y` | `dynamic` | — | Vertical client coordinate in pixels. |
+| `width` | `dynamic` | — | Horizontal extent in pixels. |
+| `height` | `dynamic` | — | Vertical extent in pixels. |
+| `items` | `dynamic` | — | Menu records or display strings in declaration order. |
+| `selectedIndex` | `dynamic` | — | Zero-based initial selection or -1 for no selection. |
+| `palette` | `dynamic` | <code>void</code> | Optional custom colors for the drop-down list. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7238)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9205)

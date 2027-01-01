@@ -1,6 +1,7 @@
 param(
   [string]$Version = "",
   [string]$Compiler = "",
+  [string]$MiniDoc = $env:MINIDOC_EXE,
   [string]$CompilerVersion = "",
   [string]$OutputDir = "",
   [switch]$IncludeLinux,
@@ -61,6 +62,18 @@ if ($CompilerVersion -eq "") {
   $CompilerVersion = $match.Groups[1].Value
 }
 
+$CompilerRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $Compiler))
+while (-not (Test-Path -LiteralPath (Join-Path $CompilerRoot 'std'))) {
+  $compilerParent = Split-Path -Parent $CompilerRoot
+  if (-not $compilerParent -or $compilerParent -eq $CompilerRoot) {
+    throw "Cannot locate matching standard-library sources for compiler: $Compiler"
+  }
+  $CompilerRoot = $compilerParent
+}
+& (Join-Path $PSScriptRoot 'generate_minidoc.ps1') -Check -Target all -MiniDoc $MiniDoc -CompilerRoot $CompilerRoot
+$apiRevision = (& git -C $Root log -1 --format=%H -- minidoc.toml MiniGuiLib 'tools/*.ml' 'tools/*.ml2').Trim()
+if ($LASTEXITCODE -ne 0) { throw 'Cannot identify MiniGui API revision' }
+
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $DistRoot = [System.IO.Path]::GetFullPath($OutputDir)
 if ($PackageDir.StartsWith(($DistRoot.TrimEnd("\") + "\"), [System.StringComparison]::OrdinalIgnoreCase) -eq $false) {
@@ -80,14 +93,6 @@ New-Item -ItemType Directory -Force -Path $PackageDir | Out-Null
 
 $ToolExe = Join-Path $Root "tools\minigui.exe"
 $ToolSource = Join-Path $Root "tools\minigui.ml"
-$CompilerRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $Compiler))
-while (-not (Test-Path -LiteralPath (Join-Path $CompilerRoot 'std'))) {
-  $compilerParent = Split-Path -Parent $CompilerRoot
-  if (-not $compilerParent -or $compilerParent -eq $CompilerRoot) {
-    throw "Cannot locate matching standard-library sources for compiler: $Compiler"
-  }
-  $CompilerRoot = $compilerParent
-}
 if ($Compiler -like "*.py") {
   Invoke-Capture "py" @("-3.14", $Compiler, $ToolSource, $ToolExe, "-I", $Root, "-I", $CompilerRoot, "--subsystem", "console")
 } else {
@@ -113,6 +118,7 @@ Copy-Path (Join-Path $Root "examples/presentation-surface") (Join-Path $PackageD
 New-Item -ItemType Directory -Force -Path (Join-Path $PackageDir "tools") | Out-Null
 Copy-Path $ToolExe (Join-Path $PackageDir "tools\minigui.exe")
 Copy-Path $ToolSource (Join-Path $PackageDir "tools\minigui.ml")
+Copy-Path (Join-Path $Root "tools/api_docs.py") (Join-Path $PackageDir "tools/api_docs.py")
 Copy-Path (Join-Path $Root "tools/generate_minidoc.ps1") (Join-Path $PackageDir "tools/generate_minidoc.ps1")
 Copy-Path (Join-Path $Root "tests/minigui/gui_parity.py") (Join-Path $PackageDir "tests/minigui/gui_parity.py")
 # Keep the guide's runnable examples and test runners together, without local caches.
@@ -132,7 +138,7 @@ if ($IncludeLinux) {
 if ($IncludeMinux) {
   $MinuxTool = Join-Path $PackageDir "tools/minigui-minux"
   if ($Compiler -like "*.py") {
-    Invoke-Capture "python" @($Compiler, $ToolSource, $MinuxTool, "-I", $Root, "-I", $CompilerRoot, "--target", "minux-x64", "--pack")
+    Invoke-Capture "py" @("-3.14", $Compiler, $ToolSource, $MinuxTool, "-I", $Root, "-I", $CompilerRoot, "--target", "minux-x64", "--pack")
   } else {
     Invoke-Capture $Compiler @($ToolSource, $MinuxTool, "-I", $Root, "-I", $CompilerRoot, "--target", "minux-x64", "--pack")
   }
@@ -142,7 +148,7 @@ if ($IncludeMinux) {
 }
 
 Copy-Path (Join-Path $Root "native") (Join-Path $PackageDir "native")
-foreach ($temporary in @(Get-ChildItem -LiteralPath $PackageDir -Recurse -Directory | Where-Object Name -In @('build','tmp'))) {
+foreach ($temporary in @(Get-ChildItem -LiteralPath $PackageDir -Recurse -Directory | Where-Object Name -In @('build','tmp','__pycache__'))) {
   $resolvedTemporary = [IO.Path]::GetFullPath($temporary.FullName)
   if (-not $resolvedTemporary.StartsWith($PackageDir.TrimEnd('\')+'\', [StringComparison]::OrdinalIgnoreCase)) {
     throw "Refusing to remove temporary directory outside package: $resolvedTemporary"
@@ -167,7 +173,7 @@ Get-ChildItem -LiteralPath (Join-Path $PackageDir 'build/native') -File -Recurse
   $relative = $_.FullName.Substring($PackageDir.TrimEnd('\').Length + 1).Replace('\','/')
   $runtimeHashes[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 }
-@{ version=$Version; sourceRevision=$packageRevision; testedCompilerVersion=$CompilerVersion; runtimeSha256=$runtimeHashes } |
+@{ version=$Version; sourceRevision=$packageRevision; apiRevision=$apiRevision; miniDocVersion="0.5.0"; testedCompilerVersion=$CompilerVersion; runtimeSha256=$runtimeHashes } |
   ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $PackageDir 'BUILD_INFO.json') -Encoding UTF8
 Compress-Archive -Path (Join-Path $PackageDir "*") -DestinationPath $ZipPath -Force
 $hash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()

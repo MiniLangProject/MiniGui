@@ -1,5 +1,8 @@
 # Native bootstrap process backend
 
+This launcher guide covers the Windows and Linux implementations.
+For MinUX application deployment use the [desktop channel](platforms.md).
+
 `MiniGuiLib/process_native.ml2` is a small standalone native backend for an
 application that deploys shared libraries in an adjacent plugin directory.
 It imports standard-library facilities only, so a launcher may compile this

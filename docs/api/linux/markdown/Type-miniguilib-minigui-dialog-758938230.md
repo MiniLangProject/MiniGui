@@ -9,10 +9,10 @@
 struct Dialog
 ```
 
-Native Dialog operations.
+Message boxes, file prompts, context menus and custom modal windows.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7900)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10183)
 
 ## Members
 
@@ -23,14 +23,14 @@ Native Dialog operations.
 static function _owner(app)
 ```
 
-Finds the native owner of a dialog.
+Find the native parent for a dialog, allowing an unowned prompt.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `app` | `dynamic` | — | app supplied by the caller. |
+| `app` | `dynamic` | — | Owning MiniGui application. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7903)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10204)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-abortretryignore-static-function-abortretryignore-app-title-message-miniguilib-minigui-ml-662816968"></a>
 ### abortRetryIgnore
@@ -48,7 +48,24 @@ Implements abortRetryIgnore for Linux dialogs.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8009)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10311)
+
+<a id="static_method-static-method-miniguilib-minigui-dialog-choosemenu-static-function-choosemenu-owner-items-miniguilib-minigui-ml-1807452253"></a>
+### chooseMenu
+
+```ml
+static function chooseMenu(owner, items)
+```
+
+Open a menu at the pointer using records of ID, label and checked state. ID zero marks a separator. Dismissal returns zero.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `owner` | `dynamic` | — | Reference window for ownership or positioning. |
+| `items` | `dynamic` | — | Array of [id, label, checked] entries. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10187)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-close-static-function-close-dialog-result-miniguilib-minigui-ml-1280988937"></a>
 ### close
@@ -65,7 +82,7 @@ Ends a custom modal dialog without destroying its content.
 | `result` | `dynamic` | — | result supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8077)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10387)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-confirm-static-function-confirm-app-title-message-miniguilib-minigui-ml-598608940"></a>
 ### confirm
@@ -83,27 +100,29 @@ Returns true only when the user confirms.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7920)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10222)
 
-<a id="static_method-static-method-miniguilib-minigui-dialog-createcustom-static-function-createcustom-app-id-title-width-height-miniguilib-minigui-ml-671246221"></a>
+<a id="static_method-static-method-miniguilib-minigui-dialog-createcustom-static-function-createcustom-app-id-title-width-height-clientarea-false-borderless-false-miniguilib-minigui-ml-15289542"></a>
 ### createCustom
 
 ```ml
-static function createCustom(app, id, title, width, height)
+static function createCustom(app, id, title, width, height, clientArea = false, borderless = false)
 ```
 
-Implements createCustom for Linux dialogs.
+Allocate a custom dialog window for application-defined content.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `app` | `dynamic` | — | app supplied by the caller. |
-| `id` | `dynamic` | — | id supplied by the caller. |
-| `title` | `dynamic` | — | title supplied by the caller. |
-| `width` | `dynamic` | — | width supplied by the caller. |
-| `height` | `dynamic` | — | height supplied by the caller. |
+| `app` | `dynamic` | — | Owning MiniGui application. |
+| `id` | `dynamic` | — | Stable identifier used for lookup. |
+| `title` | `dynamic` | — | Window or notification caption. |
+| `width` | `dynamic` | — | Horizontal extent in pixels. |
+| `height` | `dynamic` | — | Vertical extent in pixels. |
+| `clientArea` | `dynamic` | <code>false</code> | Interpret dimensions as the desired client size. |
+| `borderless` | `dynamic` | <code>false</code> | Suppress the standard caption and border. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8018)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10322)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-createinput-static-function-createinput-app-id-title-prompt-defaultvalue-width-miniguilib-minigui-ml-1295018710"></a>
 ### createInput
@@ -124,7 +143,23 @@ Implements createInput for Linux dialogs.
 | `width` | `dynamic` | — | width supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8029)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10339)
+
+<a id="static_method-static-method-miniguilib-minigui-dialog-disposecustom-static-function-disposecustom-dialog-miniguilib-minigui-ml-602120218"></a>
+### disposeCustom
+
+```ml
+static function disposeCustom(dialog)
+```
+
+Release the custom window, child controls and bindings.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dialog` | `dynamic` | — | Custom dialog to operate on. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10402)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-errormessage-static-function-errormessage-app-title-message-miniguilib-minigui-ml-888258862"></a>
 ### errorMessage
@@ -142,7 +177,28 @@ Implements errorMessage for Linux dialogs.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7974)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10276)
+
+<a id="static_method-static-method-miniguilib-minigui-dialog-filewithpath-static-function-filewithpath-app-title-filter-savedialog-initialpath-extension-miniguilib-minigui-ml-1195159896"></a>
+### fileWithPath
+
+```ml
+static function fileWithPath(app, title, filter, saveDialog, initialPath, extension)
+```
+
+Native file dialog with a suggested path, extension and unchanged CWD. Cancellation returns an empty string; the initial path may name a folder, an existing file or, when saving, a new file in an existing folder.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app` | `dynamic` | — | app supplied by the caller. |
+| `title` | `dynamic` | — | title supplied by the caller. |
+| `filter` | `dynamic` | — | MiniGui filter string such as "Text files (*.txt)\|*.txt". |
+| `saveDialog` | `dynamic` | — | saveDialog supplied by the caller. |
+| `initialPath` | `dynamic` | — | initialPath supplied by the caller. |
+| `extension` | `dynamic` | — | Default extension appended to a save name without one. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10483)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-getresult-static-function-getresult-dialog-miniguilib-minigui-ml-1311561314"></a>
 ### getResult
@@ -158,7 +214,7 @@ Implements getResult for Linux dialogs.
 | `dialog` | `dynamic` | — | dialog supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8061)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10371)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-getvalue-static-function-getvalue-dialog-miniguilib-minigui-ml-2137203328"></a>
 ### getValue
@@ -174,7 +230,7 @@ Implements getValue for Linux dialogs.
 | `dialog` | `dynamic` | — | dialog supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8054)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10364)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-info-static-function-info-app-title-message-miniguilib-minigui-ml-133940052"></a>
 ### info
@@ -192,7 +248,7 @@ Implements info for Linux dialogs.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7960)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10262)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-pickcolor-static-function-pickcolor-app-title-initialcolor-miniguilib-minigui-ml-1616571858"></a>
 ### pickColor
@@ -210,7 +266,7 @@ Opens the native pickColor dialog.
 | `initialColor` | `dynamic` | — | initialColor supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8125)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10469)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-pickfolder-static-function-pickfolder-app-title-miniguilib-minigui-ml-497446665"></a>
 ### pickFolder
@@ -227,7 +283,7 @@ Opens the native pickFolder dialog.
 | `title` | `dynamic` | — | title supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8116)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10460)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-pickopenfile-static-function-pickopenfile-app-title-filter-miniguilib-minigui-ml-697429695"></a>
 ### pickOpenFile
@@ -245,7 +301,7 @@ Opens the native pickOpenFile dialog.
 | `filter` | `dynamic` | — | filter supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8099)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10443)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-picksavefile-static-function-picksavefile-app-title-filter-miniguilib-minigui-ml-344312933"></a>
 ### pickSaveFile
@@ -263,7 +319,7 @@ Opens the native pickSaveFile dialog.
 | `filter` | `dynamic` | — | filter supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8108)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10452)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-question-static-function-question-app-title-message-miniguilib-minigui-ml-1509293812"></a>
 ### question
@@ -281,7 +337,7 @@ Implements question for Linux dialogs.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7981)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10283)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-resultname-static-function-resultname-code-miniguilib-minigui-ml-109138141"></a>
 ### resultName
@@ -297,7 +353,7 @@ Implements resultName for Linux dialogs.
 | `code` | `dynamic` | — | code supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7946)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10248)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-retrycancel-static-function-retrycancel-app-title-message-miniguilib-minigui-ml-466623524"></a>
 ### retryCancel
@@ -315,7 +371,24 @@ Implements retryCancel for Linux dialogs.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8002)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10304)
+
+<a id="static_method-static-method-miniguilib-minigui-dialog-setdefault-static-function-setdefault-dialog-button-miniguilib-minigui-ml-2121355420"></a>
+### setDefault
+
+```ml
+static function setDefault(dialog, button)
+```
+
+Assign the action invoked when Enter activates the dialog default.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dialog` | `dynamic` | — | Custom dialog to operate on. |
+| `button` | `dynamic` | — | Action invoked by the default command. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10395)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-setvalue-static-function-setvalue-dialog-value-miniguilib-minigui-ml-420652195"></a>
 ### setValue
@@ -332,7 +405,7 @@ Implements setValue for Linux dialogs.
 | `value` | `dynamic` | — | value supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8068)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10378)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-showerror-static-function-showerror-app-title-message-miniguilib-minigui-ml-1379798868"></a>
 ### showError
@@ -350,7 +423,7 @@ Shows a native error message.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7941)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10243)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-showinfo-static-function-showinfo-app-title-message-miniguilib-minigui-ml-1643086678"></a>
 ### showInfo
@@ -368,7 +441,7 @@ Shows a native info message.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7927)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10229)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-showinput-static-function-showinput-app-title-prompt-defaultvalue-miniguilib-minigui-ml-1039424635"></a>
 ### showInput
@@ -387,7 +460,7 @@ Implements showInput for Linux dialogs.
 | `defaultValue` | `dynamic` | — | defaultValue supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8046)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10356)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-showmessage-static-function-showmessage-app-title-message-buttons-icon-miniguilib-minigui-ml-1675846092"></a>
 ### showMessage
@@ -407,23 +480,27 @@ Shows a native message dialog and returns a named result.
 | `icon` | `dynamic` | — | icon supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7913)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10215)
 
-<a id="static_method-static-method-miniguilib-minigui-dialog-showmodal-static-function-showmodal-dialog-miniguilib-minigui-ml-917583810"></a>
+<a id="static_method-static-method-miniguilib-minigui-dialog-showmodal-static-function-showmodal-dialog-owner-void-onidle-void-context-void-initialfocus-void-miniguilib-minigui-ml-1656243577"></a>
 ### showModal
 
 ```ml
-static function showModal(dialog)
+static function showModal(dialog, owner = void, onIdle = void, context = void, initialFocus = void)
 ```
 
-Runs a custom dialog with native modal ownership.
+Dispatch input until the dialog closes. Returns the result string, cancel for no selection, or the handler error.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `dialog` | `dynamic` | — | dialog supplied by the caller. |
+| `dialog` | `dynamic` | — | Custom dialog to operate on. |
+| `owner` | `dynamic` | <code>void</code> | Optional owner window, defaulting to the startup window. |
+| `onIdle` | `dynamic` | <code>void</code> | Optional callback run while no input is pending. |
+| `context` | `dynamic` | <code>void</code> | Application state passed to callbacks. |
+| `initialFocus` | `dynamic` | <code>void</code> | Control to focus on entry. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8084)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10424)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-showwarning-static-function-showwarning-app-title-message-miniguilib-minigui-ml-869786756"></a>
 ### showWarning
@@ -441,7 +518,7 @@ Shows a native warning message.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7934)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10236)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-warning-static-function-warning-app-title-message-miniguilib-minigui-ml-406805796"></a>
 ### warning
@@ -459,7 +536,7 @@ Implements warning for Linux dialogs.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7967)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10269)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-yesno-static-function-yesno-app-title-message-miniguilib-minigui-ml-94362612"></a>
 ### yesNo
@@ -477,7 +554,7 @@ Implements yesNo for Linux dialogs.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7988)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10290)
 
 <a id="static_method-static-method-miniguilib-minigui-dialog-yesnocancel-static-function-yesnocancel-app-title-message-miniguilib-minigui-ml-1637556960"></a>
 ### yesNoCancel
@@ -495,4 +572,4 @@ Implements yesNoCancel for Linux dialogs.
 | `message` | `dynamic` | — | message supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7995)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10297)

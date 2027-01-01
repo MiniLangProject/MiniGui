@@ -12,31 +12,32 @@ struct ListBox
 Native ListBox operations.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7270)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9244)
 
 ## Members
 
-<a id="static_method-static-method-miniguilib-minigui-listbox-create-static-function-create-app-parent-id-text-x-y-width-height-items-selectedindex-miniguilib-minigui-ml-109812085"></a>
+<a id="static_method-static-method-miniguilib-minigui-listbox-create-static-function-create-app-parent-id-text-x-y-width-height-items-selectedindex-exactheight-false-miniguilib-minigui-ml-970333563"></a>
 ### create
 
 ```ml
-static function create(app, parent, id, text, x, y, width, height, items, selectedIndex)
+static function create(app, parent, id, text, x, y, width, height, items, selectedIndex, exactHeight = false)
 ```
 
-create for the ListBox backend implementation.
+Create an editable combo box with optional exact height.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `app` | `dynamic` | — | app supplied by the caller. |
-| `parent` | `dynamic` | — | parent supplied by the caller. |
-| `id` | `dynamic` | — | id supplied by the caller. |
-| `text` | `dynamic` | — | text supplied by the caller. |
-| `x` | `dynamic` | — | x supplied by the caller. |
-| `y` | `dynamic` | — | y supplied by the caller. |
-| `width` | `dynamic` | — | width supplied by the caller. |
-| `height` | `dynamic` | — | height supplied by the caller. |
-| `items` | `dynamic` | — | items supplied by the caller. |
-| `selectedIndex` | `dynamic` | — | selectedIndex supplied by the caller. |
+| `app` | `dynamic` | — | Owning MiniGui application. |
+| `parent` | `dynamic` | — | Parent node or host window. |
+| `id` | `dynamic` | — | Stable identifier used for lookup. |
+| `text` | `dynamic` | — | Source text or initial control label. |
+| `x` | `dynamic` | — | Horizontal client coordinate in pixels. |
+| `y` | `dynamic` | — | Vertical client coordinate in pixels. |
+| `width` | `dynamic` | — | Horizontal extent in pixels. |
+| `height` | `dynamic` | — | Vertical extent in pixels. |
+| `items` | `dynamic` | — | Menu records or display strings in declaration order. |
+| `selectedIndex` | `dynamic` | — | Zero-based initial selection or -1 for no selection. |
+| `exactHeight` | `dynamic` | <code>false</code> | Retain the requested control height. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7282)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9257)

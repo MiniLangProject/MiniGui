@@ -3,9 +3,9 @@
 MiniGui keeps the declarative UI format separate from MiniLang compiler syntax.
 Applications describe their windows in JSON-based `.mson` files, the generator
 emits readable MiniLang source, and `MiniGuiLib/minigui.ml` supplies the native
-Windows x64 or Linux x64 runtime.
+Windows, Linux or MinUX x64 runtime.
 
-The implementation uses current MiniLang Compiler 1.2.6 features and standard
+The implementation uses MiniLang Compiler 1.3.49 features and standard
 library facilities:
 
 - `package` and `import` for multi-file programs.
@@ -25,6 +25,11 @@ Windows widgets use `native/windows/minigui_extra.cpp`. Linux uses
 `native/linux/minigui_gtk.c`, a GTK bridge with an event queue. The GTK callbacks
 never call MiniLang directly: `Application.pump` consumes events on the UI thread.
 
+MinUX uses the desktop snapshot and command protocol. The shared library
+composites surface pixels, controls and modal panels in one owner window.
+Keep stdout available for desktop frames. See [platforms](platforms.md)
+for bridge installation, input limits and font notices.
+
 ## Build-time flow
 
 ```text
@@ -32,7 +37,7 @@ app.mson + app.ml
   -> tools/minigui.exe validate/generate/build
   -> deterministic generated MiniLang source
   -> selected Python or self-hosted compiler + MiniGuiLib/minigui.ml
-  -> Windows x64 PE or Linux x64 ELF executable + native bridge library
+  -> Windows x64 PE or Linux/MinUX x64 ELF executable + native bridge library
 ```
 
 MSON is parsed only during generation. The generated file imports the
@@ -164,3 +169,17 @@ TrayIcon uses AppIndicator or Shell_NotifyIcon.
 The native browser engines and widgets keep UI-thread affinity.
 
 See [platforms](platforms.md) for build/deployment details and tested coverage.
+
+## Performance and resource lifetime
+
+Append-heavy MSON parsing and source generation use geometrically growing
+buffers and materialize ordinary arrays only at API boundaries. This keeps
+large declarative interfaces linear instead of repeatedly copying every
+previous node or output line. Small scalar helpers that remain hot during
+layout and native buffer access are explicitly inlineable.
+
+The message loop handles normal resizing through `WM_SIZE`; its fallback timer
+continues to cover native-window edge cases, while redundant polling after
+every dispatched message is avoided. MiniGui owns style brushes and tooltip
+windows: replacing a color or tooltip releases the previous native resource,
+and leaving the application loop releases all remaining MiniGui-owned handles.

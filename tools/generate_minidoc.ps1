@@ -3,7 +3,7 @@
 
 [CmdletBinding()]
 param([string]$MiniDoc, [string]$CompilerRoot, [switch]$Check,
-      [ValidateSet('windows-x64', 'linux-x64')][string]$Target = 'windows-x64')
+      [ValidateSet('windows-x64', 'linux-x64', 'minux-x64', 'all')][string]$Target = 'all')
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -23,15 +23,7 @@ if ([string]::IsNullOrWhiteSpace($CompilerRoot)) {
 }
 if ([string]::IsNullOrWhiteSpace($CompilerRoot)) { throw 'MiniLang compiler root was not found. Pass -CompilerRoot or set MINILANG_ROOT.' }
 
-$arguments = @('--config', (Join-Path $repo 'minidoc.toml'), '-I', ([IO.Path]::GetFullPath($CompilerRoot)))
-$arguments += @('--target', $Target)
-if ($Target -eq 'linux-x64') {
-    $arguments += @('--html-out', (Join-Path $repo 'docs/api/linux/html'), '--md-out', (Join-Path $repo 'docs/api/linux/markdown'))
-}
+$arguments = @((Join-Path $repo 'tools/api_docs.py'), '--minidoc', $MiniDoc, '--compiler-root', $CompilerRoot, '--target', $Target)
 if ($Check) { $arguments += '--check' }
-Push-Location $repo
-try {
-    & $MiniDoc @arguments
-    if ($LASTEXITCODE -ne 0) { throw "MiniDoc failed with exit code $LASTEXITCODE." }
-}
-finally { Pop-Location }
+& python @arguments
+if ($LASTEXITCODE -ne 0) { throw "API documentation failed with exit code $LASTEXITCODE." }

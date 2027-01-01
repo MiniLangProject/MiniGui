@@ -12,7 +12,7 @@ struct NumberBox
 Native NumberBox operations.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6610)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8516)
 
 ## Members
 
@@ -41,4 +41,4 @@ create for the NumberBox backend implementation.
 | `step` | `dynamic` | — | step supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6624)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8530)

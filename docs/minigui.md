@@ -1,28 +1,32 @@
 # MiniGui user guide
 
 MiniGui describes MiniLang desktop UIs in JSON `.mson` files and keeps
-application logic in normal `.ml` files. Windows x64 uses Win32; Linux x64 uses
-GTK 3. Use the current MiniLang Compiler 1.2.5 checkout with the Linux C-string
-return fix. Both the Python and self-hosted compilers are supported.
-
-See [platform builds and deployment](platforms.md) and [advanced controls](advanced-controls.md).
+application logic in normal `.ml` files. MiniGui 0.7.1 targets Win32, GTK 3 and
+the MinUX desktop on x64. These examples use MiniLang 1.3.49 and its matching
+standard library. See [platform builds and deployment](platforms.md),
+the [MSON and runtime reference](mson-reference.md) and
+[advanced controls](advanced-controls.md).
 
 ## CLI
 
-MiniGui is expected to live next to a MiniLang compiler checkout. The examples
-use the faster Python compiler at `..\MiniLangCompilerPy\mlc_win64.py`; use
-`--compiler <path>` to override that.
+Run the following commands at the project root with a sibling
+`MiniLangCompilerPy` checkout. Skip the first line if using a prebuilt SDK.
+For a source build, [build the native bridge](platforms.md#native-dependencies)
+before compiling the application. Use `--compiler` to select a self-hosted
+executable instead of the Python script.
 
 ```powershell
 py -3.14 ..\MiniLangCompilerPy\mlc_win64.py .\tools\minigui.ml .\tools\minigui.exe -I . -I ..\MiniLangCompilerPy
 .\tools\minigui.exe validate .\examples\hello-gui\app.mson
 .\tools\minigui.exe generate .\examples\hello-gui\app.mson --output .\examples\hello-gui\build\app.gui.ml
-.\tools\minigui.exe build .\examples\hello-gui\app.mson --output .\examples\hello-gui\build\hello-gui.exe
+.\tools\minigui.exe build .\examples\hello-gui\app.mson --output .\examples\hello-gui\build\hello-gui.exe --compiler ..\MiniLangCompilerPy\mlc_win64.py --library-dir .
 .\examples\control-gallery\build.ps1
 ```
 
-Useful options:
+Useful options include the following.
 
+- `--target windows-x64|linux-x64|minux-x64` chooses the application target.
+- `--library-dir <dir>` selects the directory containing `MiniGuiLib` and `build/native`.
 - `--code-behind <file>` overrides the `codeBehind` property.
 - `--output <file>` writes generated `.ml` or final `.exe`.
 - `--generated-dir <dir>` controls the generated source directory for `build`.
@@ -31,7 +35,7 @@ Useful options:
 - `--no-compile` makes `build` stop after generation.
 - `--keep-generated` preserves generated files.
 
-`build` starts the selected compiler directly with `CreateProcessW`; arguments
+On Windows, `build` starts the selected compiler directly with `CreateProcessW`; arguments
 are quoted according to the Windows CRT rules and are never interpreted by a
 command shell. The CLI also discovers the selected compiler's standard-library
 root, so a Python compiler script and a self-hosted compiler executable can be
@@ -221,7 +225,7 @@ deterministic generation. If both compilers are available, the suite verifies
 byte-identical Python/self-hosted CLI builds and generated source, then performs
 a self-hosted application build and runtime smoke test.
 
-For a 3,000-label synthetic input (about 202 KiB), the optimized parser and
+In an earlier performance audit with a 3,000-label synthetic input (about 202 KiB), the optimized parser and
 generator reduced median generation time from 1,844.81 ms to 222.80 ms and peak
 working set from 157.48 MiB to 43.70 MiB over five paired Windows x64 runs.
 Generated output remained byte-identical.

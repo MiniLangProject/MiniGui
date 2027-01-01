@@ -12,7 +12,7 @@ struct Chart
 Native Chart operations.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8379)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10747)
 
 ## Members
 
@@ -30,7 +30,7 @@ Clears retained drawing commands.
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8395)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10763)
 
 <a id="static_method-static-method-miniguilib-minigui-chart-create-static-function-create-app-parent-id-text-x-y-width-height-miniguilib-minigui-ml-509320881"></a>
 ### create
@@ -53,7 +53,7 @@ Creates a native Chart control.
 | `height` | `dynamic` | — | height supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8389)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10757)
 
 <a id="static_method-static-method-miniguilib-minigui-chart-setvalues-static-function-setvalues-control-values-charttype-color-miniguilib-minigui-ml-773549670"></a>
 ### setValues
@@ -72,4 +72,4 @@ Draws a bar or line chart from nonnegative numeric values.
 | `color` | `dynamic` | — | color supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8404)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10772)

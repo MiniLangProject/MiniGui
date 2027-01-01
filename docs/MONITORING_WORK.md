@@ -1,5 +1,8 @@
 # Monitoring work log
 
+This file records past validation milestones. See the [current monitoring
+guide](MONITORING.md) and [documentation checks](documentation.md) for 0.7.1.
+
 ## Windows counters
 Added pull-only Win64 process, thread, stack and system diagnostics and a MiniLang smoke test.
 Source reviewed. Not compiled or tested yet. No runtime failure observed.

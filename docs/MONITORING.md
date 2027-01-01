@@ -1,5 +1,10 @@
 # Process diagnostics and charts
 
+The counters use Windows APIs or Linux procfs. On MinUX,
+`diagnostics.available()` returns `false`. Supply your own samples to the
+history and chart modules. The [gallery image](images/charts.png) was rendered
+from the [SVG recording test](../tests/presentation/chart_gallery.ml2).
+
 All entry points use MiniLang Modern. The presentation surface works in
 the Windows system-only build. No extension-control DLL, timer, sampler
 thread, global history or change to the event loop is required.

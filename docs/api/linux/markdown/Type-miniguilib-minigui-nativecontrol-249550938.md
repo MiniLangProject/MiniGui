@@ -12,7 +12,7 @@ struct NativeControl
 Runtime NativeControl data.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6065)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7757)
 
 ## Members
 
@@ -26,7 +26,7 @@ baseClientHeight
 Stores the base client height value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6113)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7805)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-baseclientwidth-baseclientwidth-miniguilib-minigui-ml-2080015913"></a>
 ### baseClientWidth
@@ -38,7 +38,7 @@ baseClientWidth
 Stores the base client width value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6111)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7803)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-baseheight-baseheight-miniguilib-minigui-ml-227077849"></a>
 ### baseHeight
@@ -50,7 +50,7 @@ baseHeight
 Stores the base height value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6109)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7801)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-baseparentheight-baseparentheight-miniguilib-minigui-ml-185063441"></a>
 ### baseParentHeight
@@ -62,7 +62,7 @@ baseParentHeight
 Stores the base parent height value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6119)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7811)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-baseparentwidth-baseparentwidth-miniguilib-minigui-ml-627059445"></a>
 ### baseParentWidth
@@ -74,7 +74,7 @@ baseParentWidth
 Stores the base parent width value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6117)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7809)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-basewidth-basewidth-miniguilib-minigui-ml-436177261"></a>
 ### baseWidth
@@ -86,7 +86,7 @@ baseWidth
 Stores the base width value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6107)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7799)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-basex-basex-miniguilib-minigui-ml-1427742029"></a>
 ### baseX
@@ -98,7 +98,7 @@ baseX
 Stores the base x value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6103)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7795)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-basey-basey-miniguilib-minigui-ml-2042637897"></a>
 ### baseY
@@ -110,7 +110,19 @@ baseY
 Stores the base y value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6105)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7797)
+
+<a id="field-field-miniguilib-minigui-nativecontrol-children-children-miniguilib-minigui-ml-1322734623"></a>
+### children
+
+```ml
+children
+```
+
+Stores the direct children in creation order for resize traversal.
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7815)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-enabled-enabled-miniguilib-minigui-ml-1998706737"></a>
 ### enabled
@@ -122,7 +134,7 @@ enabled
 Stores the enabled value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6087)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7779)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-handle-handle-miniguilib-minigui-ml-253744713"></a>
 ### handle
@@ -134,7 +146,7 @@ handle
 Stores the handle value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6071)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7763)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-height-height-miniguilib-minigui-ml-1768060891"></a>
 ### height
@@ -146,7 +158,7 @@ height
 Stores the height value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6083)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7775)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-id-id-miniguilib-minigui-ml-2048645343"></a>
 ### id
@@ -158,7 +170,7 @@ id
 Stores the id value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6067)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7759)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-kind-kind-miniguilib-minigui-ml-872768969"></a>
 ### kind
@@ -170,7 +182,7 @@ kind
 Stores the kind value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6069)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7761)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-largestep-largestep-miniguilib-minigui-ml-820656101"></a>
 ### largeStep
@@ -182,7 +194,7 @@ largeStep
 Stores the large step value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6101)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7793)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-lastselection-lastselection-miniguilib-minigui-ml-1164817649"></a>
 ### lastSelection
@@ -194,7 +206,7 @@ lastSelection
 Stores the last selection value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6091)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7783)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-lasttext-lasttext-miniguilib-minigui-ml-844015247"></a>
 ### lastText
@@ -206,7 +218,19 @@ lastText
 Stores the last text value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6089)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7781)
+
+<a id="field-field-miniguilib-minigui-nativecontrol-layout-layout-miniguilib-minigui-ml-655705097"></a>
+### layout
+
+```ml
+layout
+```
+
+Stores the layout override used when the parent resizes.
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7813)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-nativeid-nativeid-miniguilib-minigui-ml-394989265"></a>
 ### nativeId
@@ -218,7 +242,19 @@ nativeId
 Stores the native id value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6073)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7765)
+
+<a id="field-field-miniguilib-minigui-nativecontrol-ownerapp-ownerapp-miniguilib-minigui-ml-881039433"></a>
+### ownerApp
+
+```ml
+ownerApp
+```
+
+Stores the application that owns a top-level window.
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7817)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-parent-parent-miniguilib-minigui-ml-2096923861"></a>
 ### parent
@@ -230,7 +266,7 @@ parent
 Stores the parent value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6115)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7807)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-scrollmax-scrollmax-miniguilib-minigui-ml-1893700161"></a>
 ### scrollMax
@@ -242,7 +278,7 @@ scrollMax
 Stores the scroll max value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6095)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7787)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-scrollmin-scrollmin-miniguilib-minigui-ml-323733877"></a>
 ### scrollMin
@@ -254,7 +290,7 @@ scrollMin
 Stores the scroll min value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6093)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7785)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-scrollvalue-scrollvalue-miniguilib-minigui-ml-865284905"></a>
 ### scrollValue
@@ -266,7 +302,7 @@ scrollValue
 Stores the scroll value value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6097)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7789)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-smallstep-smallstep-miniguilib-minigui-ml-781133221"></a>
 ### smallStep
@@ -278,7 +314,7 @@ smallStep
 Stores the small step value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6099)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7791)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-text-text-miniguilib-minigui-ml-1445963991"></a>
 ### text
@@ -290,7 +326,7 @@ text
 Stores the text value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6075)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7767)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-visible-visible-miniguilib-minigui-ml-1474504745"></a>
 ### visible
@@ -302,7 +338,7 @@ visible
 Stores the visible value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6085)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7777)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-width-width-miniguilib-minigui-ml-1341850045"></a>
 ### width
@@ -314,7 +350,19 @@ width
 Stores the width value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6081)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7773)
+
+<a id="field-field-miniguilib-minigui-nativecontrol-windowtransient-windowtransient-false-miniguilib-minigui-ml-2010260969"></a>
+### windowTransient
+
+```ml
+windowTransient = false
+```
+
+Stores whether a top-level window is a borderless tool window.
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7819)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-x-x-miniguilib-minigui-ml-20904953"></a>
 ### x
@@ -326,7 +374,7 @@ x
 Stores the x value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6077)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7769)
 
 <a id="field-field-miniguilib-minigui-nativecontrol-y-y-miniguilib-minigui-ml-1680775533"></a>
 ### y
@@ -338,4 +386,4 @@ y
 Stores the y value associated with native control.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6079)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7771)

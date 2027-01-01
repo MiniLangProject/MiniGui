@@ -1,0 +1,70 @@
+name: Documentation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: MiniLangProject/MiniLangCompilerML
+          ref: 0cb0022e14bf32a407513b4bfd2b4e463d2e55ce # v1.3.49
+          path: build/compiler
+          sparse-checkout: std
+          persist-credentials: false
+      - name: Install MiniDoc 0.5.0
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/MiniLangProject/MiniDoc/releases/download/v0.5.0/MiniDoc-0.5.0-windows-x64.zip'
+          Invoke-WebRequest $url -OutFile build/minidoc.zip
+          if ((Get-FileHash build/minidoc.zip).Hash -ne '8422bb20e936d2deab4c2959f6e7545b51daeeb8112c531cf600db706a66d527') {
+            throw 'Unexpected MiniDoc archive digest.'
+          }
+          Expand-Archive build/minidoc.zip build/minidoc
+      - name: Fail on MiniDoc warnings for any target
+        shell: pwsh
+        run: |
+          foreach ($target in 'windows-x64','linux-x64','minux-x64') {
+            ./build/minidoc/minidoc.exe --config minidoc.toml -I build/compiler --target $target --strict --check
+            if ($LASTEXITCODE -ne 0) { throw "MiniDoc failed for $target" }
+          }
+      - name: Verify coverage and compare regenerated HTML and Markdown
+        shell: pwsh
+        run: ./tools/generate_minidoc.ps1 -MiniDoc build/minidoc/minidoc.exe -CompilerRoot build/compiler -Target all -Check
+      - name: Check site links and search indexes
+        run: python -B tools/build_pages.py build/site
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: build/site
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy verified documentation
+        id: deployment
+        uses: actions/deploy-pages@v4

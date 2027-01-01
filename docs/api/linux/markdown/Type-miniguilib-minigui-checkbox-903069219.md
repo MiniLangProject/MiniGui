@@ -12,7 +12,7 @@ struct CheckBox
 Native CheckBox operations.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6660)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8570)
 
 ## Members
 
@@ -38,4 +38,4 @@ create for the CheckBox backend implementation.
 | `checked` | `dynamic` | — | checked supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6671)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8581)

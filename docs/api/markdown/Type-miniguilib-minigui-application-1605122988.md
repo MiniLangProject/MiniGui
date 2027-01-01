@@ -12,7 +12,7 @@ struct Application
 Represents the application data used by the minigui module.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1622)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2369)
 
 ## Members
 
@@ -31,7 +31,7 @@ Adds control to the state managed by the minigui module.
 | `control` | `dynamic` | — | control value consumed by this operation. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1645)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2392)
 
 <a id="static_method-static-method-miniguilib-minigui-application-addwindow-static-function-addwindow-app-window-miniguilib-minigui-ml-351853637"></a>
 ### addWindow
@@ -48,7 +48,7 @@ Adds window to the state managed by the minigui module.
 | `window` | `dynamic` | — | window value consumed by this operation. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1632)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2379)
 
 <a id="static_method-static-method-miniguilib-minigui-application-create-static-function-create-miniguilib-minigui-ml-1950541448"></a>
 ### create
@@ -60,7 +60,7 @@ static function create()
 Creates application for the minigui application module.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1624)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2371)
 
 <a id="static_method-static-method-miniguilib-minigui-application-dispose-static-function-dispose-app-miniguilib-minigui-ml-1526319089"></a>
 ### dispose
@@ -76,7 +76,7 @@ Destroys application windows and releases runtime resources.
 | `app` | `dynamic` | — | app supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1879)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2587)
 
 <a id="static_method-static-method-miniguilib-minigui-application-pollresize-static-function-pollresize-app-miniguilib-minigui-ml-1063046351"></a>
 ### pollResize
@@ -92,7 +92,7 @@ Performs the pollResize operation for the minigui application module.
 | `app` | `dynamic` | — | Application instance operated on by this call. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1774)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2475)
 
 <a id="static_method-static-method-miniguilib-minigui-application-pump-static-function-pump-app-wait-miniguilib-minigui-ml-558180210"></a>
 ### pump
@@ -109,7 +109,7 @@ Processes native messages, optionally waiting for one.
 | `wait` | `dynamic` | — | wait supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1871)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2571)
 
 <a id="static_method-static-method-miniguilib-minigui-application-redrawall-static-function-redrawall-app-miniguilib-minigui-ml-2027861673"></a>
 ### redrawAll
@@ -125,7 +125,7 @@ Performs the redrawAll operation for the minigui application module.
 | `app` | `dynamic` | — | Application instance operated on by this call. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1816)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2517)
 
 <a id="static_method-static-method-miniguilib-minigui-application-resizewindow-static-function-resizewindow-app-window-clientwidth-clientheight-miniguilib-minigui-ml-857300068"></a>
 ### resizeWindow
@@ -144,7 +144,7 @@ Performs the resizeWindow operation for the minigui application module.
 | `clientHeight` | `dynamic` | — | clientHeight value consumed by this operation. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1691)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2446)
 
 <a id="static_method-static-method-miniguilib-minigui-application-run-static-function-run-app-miniguilib-minigui-ml-1153699829"></a>
 ### run
@@ -160,7 +160,24 @@ Runs run for the minigui workflow.
 | `app` | `dynamic` | — | Application instance operated on by this call. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1843)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2544)
+
+<a id="static_method-static-method-miniguilib-minigui-application-setcenterdialogsonscreen-static-function-setcenterdialogsonscreen-app-enabled-miniguilib-minigui-ml-847892542"></a>
+### setCenterDialogsOnScreen
+
+```ml
+static function setCenterDialogsOnScreen(app, enabled)
+```
+
+Choose monitor work-area centering for this application's dialogs.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app` | `dynamic` | — | Owning MiniGui application. |
+| `enabled` | `dynamic` | — | Enable work-area centering for subsequent dialogs. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2418)
 
 <a id="static_method-static-method-miniguilib-minigui-application-setstartupwindow-static-function-setstartupwindow-app-window-miniguilib-minigui-ml-848416671"></a>
 ### setStartupWindow
@@ -177,7 +194,7 @@ Updates startup window maintained by the minigui module.
 | `window` | `dynamic` | — | window value consumed by this operation. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1663)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2410)
 
 <a id="static_method-static-method-miniguilib-minigui-application-syncdynamiccontrols-static-function-syncdynamiccontrols-app-miniguilib-minigui-ml-2002184905"></a>
 ### syncDynamicControls
@@ -193,7 +210,7 @@ Performs the syncDynamicControls operation for the minigui application module.
 | `app` | `dynamic` | — | Application instance operated on by this call. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1801)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2502)
 
 <a id="static_method-static-method-miniguilib-minigui-application-timerproc-static-function-timerproc-hwnd-msg-wparam-lparam-miniguilib-minigui-ml-710608009"></a>
 ### timerProc
@@ -212,7 +229,7 @@ Performs the timerProc operation for the minigui application module.
 | `lParam` | `dynamic` | — | lParam value consumed by this operation. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1682)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2437)
 
 <a id="static_method-static-method-miniguilib-minigui-application-windowproc-static-function-windowproc-hwnd-msg-wparam-lparam-miniguilib-minigui-ml-1793497217"></a>
 ### windowProc
@@ -231,4 +248,4 @@ Performs the windowProc operation for the minigui application module.
 | `lParam` | `dynamic` | — | lParam value consumed by this operation. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L1673)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L2428)

@@ -12,7 +12,7 @@ struct ApplicationState
 Runtime ApplicationState data.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6123)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7823)
 
 ## Members
 
@@ -26,7 +26,19 @@ blurBindings
 Stores the blur bindings value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6145)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7845)
+
+<a id="field-field-miniguilib-minigui-applicationstate-centerdialogsonscreen-centerdialogsonscreen-false-miniguilib-minigui-ml-1584388850"></a>
+### centerDialogsOnScreen
+
+```ml
+centerDialogsOnScreen = false
+```
+
+Use screen centring when positioning dialogs.
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7861)
 
 <a id="field-field-miniguilib-minigui-applicationstate-clickbindings-clickbindings-miniguilib-minigui-ml-318905406"></a>
 ### clickBindings
@@ -38,7 +50,7 @@ clickBindings
 Stores the click bindings value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6129)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7829)
 
 <a id="field-field-miniguilib-minigui-applicationstate-closebindings-closebindings-miniguilib-minigui-ml-1695053262"></a>
 ### closeBindings
@@ -50,7 +62,7 @@ closeBindings
 Stores the close bindings value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6139)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7839)
 
 <a id="field-field-miniguilib-minigui-applicationstate-controls-controls-miniguilib-minigui-ml-526976122"></a>
 ### controls
@@ -62,7 +74,31 @@ controls
 Stores the controls value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6127)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7827)
+
+<a id="field-field-miniguilib-minigui-applicationstate-eventbindings-eventbindings-miniguilib-minigui-ml-1306968814"></a>
+### eventBindings
+
+```ml
+eventBindings
+```
+
+Maps the native event ID to its installed handlers.
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7855)
+
+<a id="field-field-miniguilib-minigui-applicationstate-eventcontrols-eventcontrols-miniguilib-minigui-ml-1237299518"></a>
+### eventControls
+
+```ml
+eventControls
+```
+
+Maps the native event ID to its control.
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7853)
 
 <a id="field-field-miniguilib-minigui-applicationstate-focusbindings-focusbindings-miniguilib-minigui-ml-7319614"></a>
 ### focusBindings
@@ -74,7 +110,7 @@ focusBindings
 Stores the focus bindings value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6143)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7843)
 
 <a id="field-field-miniguilib-minigui-applicationstate-loadbindings-loadbindings-miniguilib-minigui-ml-1147233346"></a>
 ### loadBindings
@@ -86,7 +122,7 @@ loadBindings
 Stores the load bindings value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6137)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7837)
 
 <a id="field-field-miniguilib-minigui-applicationstate-nextnativeid-nextnativeid-miniguilib-minigui-ml-477773176"></a>
 ### nextNativeId
@@ -98,7 +134,7 @@ nextNativeId
 Stores the next native id value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6149)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7849)
 
 <a id="field-field-miniguilib-minigui-applicationstate-resizebindings-resizebindings-miniguilib-minigui-ml-806007650"></a>
 ### resizeBindings
@@ -110,7 +146,7 @@ resizeBindings
 Stores the resize bindings value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6141)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7841)
 
 <a id="field-field-miniguilib-minigui-applicationstate-running-running-miniguilib-minigui-ml-124611954"></a>
 ### running
@@ -122,7 +158,7 @@ running
 Stores the running value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6151)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7851)
 
 <a id="field-field-miniguilib-minigui-applicationstate-scrollbindings-scrollbindings-miniguilib-minigui-ml-18574320"></a>
 ### scrollBindings
@@ -134,7 +170,7 @@ scrollBindings
 Stores the scroll bindings value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6135)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7835)
 
 <a id="field-field-miniguilib-minigui-applicationstate-selectionbindings-selectionbindings-miniguilib-minigui-ml-356477970"></a>
 ### selectionBindings
@@ -146,7 +182,7 @@ selectionBindings
 Stores the selection bindings value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6133)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7833)
 
 <a id="field-field-miniguilib-minigui-applicationstate-startupwindow-startupwindow-miniguilib-minigui-ml-1239193974"></a>
 ### startupWindow
@@ -158,7 +194,19 @@ startupWindow
 Stores the startup window value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6147)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7847)
+
+<a id="field-field-miniguilib-minigui-applicationstate-surfaceroot-surfaceroot-void-miniguilib-minigui-ml-1569117879"></a>
+### surfaceRoot
+
+```ml
+surfaceRoot = void
+```
+
+Parent that owns the GTK event scope for hosted controls.
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7858)
 
 <a id="field-field-miniguilib-minigui-applicationstate-textbindings-textbindings-miniguilib-minigui-ml-390523076"></a>
 ### textBindings
@@ -170,7 +218,7 @@ textBindings
 Stores the text bindings value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6131)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7831)
 
 <a id="field-field-miniguilib-minigui-applicationstate-windows-windows-miniguilib-minigui-ml-186993662"></a>
 ### windows
@@ -182,4 +230,4 @@ windows
 Stores the windows value associated with application state.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6125)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7825)

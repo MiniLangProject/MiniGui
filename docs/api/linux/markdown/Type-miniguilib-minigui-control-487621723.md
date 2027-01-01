@@ -12,9 +12,27 @@ struct Control
 Native Control operations.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7292)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9267)
 
 ## Members
+
+<a id="static_method-static-method-miniguilib-minigui-control-movecurrent-static-function-movecurrent-control-x-y-width-height-miniguilib-minigui-ml-2108125878"></a>
+### _moveCurrent
+
+```ml
+static function _moveCurrent(control, x, y, width, height)
+```
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — |  |
+| `x` | `dynamic` | — |  |
+| `y` | `dynamic` | — |  |
+| `width` | `dynamic` | — |  |
+| `height` | `dynamic` | — |  |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9736)
 
 <a id="static_method-static-method-miniguilib-minigui-control-resizechildren-static-function-resizechildren-app-parent-miniguilib-minigui-ml-271315916"></a>
 ### _resizeChildren
@@ -31,7 +49,7 @@ _resizeChildren for the Control backend implementation.
 | `parent` | `dynamic` | — | parent supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7554)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9774)
 
 <a id="static_method-static-method-miniguilib-minigui-control-additem-static-function-additem-control-text-miniguilib-minigui-ml-436639455"></a>
 ### addItem
@@ -48,7 +66,42 @@ addItem for the Control backend implementation.
 | `text` | `dynamic` | — | text supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7469)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9582)
+
+<a id="static_method-static-method-miniguilib-minigui-control-addtreeviewitem-static-function-addtreeviewitem-control-text-miniguilib-minigui-ml-1256155943"></a>
+### addTreeViewItem
+
+```ml
+static function addTreeViewItem(control, text)
+```
+
+Adds a top-level tree item and returns its handle.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Tree view that owns the item. |
+| `text` | `dynamic` | — | Item label. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9597)
+
+<a id="static_method-static-method-miniguilib-minigui-control-addtreeviewitemwithparent-static-function-addtreeviewitemwithparent-control-text-parentitem-miniguilib-minigui-ml-1530336686"></a>
+### addTreeViewItemWithParent
+
+```ml
+static function addTreeViewItemWithParent(control, text, parentItem)
+```
+
+Adds a tree item under an existing item and returns its handle.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Tree view that owns the items. |
+| `text` | `dynamic` | — | Item label. |
+| `parentItem` | `dynamic` | — | Handle of the parent item or zero for a root. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9605)
 
 <a id="static_method-static-method-miniguilib-minigui-control-clearitems-static-function-clearitems-control-miniguilib-minigui-ml-1975727740"></a>
 ### clearItems
@@ -64,7 +117,41 @@ clearItems for the Control backend implementation.
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7476)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9621)
+
+<a id="static_method-static-method-miniguilib-minigui-control-destroytree-static-function-destroytree-app-root-miniguilib-minigui-ml-1410188788"></a>
+### destroyTree
+
+```ml
+static function destroyTree(app, root)
+```
+
+Remove a native child subtree and its event subscriptions.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app` | `dynamic` | — | Owning MiniGui application. |
+| `root` | `dynamic` | — | Root of the subtree to remove. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9271)
+
+<a id="static_method-static-method-miniguilib-minigui-control-findbyid-static-function-findbyid-app-id-miniguilib-minigui-ml-895897225"></a>
+### findById
+
+```ml
+static function findById(app, id)
+```
+
+Finds the first control with an application-level ID.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app` | `dynamic` | — | Application that owns the control. |
+| `id` | `dynamic` | — | Application-level ID to find. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9704)
 
 <a id="static_method-static-method-miniguilib-minigui-control-focus-static-function-focus-control-miniguilib-minigui-ml-1853982098"></a>
 ### focus
@@ -80,7 +167,7 @@ Moves keyboard focus to a native control.
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7653)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9924)
 
 <a id="static_method-static-method-miniguilib-minigui-control-getcelltext-static-function-getcelltext-control-row-column-miniguilib-minigui-ml-1566890508"></a>
 ### getCellText
@@ -98,7 +185,7 @@ getCellText for the Control backend implementation.
 | `column` | `dynamic` | — | column supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7508)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9660)
 
 <a id="static_method-static-method-miniguilib-minigui-control-getchecked-static-function-getchecked-control-miniguilib-minigui-ml-1297341492"></a>
 ### getChecked
@@ -114,7 +201,23 @@ getChecked for the Control backend implementation.
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7401)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9438)
+
+<a id="static_method-static-method-miniguilib-minigui-control-getscrollvalue-static-function-getscrollvalue-control-miniguilib-minigui-ml-533761282"></a>
+### getScrollValue
+
+```ml
+static function getScrollValue(control)
+```
+
+Reads the current scroll position.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Native range or scroll control. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9506)
 
 <a id="static_method-static-method-miniguilib-minigui-control-getselectedindex-static-function-getselectedindex-control-miniguilib-minigui-ml-1755985608"></a>
 ### getSelectedIndex
@@ -130,7 +233,7 @@ getSelectedIndex for the Control backend implementation.
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7493)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9641)
 
 <a id="static_method-static-method-miniguilib-minigui-control-getselectedtext-static-function-getselectedtext-control-miniguilib-minigui-ml-240685330"></a>
 ### getSelectedText
@@ -146,7 +249,7 @@ getSelectedText for the Control backend implementation.
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7499)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9647)
 
 <a id="static_method-static-method-miniguilib-minigui-control-gettext-static-function-gettext-control-miniguilib-minigui-ml-2101156482"></a>
 ### getText
@@ -162,7 +265,7 @@ getText for the Control backend implementation.
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7305)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9331)
 
 <a id="static_method-static-method-miniguilib-minigui-control-getvalue-static-function-getvalue-control-miniguilib-minigui-ml-1058234584"></a>
 ### getValue
@@ -178,7 +281,7 @@ getValue for the Control backend implementation.
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7417)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9459)
 
 <a id="static_method-static-method-miniguilib-minigui-control-ischecked-static-function-ischecked-control-miniguilib-minigui-ml-1875340054"></a>
 ### isChecked
@@ -194,7 +297,58 @@ Reads the native checkbox state.
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7660)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9931)
+
+<a id="static_method-static-method-miniguilib-minigui-control-iseditable-static-function-iseditable-control-miniguilib-minigui-ml-535417514"></a>
+### isEditable
+
+```ml
+static function isEditable(control)
+```
+
+Returns whether native cell editing is enabled.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Data grid to inspect. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9377)
+
+<a id="static_method-static-method-miniguilib-minigui-control-reflowchildren-static-function-reflowchildren-app-parent-miniguilib-minigui-ml-1412123452"></a>
+### reflowChildren
+
+```ml
+static function reflowChildren(app, parent)
+```
+
+Reapply stored layout rules to descendants of a resized container.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app` | `dynamic` | — | Owning MiniGui application. |
+| `parent` | `dynamic` | — | Parent node or host window. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9767)
+
+<a id="static_method-static-method-miniguilib-minigui-control-scrollviewerto-static-function-scrollviewerto-app-scrollviewer-value-miniguilib-minigui-ml-1667990916"></a>
+### scrollViewerTo
+
+```ml
+static function scrollViewerTo(app, scrollViewer, value)
+```
+
+Scrolls vertically when enabled, or horizontally when only that axis is enabled.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app` | `dynamic` | — | Application that owns the scroll viewer. |
+| `scrollViewer` | `dynamic` | — | Native scroll viewer. |
+| `value` | `dynamic` | — | Requested position. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9524)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setbackground-static-function-setbackground-control-color-miniguilib-minigui-ml-1836358903"></a>
 ### setBackground
@@ -211,7 +365,7 @@ setBackground for the Control backend implementation.
 | `color` | `dynamic` | — | color supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7603)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9863)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setborder-static-function-setborder-control-color-width-miniguilib-minigui-ml-887880001"></a>
 ### setBorder
@@ -229,7 +383,7 @@ setBorder for the Control backend implementation.
 | `width` | `dynamic` | — | width supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7621)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9882)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setbounds-static-function-setbounds-control-x-y-width-height-miniguilib-minigui-ml-1835310032"></a>
 ### setBounds
@@ -249,7 +403,24 @@ setBounds for the Control backend implementation.
 | `height` | `dynamic` | — | height supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7528)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9680)
+
+<a id="static_method-static-method-miniguilib-minigui-control-setbuttonpalette-static-function-setbuttonpalette-control-colors-miniguilib-minigui-ml-1357119932"></a>
+### setButtonPalette
+
+```ml
+static function setButtonPalette(control, colors)
+```
+
+Assign the button's nine normal, hover, pressed and disabled colors.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Live control owned by the GUI thread. |
+| `colors` | `dynamic` | — | Page, normal, hover, pressed, border, foreground, disabled background, disabled border and disabled foreground. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9821)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setcelltext-static-function-setcelltext-control-row-column-value-miniguilib-minigui-ml-1778153831"></a>
 ### setCellText
@@ -268,7 +439,7 @@ setCellText for the Control backend implementation.
 | `value` | `dynamic` | — | value supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7517)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9669)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setchecked-static-function-setchecked-control-checked-miniguilib-minigui-ml-1737039223"></a>
 ### setChecked
@@ -285,7 +456,7 @@ setChecked for the Control backend implementation.
 | `checked` | `dynamic` | — | checked supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7392)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9429)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setcolumns-static-function-setcolumns-control-columns-miniguilib-minigui-ml-1613073181"></a>
 ### setColumns
@@ -302,7 +473,7 @@ setColumns for the Control backend implementation.
 | `columns` | `dynamic` | — | columns supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7444)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9545)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setcolumnwidth-static-function-setcolumnwidth-control-column-width-miniguilib-minigui-ml-461085764"></a>
 ### setColumnWidth
@@ -320,7 +491,7 @@ Sets a native table column width.
 | `width` | `dynamic` | — | width supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7636)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9907)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setcolumnwidths-static-function-setcolumnwidths-control-widths-miniguilib-minigui-ml-128633677"></a>
 ### setColumnWidths
@@ -337,7 +508,7 @@ Applies widths to successive table columns.
 | `widths` | `dynamic` | — | widths supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7643)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9914)
 
 <a id="static_method-static-method-miniguilib-minigui-control-seteditable-static-function-seteditable-control-editable-miniguilib-minigui-ml-1111949810"></a>
 ### setEditable
@@ -354,7 +525,7 @@ setEditable for the Control backend implementation.
 | `editable` | `dynamic` | — | editable supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7341)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9369)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setenabled-static-function-setenabled-control-enabled-miniguilib-minigui-ml-140519927"></a>
 ### setEnabled
@@ -371,7 +542,7 @@ setEnabled for the Control backend implementation.
 | `enabled` | `dynamic` | — | enabled supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7323)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9349)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setfont-static-function-setfont-control-family-size-weight-miniguilib-minigui-ml-1721283901"></a>
 ### setFont
@@ -390,7 +561,7 @@ setFont for the Control backend implementation.
 | `weight` | `dynamic` | — | weight supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7612)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9873)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setforeground-static-function-setforeground-control-color-miniguilib-minigui-ml-1020013207"></a>
 ### setForeground
@@ -399,15 +570,15 @@ setFont for the Control backend implementation.
 static function setForeground(control, color)
 ```
 
-setForeground for the Control backend implementation.
+Apply a foreground color to the native control.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `control` | `dynamic` | — | control supplied by the caller. |
-| `color` | `dynamic` | — | color supplied by the caller. |
+| `control` | `dynamic` | — | Live control owned by the GUI thread. |
+| `color` | `dynamic` | — | RGB color expressed as a hex string. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7596)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9855)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setimagesource-static-function-setimagesource-control-source-miniguilib-minigui-ml-2080240489"></a>
 ### setImageSource
@@ -424,7 +595,7 @@ setImageSource for the Control backend implementation.
 | `source` | `dynamic` | — | source supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7364)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9399)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setitems-static-function-setitems-control-items-miniguilib-minigui-ml-1155598642"></a>
 ### setItems
@@ -441,7 +612,7 @@ setItems for the Control backend implementation.
 | `items` | `dynamic` | — | items supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7453)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9562)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setlayout-static-function-setlayout-control-mode-anchor-minwidth-minheight-maxwidth-maxheight-miniguilib-minigui-ml-141219450"></a>
 ### setLayout
@@ -463,7 +634,7 @@ setLayout for the Control backend implementation.
 | `maxHeight` | `dynamic` | — | maxHeight supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7545)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9758)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setmaxlength-static-function-setmaxlength-control-maxlength-miniguilib-minigui-ml-2015921332"></a>
 ### setMaxLength
@@ -480,7 +651,7 @@ setMaxLength for the Control backend implementation.
 | `maxLength` | `dynamic` | — | maxLength supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7385)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9422)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setplaceholder-static-function-setplaceholder-control-text-miniguilib-minigui-ml-54201713"></a>
 ### setPlaceholder
@@ -497,7 +668,25 @@ setPlaceholder for the Control backend implementation.
 | `text` | `dynamic` | — | text supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7357)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9392)
+
+<a id="static_method-static-method-miniguilib-minigui-control-setposition-static-function-setposition-control-x-y-miniguilib-minigui-ml-885587583"></a>
+### setPosition
+
+```ml
+static function setPosition(control, x, y)
+```
+
+Updates a control's position.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Control to move. |
+| `x` | `dynamic` | — | New horizontal position. |
+| `y` | `dynamic` | — | New vertical position. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9716)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setrange-static-function-setrange-control-minimum-maximum-miniguilib-minigui-ml-2123205638"></a>
 ### setRange
@@ -515,7 +704,7 @@ setRange for the Control backend implementation.
 | `maximum` | `dynamic` | — | maximum supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7425)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9472)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setreadonly-static-function-setreadonly-control-readonly-miniguilib-minigui-ml-904919164"></a>
 ### setReadOnly
@@ -532,7 +721,25 @@ setReadOnly for the Control backend implementation.
 | `readOnly` | `dynamic` | — | readOnly supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7332)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9360)
+
+<a id="static_method-static-method-miniguilib-minigui-control-setscrollrange-static-function-setscrollrange-control-minimum-maximum-miniguilib-minigui-ml-388111760"></a>
+### setScrollRange
+
+```ml
+static function setScrollRange(control, minimum, maximum)
+```
+
+Sets the bounds of a scrollbar or slider.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Native scrollbar or slider. |
+| `minimum` | `dynamic` | — | Lower limit of the value. |
+| `maximum` | `dynamic` | — | Upper limit of the value. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9498)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setscrollsteps-static-function-setscrollsteps-control-smallstep-largestep-miniguilib-minigui-ml-655846264"></a>
 ### setScrollSteps
@@ -550,7 +757,24 @@ Sets keyboard and page increments for a range control.
 | `largeStep` | `dynamic` | — | largeStep supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7667)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9938)
+
+<a id="static_method-static-method-miniguilib-minigui-control-setscrollvalue-static-function-setscrollvalue-control-value-miniguilib-minigui-ml-829160053"></a>
+### setScrollValue
+
+```ml
+static function setScrollValue(control, value)
+```
+
+Sets the scroll position without sending an input event.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Native scrollbar, slider, or scroll viewer. |
+| `value` | `dynamic` | — | Requested position. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9514)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setselectedindex-static-function-setselectedindex-control-index-miniguilib-minigui-ml-1357404376"></a>
 ### setSelectedIndex
@@ -567,7 +791,25 @@ setSelectedIndex for the Control backend implementation.
 | `index` | `dynamic` | — | index supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7485)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9631)
+
+<a id="static_method-static-method-miniguilib-minigui-control-setsize-static-function-setsize-control-width-height-miniguilib-minigui-ml-1259784487"></a>
+### setSize
+
+```ml
+static function setSize(control, width, height)
+```
+
+Updates a control's size.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Control to resize. |
+| `width` | `dynamic` | — | New width. |
+| `height` | `dynamic` | — | New height. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9730)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setsource-static-function-setsource-control-source-miniguilib-minigui-ml-1786247141"></a>
 ### setSource
@@ -584,7 +826,7 @@ setSource for the Control backend implementation.
 | `source` | `dynamic` | — | source supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7371)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9406)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setstep-static-function-setstep-control-step-miniguilib-minigui-ml-1255615328"></a>
 ### setStep
@@ -601,7 +843,7 @@ setStep for the Control backend implementation.
 | `step` | `dynamic` | — | step supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7435)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9533)
 
 <a id="static_method-static-method-miniguilib-minigui-control-settabindex-static-function-settabindex-control-tabindex-miniguilib-minigui-ml-1519533725"></a>
 ### setTabIndex
@@ -618,7 +860,7 @@ Orders keyboard focus among sibling controls.
 | `tabIndex` | `dynamic` | — | tabIndex supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7628)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9899)
 
 <a id="static_method-static-method-miniguilib-minigui-control-settext-static-function-settext-control-text-miniguilib-minigui-ml-113968263"></a>
 ### setText
@@ -635,7 +877,24 @@ setText for the Control backend implementation.
 | `text` | `dynamic` | — | text supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7296)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9308)
+
+<a id="static_method-static-method-miniguilib-minigui-control-settextwrap-static-function-settextwrap-control-wrapped-miniguilib-minigui-ml-66839117"></a>
+### setTextWrap
+
+```ml
+static function setTextWrap(control, wrapped)
+```
+
+Toggle word wrapping for a label.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Live control owned by the GUI thread. |
+| `wrapped` | `dynamic` | — | Enable multiline label wrapping. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9841)
 
 <a id="static_method-static-method-miniguilib-minigui-control-settooltip-static-function-settooltip-control-text-miniguilib-minigui-ml-1453905537"></a>
 ### setTooltip
@@ -652,7 +911,24 @@ setTooltip for the Control backend implementation.
 | `text` | `dynamic` | — | text supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7350)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9385)
+
+<a id="static_method-static-method-miniguilib-minigui-control-settreeitems-static-function-settreeitems-control-items-miniguilib-minigui-ml-676872302"></a>
+### setTreeItems
+
+```ml
+static function setTreeItems(control, items)
+```
+
+Replaces a tree's items using two spaces per indentation level.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Tree view to update. |
+| `items` | `dynamic` | — | Ordered item labels. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9613)
 
 <a id="static_method-static-method-miniguilib-minigui-control-seturl-static-function-seturl-control-url-miniguilib-minigui-ml-715902199"></a>
 ### setUrl
@@ -669,7 +945,7 @@ setUrl for the Control backend implementation.
 | `url` | `dynamic` | — | url supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7378)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9413)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setvalue-static-function-setvalue-control-value-miniguilib-minigui-ml-1798949747"></a>
 ### setValue
@@ -686,7 +962,25 @@ setValue for the Control backend implementation.
 | `value` | `dynamic` | — | value supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7408)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9445)
+
+<a id="static_method-static-method-miniguilib-minigui-control-setvaluerange-static-function-setvaluerange-control-minimum-maximum-miniguilib-minigui-ml-1233204440"></a>
+### setValueRange
+
+```ml
+static function setValueRange(control, minimum, maximum)
+```
+
+Sets the limits for a numeric or range control.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `control` | `dynamic` | — | Native control to update. |
+| `minimum` | `dynamic` | — | Lower limit of the value. |
+| `maximum` | `dynamic` | — | Upper limit of the value. |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9490)
 
 <a id="static_method-static-method-miniguilib-minigui-control-setvisible-static-function-setvisible-control-visible-miniguilib-minigui-ml-1846519804"></a>
 ### setVisible
@@ -703,4 +997,4 @@ setVisible for the Control backend implementation.
 | `visible` | `dynamic` | — | visible supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L7312)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L9338)

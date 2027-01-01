@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniGui · MiniLang desktop documentation</title>
+<meta name="description" content="MiniGui guides, MSON controls and searchable MiniLang API references for Windows, Linux and MinUX x64.">
+<style>
+:root{color-scheme:light dark;--paper:#f7f9fc;--ink:#112b49;--muted:#47617b;--blue:#174dc1;--line:#c8d6e5;--panel:white;--tint:#e2ecfe}
+*{box-sizing:border-box}
+body{margin:auto;padding:0 6%;max-width:1260px;background:var(--paper);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap}
+header,footer{padding:22px 0;font-size:.95rem}
+header{border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:10px;align-items:center;font-size:1.18rem;letter-spacing:-.03em}
+svg{color:var(--blue)}
+a{color:var(--blue);text-decoration-thickness:1px;text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
+.intro{display:grid;grid-template-columns:1fr 1.15fr;align-items:center;gap:6%;padding:56px 0}
+h1,h2,p{margin:0}
+h1{font-size:clamp(2.4rem,4.7vw,3.8rem);letter-spacing:-.05em;line-height:1.06;margin:14px 0 20px}
+h2{font-size:1.65rem;letter-spacing:-.035em;margin-bottom:16px}
+p,footer{color:var(--muted)}
+.intro p{font-size:1.13rem;max-width:38ch}
+small{font:600 .85rem ui-monospace,monospace;color:var(--blue)}
+.primary{display:inline-block;background:#174dc1;color:white;padding:10px 20px;border-radius:6px;margin-top:24px;text-decoration:none;font-weight:600}
+.primary:hover{background:#123d97}
+figure{margin:0}
+img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--line);box-shadow:0 12px 28px #112b4912}
+figcaption{margin-top:12px;font-size:.88rem;color:var(--muted)}
+.targets,.guides{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+article{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:22px}
+article a:first-child{display:flex;justify-content:space-between;align-items:center;font-size:1.22rem;font-weight:650;text-decoration:none}
+article a:first-child:hover{text-decoration:underline}
+article p{margin:6px 0 16px}
+article a+a{margin-left:18px}
+.status{margin-top:18px;padding:10px 16px;border-radius:6px;background:var(--tint);color:var(--ink);font-size:.94rem}
+section+section{padding:36px 0 44px}
+.guides a{display:block;margin-bottom:8px}
+footer{border-top:1px solid var(--line)}
+@media(max-width:800px){.intro,.targets,.guides{grid-template-columns:1fr;gap:16px}.intro{padding:32px 0;gap:30px}.guides{gap:0}article{padding:16px}}
+@media(prefers-color-scheme:dark){:root{--paper:#0e1929;--panel:#17273a;--ink:#f2f6ff;--muted:#b8cce1;--line:#364d66;--blue:#98bfff;--tint:#1b3354}}
+</style>
+</head>
+<body>
+<header>
+<strong class="brand"><svg aria-hidden="true" viewBox="0 0 28 24" width="31" height="27" fill="none" stroke="currentColor" stroke-width="2.3"><rect x="2" y="2" width="24" height="20" rx="3"/><path d="M2 8h24M10 8v14"/></svg>MiniGui</strong>
+<nav aria-label="Project"><a href="#api">API reference</a><a href="#guides">Guides</a><a href="https://github.com/MiniLangProject/MiniGui">GitHub ↗</a></nav>
+</header>
+<main>
+<div class="intro">
+<div>
+<small>MiniGui 0.7.1 · Documentation</small>
+<h1>Native desktop apps in MiniLang</h1>
+<p>Define windows in MSON, connect event handlers and draw interactive workspaces for Windows, Linux and MinUX.</p>
+<a class="primary" href="https://github.com/MiniLangProject/MiniGui#run-your-first-window">Run your first window →</a>
+</div>
+<figure>
+<img src="images/presentation-linux.png" width="1100" height="720" alt="The Linux example with document tabs, counter and docked side panels">
+<figcaption>Presentation surface on Linux · <a href="https://github.com/MiniLangProject/MiniGui/blob/main/examples/presentation-surface/main.ml2">Example source</a> · <a href="images/presentation-minux.png">MinUX view</a></figcaption>
+</figure>
+</div>
+<section id="api">
+<h2>API reference</h2>
+<div class="targets">
+<article>
+<a href="api/html/index.html">Windows x64 <span aria-hidden="true">→</span></a>
+<p>Win32 and GDI</p>
+<a href="api/html/packages.html">Packages</a><a href="api/html/metrics.html">Metrics</a>
+</article>
+<article>
+<a href="api/linux/html/index.html">Linux x64 <span aria-hidden="true">→</span></a>
+<p>GTK 3, Cairo and Pango</p>
+<a href="api/linux/html/packages.html">Packages</a><a href="api/linux/html/metrics.html">Metrics</a>
+</article>
+<article>
+<a href="api/minux/html/index.html">MinUX x64 <span aria-hidden="true">→</span></a>
+<p>Native desktop bridge</p>
+<a href="api/minux/html/packages.html">Packages</a><a href="api/minux/html/metrics.html">Metrics</a>
+</article>
+</div>
+<p class="status">MiniDoc 0.5.0 · 100% documentation coverage and zero warnings on each target · <a href="https://github.com/MiniLangProject/MiniGui/blob/main/docs/documentation.md">How we verify coverage</a></p>
+</section>
+<section id="guides">
+<h2>Guides and examples</h2>
+<div class="guides">
+<div><a href="https://github.com/MiniLangProject/MiniGui/blob/main/docs/minigui.md">User guide and CLI</a>
+<a href="https://github.com/MiniLangProject/MiniGui/blob/main/docs/mson-reference.md">MSON and control gallery</a></div>
+<div><a href="https://github.com/MiniLangProject/MiniGui/blob/main/docs/PRESENTATION.md">Layout and drawing</a>
+<a href="https://github.com/MiniLangProject/MiniGui/blob/main/docs/VIEW_COMPOSITION.md">Workspace composition</a></div>
+<div><a href="https://github.com/MiniLangProject/MiniGui/blob/main/docs/MONITORING.md">Monitoring and charts</a>
+<a href="https://github.com/MiniLangProject/MiniGui/blob/main/docs/platforms.md">Build and deployment</a></div>
+</div>
+</section>
+</main>
+<footer><span>MiniLang Project · Apache 2.0</span><a href="https://github.com/MiniLangProject/MiniGui/releases/latest">Latest published SDK ↗</a></footer>
+</body>
+</html>

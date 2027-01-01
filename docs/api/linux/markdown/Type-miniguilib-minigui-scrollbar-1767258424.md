@@ -12,7 +12,7 @@ struct ScrollBar
 Native ScrollBar operations.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6891)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8819)
 
 ## Members
 
@@ -43,4 +43,4 @@ create for the ScrollBar backend implementation.
 | `largeStep` | `dynamic` | — | largeStep supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L6907)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8835)

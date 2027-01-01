@@ -12,7 +12,7 @@ struct WebView
 Native WebView operations.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8256)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10624)
 
 ## Members
 
@@ -37,7 +37,7 @@ Creates a native WebView control.
 | `height` | `dynamic` | — | height supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8266)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10634)
 
 <a id="static_method-static-method-miniguilib-minigui-webview-getstatus-static-function-getstatus-control-miniguilib-minigui-ml-59063324"></a>
 ### getStatus
@@ -46,14 +46,14 @@ Creates a native WebView control.
 static function getStatus(control)
 ```
 
-Returns 1 when ready, 0 while loading, or -1 after initialization failure.
+Returns 1 when ready, 0 during initialization, or -1 after initialization failure.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `control` | `dynamic` | — | control supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8286)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10654)
 
 <a id="static_method-static-method-miniguilib-minigui-webview-loadhtml-static-function-loadhtml-control-html-miniguilib-minigui-ml-871340221"></a>
 ### loadHtml
@@ -70,7 +70,7 @@ Displays HTML in the embedded browser.
 | `html` | `dynamic` | — | html supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8280)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10648)
 
 <a id="static_method-static-method-miniguilib-minigui-webview-navigate-static-function-navigate-control-url-miniguilib-minigui-ml-1077046805"></a>
 ### navigate
@@ -87,4 +87,4 @@ Navigates the embedded browser to a URL.
 | `url` | `dynamic` | — | url supplied by the caller. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L8273)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L10641)

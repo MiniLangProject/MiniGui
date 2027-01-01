@@ -3,8 +3,15 @@
 This MiniGui extension provides a custom drawing surface for applications that
 need a richer, consistent desktop presentation than the basic system controls.
 Windows hosts the surface in a MiniGui window and draws with GDI. Linux uses a
-GTK window with a Cairo backbuffer and Pango text rendering. Both normalize
-native input for the same MiniLang application controllers.
+GTK window with a Cairo backbuffer and Pango text rendering. MinUX uses
+the desktop bridge and a private backbuffer. All three expose events to the
+same MiniLang controllers.
+
+On MinUX, install `libminigui_minux.so` in `/lib` and use a single owner
+window. The desktop acknowledges each frame before the application can reuse
+it. MinUX supports text, clipped shapes and hosted controls. See
+[platform limits](platforms.md) for unavailable operations, including bitmaps,
+polygons and file picking.
 
 ## Build profile
 
@@ -139,12 +146,13 @@ text, and 7118 for size limits. If publication fails after Windows has accepted
 `EmptyClipboard`, the previous OS clipboard contents cannot be restored by this
 API. A reported close failure after publication likewise does not undo the copy.
 
+The MinUX clipboard is local to the window. Closing the window discards it.
 The Linux backend uses the GTK clipboard selection. It shares the Windows
 UTF-8 validation, LF newline conversion and size limit. Recording has a
 clipboard per recording window and keeps its contents in memory. A failed
 recording write preserves the previous value.
 
-The [clipboard contract suite](../tests/presentation/clipboard_contract.ml2)
+In the original clipboard validation, the [clipboard contract suite](../tests/presentation/clipboard_contract.ml2)
 passed 73 checks with the native MiniLang 1.3.22 compiler on Linux. Its Windows
 executable was cross-compiled and its clipboard imports inspected; native
 clipboard contention, external applications and ownership behavior still need
@@ -162,6 +170,8 @@ initialization, top-level creation, backbuffer allocation, show completion and
 first-frame presentation. It is truncated once per process on its first trace
 call. Error reporting also appends its message. File-system failures while
 writing this diagnostic do not abort the application.
+
+### Historical Windows input investigation
 
 Compilation and PE import inspection were performed on a Linux build host. The
 build host has no Wine or native Windows session, so actual Windows window,

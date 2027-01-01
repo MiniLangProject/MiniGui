@@ -12,7 +12,7 @@ struct JsonParseResult
 Represents the json parse result data used by the minigui module.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L119)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L123)
 
 ## Members
 
@@ -26,7 +26,7 @@ message
 Stores the message value associated with json parse result.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L125)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L129)
 
 <a id="field-field-jsonparseresult-ok-ok-tools-minigui-ml-17185028"></a>
 ### ok
@@ -38,7 +38,7 @@ ok
 Stores the ok value associated with json parse result.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L121)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L125)
 
 <a id="field-field-jsonparseresult-value-value-tools-minigui-ml-2122750868"></a>
 ### value
@@ -50,4 +50,4 @@ value
 Stores the value value associated with json parse result.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L123)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L127)

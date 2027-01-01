@@ -12,9 +12,24 @@ struct TabControl
 Represents the tab control data used by the minigui module.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L3045)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L4041)
 
 ## Members
+
+<a id="static_method-static-method-miniguilib-minigui-tabcontrol-nextpageindex-static-function-nextpageindex-app-tabcontrol-miniguilib-minigui-ml-1506810309"></a>
+### _nextPageIndex
+
+```ml
+static function _nextPageIndex(app, tabControl)
+```
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `app` | `dynamic` | — |  |
+| `tabControl` | `dynamic` | — |  |
+
+
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L4106)
 
 <a id="static_method-static-method-miniguilib-minigui-tabcontrol-addtab-static-function-addtab-control-index-text-miniguilib-minigui-ml-1325815454"></a>
 ### addTab
@@ -32,7 +47,7 @@ Adds tab to the state managed by the minigui module.
 | `text` | `dynamic` | — | Text consumed by the operation. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L3076)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L4076)
 
 <a id="static_method-static-method-miniguilib-minigui-tabcontrol-create-static-function-create-app-parent-id-text-x-y-width-height-items-selectedindex-miniguilib-minigui-ml-2106808952"></a>
 ### create
@@ -57,4 +72,4 @@ Creates tab control for the minigui tab control module.
 | `selectedIndex` | `dynamic` | — | Zero-based index of selected. |
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L3057)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/MiniGuiLib/minigui.ml#L4053)

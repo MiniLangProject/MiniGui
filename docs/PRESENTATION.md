@@ -1,21 +1,13 @@
-# Presentation and layout extensions (unreleased)
+# Presentation and layout
 
-MiniGui now has reusable layout helpers, a ribbon, document tabs, dock headers,
-and a drawing surface for Windows applications. The layout vocabulary follows
-selected WPF concepts: declaration-ordered docking, `LastChildFill`, and
-pixel/Auto/Star grid tracks. Applications can use those concepts while remaining
-native MiniLang programs.
+Use the same MiniLang controller for a Win32, GTK or MinUX surface. The
+layout helpers support declaration-ordered docking, `LastChildFill` and
+pixel/Auto/Star grid tracks. MiniGui draws ribbon groups, document tabs and
+dock headers. These concepts follow a subset of WPF layout conventions.
+Applications run natively without XAML or a WPF runtime.
 
-This is an explicit subset. It does not interpret XAML, load WPF assemblies,
-or implement the WPF property/binding/event system. The current surface backend
-focuses on Windows. The existing MiniGui GTK/MSON runtime remains separate;
-Linux can execute these layout tests and record SVG frames without opening a
-desktop window. The new native surface is not yet a Linux desktop backend.
-
-The extension is **unreleased** and was built with MiniLang **1.3.21**. The
-published MiniGui version remains **0.1.1**. Existing generated MiniDoc pages
-have not been regenerated for this extension; the source and this guide describe
-the added interfaces.
+See the [Windows](api/markdown/README.md), [Linux](api/linux/markdown/README.md)
+and [MinUX](api/minux/markdown/README.md) API references for MiniGui 0.7.1.
 
 ## Modules
 
@@ -24,6 +16,8 @@ the added interfaces.
 | `MiniGuiLib/presentation.ml2` | Dock and grid-track layout, ribbon and document-tab regions, hit testing, shared drawing helpers. |
 | `MiniGuiLib/surface.ml2` | Public drawing/input interface and explicit recording selection. |
 | `MiniGuiLib/surface_windows.ml2` | Actual MiniGui window/application/dialog lifecycle, buffered GDI drawing, native input and startup diagnostics. |
+| `MiniGuiLib/surface_linux.ml2` | GTK window, Cairo drawing, Pango text and desktop clipboard. |
+| `MiniGuiLib/surface_minux.ml2` | Desktop frames, input, hosted controls and window-local clipboard. |
 | `MiniGuiLib/surface_types.ml2` | Normalized input records, Unicode composition helpers and key/wheel normalization. |
 | `MiniGuiLib/clipboard_text.ml2` | Bounded UTF-8/UTF-16 conversion and the shared clipboard text contract. |
 | `MiniGuiLib/clipboard_windows.ml2` | Native Unicode clipboard access and Win32 memory ownership. |
@@ -153,11 +147,12 @@ policies are not implicitly supplied by these helpers.
 ## Native surface and recording
 
 Use `surface.open(title,width,height)`, `poll(window)` and `close(window)` on
-Windows and Linux. Draw into the backbuffer and call `present(window)`. The API
-includes filled shapes, lines, native text measurement and drawing, bitmaps,
-and nested `clip`/`resetClip` operations.
+Windows, Linux and MinUX. Draw into the backbuffer and call `present(window)`. The API
+includes filled shapes, lines, text and clipping. Bitmap support and other
+drawing operations depend on the [target](platforms.md). MinUX uses one
+independent window and composites controls and dialogs over its backbuffer.
 
-The new Windows surface uses the existing MiniGui `Application`, `Window`, and
+The Windows surface uses the existing MiniGui `Application`, `Window`, and
 `Dialog` classes. Build with **`-DMINIGUI_SYSTEM_ONLY=1`** when optional extension
 controls are not needed. This removes a mandatory `minigui_extra.dll` loader
 dependency from applications using only standard Windows facilities. An attempt
@@ -204,6 +199,19 @@ TEST_NATIVE_SURFACE=1 ./tests/presentation/run.sh
 ./examples/presentation-surface/build/presentation-surface \
     --render examples/presentation-surface/build/presentation.svg
 ```
+
+For MinUX, cross-compile the same example with the native compiler and
+standard library. Run these commands from the project root on a Linux host.
+
+```sh
+mkdir -p build
+"$MLC" examples/presentation-surface/main.ml2 build/presentation-minux \
+    --target minux-x64 -I "$MINILANG_STD" -I . --pack
+```
+
+Install the [MinUX bridge](platforms.md) and launch the executable through
+the desktop. The [first frame](images/presentation-minux.png) shows the
+counter at zero.
 
 For a recording-only Linux host, prefix the example build command with
 `MINIGUI_SYSTEM_ONLY=1`. Installation requirements for a native Linux build

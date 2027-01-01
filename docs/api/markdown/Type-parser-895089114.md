@@ -12,7 +12,7 @@ struct Parser
 Represents the parser data used by the minigui module.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L109)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L113)
 
 ## Members
 
@@ -26,7 +26,7 @@ errors
 Stores the errors value associated with parser.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L115)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L119)
 
 <a id="field-field-parser-pos-pos-tools-minigui-ml-575805503"></a>
 ### pos
@@ -38,7 +38,7 @@ pos
 Stores the pos value associated with parser.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L113)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L117)
 
 <a id="field-field-parser-text-text-tools-minigui-ml-2037314625"></a>
 ### text
@@ -50,4 +50,4 @@ text
 Stores the text value associated with parser.
 
 
-[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L111)
+[View source](https://github.com/MiniLangProject/MiniGui/blob/main/tools/minigui.ml#L115)

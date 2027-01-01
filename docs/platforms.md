@@ -5,7 +5,7 @@ the runtime with `--target windows-x64`, `--target linux-x64` or
 `--target minux-x64`. Generated source contains conditional callback
 wiring and can be reused across targets.
 
-The 0.7.0 SDK includes the native MinUX desktop bridge.
+The 0.7.1 SDK includes the native MinUX desktop bridge.
 To rebuild on Linux or WSL run `python3 -B tools/build_minux_native.py --minux-root ../../MinUX`.
 The output is `build/native/minux-x64/libminigui_minux.so`. Install it into
 MinUX `/lib` and launch the ELF through the native desktop app channel. The CLI
@@ -28,13 +28,12 @@ Native controls and modals use snapshot/command records. There is one independen
 window per process. Standalone path and color dialogs use text entry.
 WebView, tray and editor controls remain unsupported. Widgets retain native limits and
 UI-thread affinity. Stdout is reserved for frames. See the compiler's
-[MinUX guide](../../MiniLangCompilerPy/docs/MINUX.md) for native libraries,
+[MinUX guide](https://github.com/MiniLangProject/MiniLangCompilerPy/blob/v1.3.49/docs/MINUX.md) for native libraries,
 WAV/AVI output and guest acceptance checks.
 
-Use the current MiniLang Compiler 1.3.9 checkout. The Python compiler must include
-the native C-string return fix delivered with this change; an older binary may
-crash when a Linux widget returns text. Rebuild an old self-hosted compiler before
-comparing compiler output.
+Use MiniLang **1.3.49** with the corresponding `std` sources. The examples
+assume sibling compiler checkouts. Pass the path to your compiler explicitly
+when the layout differs. A prebuilt SDK already includes the bridge binaries.
 
 ## Native dependencies
 
@@ -72,7 +71,8 @@ Or on Linux:
 bash native/linux/build.sh
 ```
 
-Outputs are `build/native/windows-x64/minigui_extra.dll` and
+Outputs include `build/native/windows-x64/minigui_extra.dll`,
+`build/native/windows-x64/minigui_desktop.dll` and
 `build/native/linux-x64/libminigui_gtk.so`.
 
 ## Build from Windows
@@ -103,22 +103,21 @@ tools or a separately prepared Windows artifact.
 
 ## Deployment
 
-The 0.1.1 SDK release contains generator executables for all three hosts, native
+The 0.7.1 SDK contains generator executables for all three hosts, native
 bridges, sources, examples and documentation. After extracting the ZIP on Linux,
 run `chmod +x tools/minigui`. The SDK does not bundle the compiler or the system
 GTK/WebView runtime dependencies.
 
-To reproduce the SDK after building both native bridges, run from Windows:
-
-```powershell
-pwsh ./tools/package-release.ps1 -Version 0.1.1 -IncludeLinux -IncludeMinux
-```
-
-The script writes `dist/MiniGui-0.1.1.zip` and its SHA-256 checksum.
+On MinUX the CLI is `tools/minigui-minux`. For cross-compilation, select
+`--target minux-x64` on the build host and install the library as described
+above. The [release checklist](documentation.md#prepare-the-sdk) covers all
+three bridges and the `dist/MiniGui-0.7.1.zip` archive.
 
 `minigui build` copies the selected native library next to the output executable.
 It fails with an actionable path if that library has not been built.
 
+For [Windows desktop services](VIEW_COMPOSITION.md) such as Rich Edit and
+UI Automation, deploy `minigui_desktop.dll` beside the executable as needed.
 Ship `app.exe` with `minigui_extra.dll` on Windows. WebView2 applications also
 require Microsoft's WebView2 Runtime on the destination machine.
 
@@ -140,7 +139,7 @@ or later with a desktop that forwards StatusNotifier activation. XEmbed also
 supports direct activation when the Ayatana runtime matches the build headers.
 Menu callbacks remain available on older StatusNotifier setups.
 
-## Portable control behavior
+## Portable control behavior on Windows and GTK
 
 - `Window.show` runs each registered `load` handler when the window is shown.
   Custom modal dialogs hold input until they close.
@@ -178,8 +177,7 @@ Menu callbacks remain available on older StatusNotifier setups.
 ```powershell
 pwsh ./tests/minigui/run_minigui_tests.ps1
 pwsh ./tests/minigui/run_cross_platform_tests.ps1 -LinuxDistro Ubuntu
-pwsh ./tools/generate_minidoc.ps1
-pwsh ./tools/generate_minidoc.ps1 -Target linux-x64
+pwsh ./tools/generate_minidoc.ps1 -Target all -Check
 ```
 
 ```sh
@@ -192,9 +190,10 @@ covers native signals and models, all new controls through MiniLang, and native
 build/startup of all four examples. Browser checks verify initialization and
 HTML loading; they are not a full browser conformance suite.
 
-The [Windows reference](api/markdown/README.md) and
-[Linux reference](api/linux/markdown/README.md) are generated separately because
-MiniDoc preprocesses source for the selected target.
+The [Windows](api/markdown/README.md), [Linux](api/linux/markdown/README.md)
+and [MinUX](api/minux/markdown/README.md) references are generated separately.
+Set up [MiniDoc 0.5.0](documentation.md) before running the checks or packaging
+the SDK. The full regression runners require a source checkout.
 
 ### Client-area comparison
 
@@ -235,7 +234,7 @@ performance measurements than comparing Windows with Xvfb under WSL.
 
 ## Scope and remaining limitations
 
-Targets are x86-64 Windows and glibc-based Linux. ARM, macOS and static Linux
+Targets are x86-64 Windows, glibc-based Linux and MinUX. ARM, macOS and static Linux
 bundles are not supplied. Raw Win32 functions exposed by the original runtime
 remain Windows-only; portable code should use the control classes.
 

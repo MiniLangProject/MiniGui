@@ -1,5 +1,9 @@
 # Composing workspace views
 
+The desktop integration examples here target Windows and Linux. For MinUX,
+see [hosted controls and dialog limits](platforms.md). Its desktop bridge
+composites controls into a single surface.
+
 MiniGui can host a native MSON component beside an owner-drawn workspace.
 Create the host once per document or tool pane. Keep document state in the
 component model. The host can hide its mounted view during tab changes and
